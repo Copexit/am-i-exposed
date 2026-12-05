@@ -26,7 +26,7 @@ pub fn run() {
             .build(),
     );
 
-    builder
+    let builder = builder
         .setup(|app| {
             // The frontend shows the window once rendered; if it never does (a script
             // error), show it anyway so the app cannot stay invisible.
@@ -50,7 +50,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         // Native save dialogs and yes/no prompts; fs writes only to the path the user picked.
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_fs::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_android_extras::init());
+    builder
         .run(tauri::generate_context!())
         .expect("error while running am-i-exposed");
 }

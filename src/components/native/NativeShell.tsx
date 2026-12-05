@@ -16,6 +16,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { useLocationHash } from "@/components/chrome/useLocationHash";
 import { crumbsFor, type Crumb } from "./breadcrumbs";
 import { topModal } from "./top-modal";
+import { PrivacyScreenSetting, usePrivacyScreen } from "./PrivacyScreen";
 import { TipDetails } from "@/components/TipJar";
 import { COINOS_PAY_URL } from "@/lib/constants";
 import { SheetPanel } from "./SheetPanel";
@@ -45,6 +46,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
+  usePrivacyScreen();
   const [sidebar, setSidebar] = useState(true);
   const [findOpen, setFindOpen] = useState(false);
   const paneRef = useRef<HTMLElement>(null);
@@ -638,6 +640,7 @@ function SettingsPane({ onClose, onSupport }: { onClose: () => void; onSupport: 
         </button>
         {/* Where lookups go: the setting that matters most, first */}
         <NativeBackendSettings />
+        <PrivacyScreenSetting />
         <Suspense fallback={<div className="h-48" aria-busy="true" />}>
           <SettingsBody onClose={onClose} />
         </Suspense>

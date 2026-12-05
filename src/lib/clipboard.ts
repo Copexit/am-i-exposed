@@ -1,3 +1,5 @@
+import { hapticTick } from "@/lib/platform";
+
 /**
  * Copy text to clipboard with fallback for HTTP environments.
  * navigator.clipboard.writeText() requires a secure context (HTTPS).
@@ -7,6 +9,7 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   if (navigator.clipboard) {
     try {
       await navigator.clipboard.writeText(text);
+      hapticTick();
       return true;
     } catch {
       // Secure context may still throw - fall through to legacy

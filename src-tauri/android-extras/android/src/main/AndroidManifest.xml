@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Hands one shared file at a time (cache/share/) to the app picked in the share sheet -->
+        <provider
+            android:name="exposed.ami.extras.ExtrasShareProvider"
+            android:authorities="${applicationId}.extras.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/extras_share_paths" />
+        </provider>
+    </application>
+</manifest>

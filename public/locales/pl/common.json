@@ -4160,5 +4160,7 @@
   "native.support.body": "Wolne i otwarte oprogramowanie, bez reklam, kont i śledzenia. Napiwki finansują rozwój i dane o podmiotach. Każda kwota pomaga.",
   "native.support.later": "Może później",
   "native.menu.support": "Wesprzyj projekt...",
-  "native.support.open": "Otwórz stronę napiwków"
+  "native.support.open": "Otwórz stronę napiwków",
+  "native.privacyScreen.title": "Ekran prywatności",
+  "native.privacyScreen.desc": "Ukrywa aplikację w ostatnich aplikacjach i blokuje zrzuty oraz nagrywanie ekranu."
 }

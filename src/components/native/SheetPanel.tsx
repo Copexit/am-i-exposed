@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore, type ComponentProps, type ReactNode, type Ref, type RefObject } from "react";
 import { motion, useDragControls } from "motion/react";
+import { hapticTick } from "@/lib/platform";
 
 const PHONE = "(max-width: 639px)";
 const subscribe = (cb: () => void) => {
@@ -59,7 +60,10 @@ export function SheetPanel({ onDismiss, header, children, closeRef, className = 
       dragConstraints={{ top: 0, bottom: 0 }}
       dragElastic={{ top: 0, bottom: 0.7 }}
       onDragEnd={(_, info) => {
-        if (info.offset.y > 120 || info.velocity.y > 600) setClosing(true);
+        if (info.offset.y > 120 || info.velocity.y > 600) {
+          hapticTick();
+          setClosing(true);
+        }
       }}
     >
       <div {...grab} className="shrink-0">

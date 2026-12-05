@@ -217,3 +217,40 @@ export function publicOrigin(): string {
 export function nativeOnionDefault(): boolean {
   return IS_NATIVE && parseBackendChoice(readStorage(BACKEND_CHOICE_KEY)) === "tor";
 }
+
+/**
+ * Android extras (local plugin src-tauri/android-extras): false where it is
+ * missing (web, desktop, iOS) or the call fails, so callers fall back.
+ */
+async function androidExtras(cmd: "share" | "secure" | "tick", args?: Record<string, unknown>): Promise<boolean> {
+  if (!IS_MOBILE_APP) return false;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke(`plugin:android-extras|${cmd}`, args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** System share sheet with a file (Android app). False: not available, the caller saves instead. */
+export async function nativeShareFile(blob: Blob, filename: string): Promise<boolean> {
+  if (!IS_MOBILE_APP) return false;
+  const data = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).slice(String(r.result).indexOf(",") + 1));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+  return androidExtras("share", { data, filename, mime: blob.type || "application/octet-stream" });
+}
+
+/** Privacy screen (Android app): blank in recent apps, no screenshots. */
+export function setPrivacyScreen(on: boolean): Promise<boolean> {
+  return androidExtras("secure", { on });
+}
+
+/** Light haptic confirmation (Android app; follows the system haptics setting). */
+export function hapticTick(): void {
+  void androidExtras("tick");
+}

@@ -3904,5 +3904,7 @@
   "native.support.body": "Libre et open source, sans publicité, compte ni pistage. Les dons financent le développement et les données d'entités. Tout montant aide.",
   "native.support.later": "Plus tard",
   "native.menu.support": "Soutenir le projet...",
-  "native.support.open": "Ouvrir la page de don"
+  "native.support.open": "Ouvrir la page de don",
+  "native.privacyScreen.title": "Écran privé",
+  "native.privacyScreen.desc": "Masque l'app dans les apps récentes et bloque captures et enregistrements d'écran."
 }

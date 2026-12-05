@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android",
+  "description": "Android only: share sheet, privacy screen, haptic tick",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["android-extras:allow-share", "android-extras:allow-secure", "android-extras:allow-tick"]
+}

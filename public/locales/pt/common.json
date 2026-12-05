@@ -3904,5 +3904,7 @@
   "native.support.body": "Livre e de código aberto, sem anúncios, contas ou rastreamento. As gorjetas pagam o desenvolvimento e os dados de entidades. Qualquer valor ajuda.",
   "native.support.later": "Talvez depois",
   "native.menu.support": "Apoiar o projeto...",
-  "native.support.open": "Abrir a página de gorjetas"
+  "native.support.open": "Abrir a página de gorjetas",
+  "native.privacyScreen.title": "Tela privada",
+  "native.privacyScreen.desc": "Oculta o app nos apps recentes e bloqueia capturas e gravação de tela."
 }

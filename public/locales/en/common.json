@@ -3898,5 +3898,7 @@
   "native.support.body": "Free and open source, with no ads, accounts or tracking. Tips pay for development and the entity data. Any amount helps.",
   "native.support.later": "Maybe later",
   "native.menu.support": "Support the Project...",
-  "native.support.open": "Open the tip page"
+  "native.support.open": "Open the tip page",
+  "native.privacyScreen.title": "Privacy screen",
+  "native.privacyScreen.desc": "Hides the app in recent apps and blocks screenshots and screen recording."
 }
