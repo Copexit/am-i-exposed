@@ -10,6 +10,9 @@
 
 ## Roadmap at a glance
 
+The native look, behavior and capabilities after v1 (app shell, menus, no marketing, Rust entity data, built-in Tor, Electrum, Android shell) are detailed in [roadmap-native-apps.md](./roadmap-native-apps.md).
+
+
 | Version | Scope | Status |
 |---|---|---|
 | **v1** | Desktop wrapper, first-run backend window, native fetch, SOCKS5 proxy, CI release on tag | Build now |
