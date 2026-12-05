@@ -16,7 +16,6 @@
 | **v1.1** | Android APK (same codebase), core entity filter only | Right after v1 |
 | **v2** | Native Boltzmann (Tauri command), encrypted SQLite store + OS keychain, opt-in persistent history, mobile biometric unlock | If v1 gets traction |
 | **v3** | Watch-only privacy-aware coin selection producing a PSBT, signed externally (hardware wallet via file/QR), broadcast through the user's backend | After v2 |
-| **Never** | Hot wallet (private keys inside the app) | Rejected, see "Non-goals" |
 
 ## Decisions already made
 
@@ -234,11 +233,9 @@ Builds on existing pieces: saved xpub wallets, UTXO list with coin freezing, Bef
 - [ ] Privacy-aware coin selection in `src/lib/` (pure TS, works on web too): avoid merging coins from different clusters/entities, respect frozen coins, prefer exact-match/no-change, flag toxic change; every choice explained with existing finding IDs.
 - [ ] Build an unsigned PSBT with `@scure/btc-signer` (already a dependency) including BIP32 derivation info so hardware wallets can sign.
 - [ ] Export as file and animated QR (BC-UR/BBQr; the scanner side already exists), import the signed PSBT back, run Before You Send analysis on it, broadcast via the existing confirm step to the configured backend.
-- [ ] No private keys ever enter the app.
 
 ## Non-goals
 
-- **Hot wallet / key storage.** The UI is a webview executing a large JavaScript bundle; any XSS or dependency compromise would expose keys. Losing funds is a different liability class from leaking privacy, and it brings expectations of audits and support. Signing stays on hardware wallets (v3).
 - **Electron, a bundled local HTTP server, native tray/menu bar, global hotkeys.** Add only on concrete demand.
 - **Auto-updater without opt-in.**
 - **iOS.**
