@@ -406,8 +406,21 @@ src-tauri/src/
 | **N4 Network independence** | Built-in Tor (Arti); Electrum backend (then Core RPC) | Tor without any external software; a node with only electrs works as a backend |
 | **N5 Integrations** | `bitcoin:` handler (opt-in); deep links; wallet watch with notifications and tray; opt-in updater; autostart | Watch alerts on desktop; updates only when opted in |
 | **N6 Coin selection** | v3 watch-only coin selection to PSBT (plan-desktop-app.md); hardware signing over USB | PSBT built, signed on a device, analyzed and broadcast without leaving the app |
+| **N7 Install page (website)** | New `/install/` page replacing the Self-Host tab (section 12) | Visitors find the right download or self-host guide for their system in one click; `/setup-guide/` redirects there |
 
-## 12. Decisions for the owner
+## 12. Install page on the website (N7)
+
+A new website page, `/install/`, that **supersedes the Self-Host tab** in the site header (nav entry "Install" in place of "Self-Host"); `/setup-guide/` content is folded into it and the old URL redirects (static export: a small client redirect page plus the sitemap and IndexNow lists updated).
+
+- **System picker, preselected:** the visitor's OS is detected from the user agent (Linux on a Linux machine) and its card is opened first, but every system stays one click away: tabs or segmented control for **Linux, Windows, macOS, Android, Umbrel, StartOS**.
+- **Per system:** the download button for the latest release asset (resolved at build time from the release being deployed, never a live GitHub API call from the visitor's browser), file size, the short install steps (including the unsigned first-launch steps from `docs/desktop.md`: macOS right-click > Open, Windows "Run anyway", AppImage `chmod +x`, Android "install unknown apps" or Obtainium/Zapstore), and how to verify (`SHA256SUMS`, `gh attestation verify`).
+- **Umbrel and StartOS:** app store install steps and links to the official listings (the content of today's setup guide for these platforms, cleaned up).
+- **Own node connection:** one compact section explaining backends (own node, Tor, public) and what the apps do on first launch; the deep CORS/SSH-tunnel material from the setup guide survives only for people using the website with their own node, collapsed under "Use the website with your node".
+- **Clean and clear:** one screen per system, no walls of text, large primary download button, secondary links (other formats, checksums, source) below. Light and dark, 6 languages, accessible, works on a phone (an Android visitor gets the APK card first).
+- **Privacy:** no third-party requests, no download counters; downloads go straight to GitHub release assets (stated next to the button, since GitHub sees the download).
+- Native builds do not ship this page (the app is already installed); the About dialog links to it for "Get the app on another device".
+
+## 13. Decisions for the owner
 
 1. **Window chrome:** native decorations everywhere (recommended), or the macOS unified toolbar style.
 2. **Typography:** system fonts for interface chrome with Geist Mono for data (recommended), or Geist everywhere.
