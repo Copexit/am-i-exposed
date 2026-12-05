@@ -242,7 +242,7 @@ Each line becomes a function in `src/lib/platform.ts` with a web fallback.
 | 4.14 | Tray / menu bar icon | core tray API | n/a | Only when wallet watch is on: status and "Open". |
 | 4.15 | Print / PDF | core webview print | browser print | Print stylesheet for a result report; "Save as PDF" through the OS print dialog. |
 | 4.16 | Privacy screen | core `setContentProtected` (desktop), `FLAG_SECURE` (Android) | n/a | Setting "Hide app content from screenshots and screen sharing" (and from Android recents). Default on for mobile **(decide)**. |
-| 4.17 | Updates | `plugin-updater` | n/a | **Opt-in only**, asked once after the first successful scan, checked through the configured proxy if any. Signed with a minisign key (no personal identity needed). Off means the app never contacts GitHub. |
+| 4.17 | Updates | `plugin-updater` (desktop), package installer intent (Android) | n/a | "Update available" notice and one-click self-update on desktop and Android; see section 6.10. **Opt-in only**; off means the app never contacts GitHub. |
 | 4.18 | OS info | `plugin-os` | user agent | `data-os` and per-OS shortcuts. |
 | 4.19 | Autostart | `plugin-autostart` | n/a | Only with wallet watch, opt-in. |
 
@@ -254,7 +254,7 @@ Each line becomes a function in `src/lib/platform.ts` with a web fallback.
 - **Tor:** external SOCKS5 proxy (exists) or built-in Tor (6.5).
 - **Privacy:** privacy screen (4.16), clear clipboard after copy (4.5), confirm before opening explorer links (3.5), keep scan history (6.4), lock the app after N minutes idle (with 6.4).
 - **Data:** entity data level (core / full) and update check (6.2), cache size, wipe all data (deletes the app data folder and keychain entries, then restarts).
-- **Updates:** opt-in check (4.17).
+- **Updates:** opt-in check, "update available" notice, one-click update (4.17, 6.10).
 - **Integrations:** `bitcoin:` handler (4.8), wallet watch with notifications and tray (6.7), start at login.
 - **Appearance:** theme (exists), zoom, compact density, sidebar on/off.
 
@@ -328,6 +328,25 @@ Until built-in Tor ships (6.5), the Android Tor option relies on Orbot, and the 
 ### 6.9 Hardware wallets for PSBT signing (with the v3 watch-only coin selection)
 
 - USB communication with hardware signers from Rust (e.g. the `async-hwi` crate: Ledger, Trezor, Coldcard, Jade, BitBox) so the v3 PSBT can be signed without exporting files. Android: USB OTG later; QR (BC-UR) stays the universal path.
+
+### 6.10 Updates: "update available" and one-click self-update (desktop and Android)
+
+Two parts, both opt-in (asked once after the first successful scan; Settings, Updates can change it at any time). With the check off the app never contacts GitHub or any update host.
+
+**1. Update available.** The app checks for a newer release at startup and every 24 h while open. The request goes through the configured SOCKS proxy when one is set (Tor users check over Tor), sends no identifiers beyond the HTTP request itself, and fetches a static file (`latest.json`, attached to each GitHub release by `apps.yml`). A newer version shows:
+- a quiet badge on the status bar version (desktop) or the Settings tab (Android), never a modal over a scan;
+- an entry "Update to X.Y.Z" in the app menu (desktop) and Settings, with the release notes;
+- nothing at all while a scan or wallet audit is running.
+
+**2. One click to update.**
+- **Desktop (Windows NSIS/MSI, macOS .app, Linux AppImage):** `tauri-plugin-updater` downloads the bundle, verifies its minisign signature against the public key compiled into the app (`plugins.updater.pubkey`), installs and relaunches with `plugin-process`. The signing key is a dedicated key held as a GitHub Actions secret (`TAURI_SIGNING_PRIVATE_KEY`), not tied to any personal identity; `apps.yml` sets `createUpdaterArtifacts` and uploads `latest.json` with the `.sig` files. A failed signature check aborts and keeps the current version.
+- **Linux .deb:** packages installed through apt cannot replace themselves; the notice offers "Download .deb" (opens the release page) instead of the one-click button. Same for a future Flatpak (updates through Flathub).
+- **Android (APK outside Play):** the app downloads the new APK (through the proxy when set) to its cache, checks its SHA-256 against `SHA256SUMS` from the release, then hands it to the system package installer (`ACTION_VIEW` with a `FileProvider` URI, `REQUEST_INSTALL_PACKAGES` permission). Android itself refuses an APK signed with a different key, so a hijacked download cannot replace the app. The first time, Android asks the user to allow installs from this app; the notice explains that step. A small Kotlin plugin (download, verify, launch installer) is all that is needed; it lives in `src-tauri/gen/android` plugins.
+- **Android through a store** (F-Droid, Obtainium, Play if ever): the store updates the app; the in-app check is hidden when the installer package is a store.
+
+**Release side:** every `v*` tag already builds and checksums the bundles; this adds the updater signatures, `latest.json` and the APK signed with the release keystore (secret `ANDROID_KEYSTORE`), so a version is never offered before every file exists (`latest.json` is uploaded last, by the publish job).
+
+**Tests:** version comparison and `latest.json` parsing unit tests; a CI job that verifies every `.sig` against the public key before publishing; manual check on each OS that an update from the previous release installs and relaunches.
 
 ### Stays TypeScript
 
@@ -406,7 +425,7 @@ src-tauri/src/
 | **N2 Android shell** | Tab bar and app bar; safe areas; back handling; sheets; native barcode scanner; haptics; share sheet; keyboard handling; privacy screen; Orbot onboarding in the backend window (6.5b); adaptive and themed icon; APK in `apps.yml` (core entity data) | Installable APK in releases; scan by QR and by paste; back button never strands the user |
 | **N3 Native core** | Entity data in Rust with updates; Boltzmann native; encrypted SQLite store and app lock (biometric on Android); Observatory direct; mocked-IPC e2e and tauri-driver smoke in CI | Full entity data on desktop without the 100 MB heap; storage encrypted at rest; no Cloudflare worker for app users |
 | **N4 Network independence** | Built-in Tor (Arti); Electrum backend (then Core RPC) | Tor without any external software; a node with only electrs works as a backend |
-| **N5 Integrations** | `bitcoin:` handler (opt-in); deep links; wallet watch with notifications and tray; opt-in updater; autostart | Watch alerts on desktop; updates only when opted in |
+| **N5 Integrations** | `bitcoin:` handler (opt-in); deep links; wallet watch with notifications and tray; "update available" notice and one-click self-update on desktop and Android (6.10); autostart | Watch alerts on desktop; an update from the previous release installs in one click on Windows, macOS, AppImage and Android, only when opted in |
 | **N6 Coin selection** | v3 watch-only coin selection to PSBT (plan-desktop-app.md); hardware signing over USB | PSBT built, signed on a device, analyzed and broadcast without leaving the app |
 | **N7 Install page (website)** | New `/install/` page replacing the Self-Host tab (section 12) | Visitors find the right download or self-host guide for their system in one click; `/setup-guide/` redirects there |
 
