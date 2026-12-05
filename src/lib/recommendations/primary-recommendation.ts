@@ -76,7 +76,7 @@ export function selectRecommendations(
       id: "rec-fallback",
       urgency: "when-convenient",
       headlineKey: "primaryRec.fallback.headline",
-      headlineDefault: "Review the findings above for specific improvements",
+      headlineDefault: "Each finding below comes with its own fix",
       detailKey: "primaryRec.fallback.detail",
       detailDefault: "Check each finding for targeted recommendations.",
       guideLink: "/guide",

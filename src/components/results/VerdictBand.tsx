@@ -104,7 +104,7 @@ export function VerdictBand({ query, inputType, vm, txData, reveal, checkCount, 
               <span className="num">{t("results.blockHeight", { height: status.block_height.toLocaleString(i18n.language), defaultValue: "Block #{{height}}" })}</span>
             )}
             {inputType === "txid" && status?.confirmed && status.block_time != null && (
-              <span className="num">{new Date(status.block_time * 1000).toLocaleString(i18n.language)}</span>
+              <span className="num">{new Date(status.block_time * 1000).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" })}</span>
             )}
             {inputType === "txid" && txData && !local && !status?.confirmed && (
               <span className="text-severity-medium">{t("results.unconfirmed", { defaultValue: "Unconfirmed (mempool)" })}</span>

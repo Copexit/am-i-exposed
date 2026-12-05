@@ -1670,7 +1670,7 @@
   "primaryRec.exchangeWithdrawal.detail": "Usa billeteras separadas para mantener los fondos KYC apartados de los fondos sin KYC. Nunca mezcles estos caminos.",
   "primaryRec.exchangeWithdrawal.headline": "Mantén los fondos KYC y sin KYC en billeteras separadas",
   "primaryRec.fallback.detail": "Consulta cada hallazgo para recomendaciones específicas.",
-  "primaryRec.fallback.headline": "Revisa los hallazgos anteriores para mejoras específicas",
+  "primaryRec.fallback.headline": "Cada hallazgo de abajo incluye su propia solución",
   "primaryRec.learnMore": "Aprende más en la guía de privacidad",
   "primaryRec.lowEntropy.detail": "Añade complejidad con pagos colaborativos: PayJoin/Stowaway o Stonewall.",
   "primaryRec.lowEntropy.headline": "Aumenta la entropía de la transacción con pagos colaborativos",

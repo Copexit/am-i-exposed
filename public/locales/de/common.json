@@ -1668,7 +1668,7 @@
   "primaryRec.exchangeWithdrawal.detail": "Separate Wallets verwenden, um KYC-Mittel von Nicht-KYC-Mitteln zu trennen. Diese Pfade niemals vermischen.",
   "primaryRec.exchangeWithdrawal.headline": "KYC- und Nicht-KYC-Mittel in getrennten Wallets aufbewahren",
   "primaryRec.fallback.detail": "Jedes Ergebnis auf gezielte Empfehlungen prüfen.",
-  "primaryRec.fallback.headline": "Die obigen Ergebnisse auf spezifische Verbesserungen prüfen",
+  "primaryRec.fallback.headline": "Jeder Befund unten hat seine eigene Lösung",
   "primaryRec.learnMore": "Mehr im Datenschutz-Leitfaden erfahren",
   "primaryRec.lowEntropy.detail": "Komplexität durch kollaborative Zahlungen hinzufügen: PayJoin/Stowaway oder Stonewall.",
   "primaryRec.lowEntropy.headline": "Transaktions-Entropie durch kollaborative Zahlungen erhöhen",

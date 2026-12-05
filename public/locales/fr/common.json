@@ -1670,7 +1670,7 @@
   "primaryRec.exchangeWithdrawal.detail": "Utilisez des portefeuilles séparés pour isoler les fonds KYC des fonds non-KYC. Ne mélangez jamais ces chemins.",
   "primaryRec.exchangeWithdrawal.headline": "Gardez les fonds KYC et non-KYC dans des portefeuilles séparés",
   "primaryRec.fallback.detail": "Vérifiez chaque résultat pour des recommandations ciblées.",
-  "primaryRec.fallback.headline": "Consultez les résultats ci-dessus pour des améliorations spécifiques",
+  "primaryRec.fallback.headline": "Chaque constat ci-dessous a sa propre solution",
   "primaryRec.learnMore": "En savoir plus dans le guide de confidentialité",
   "primaryRec.lowEntropy.detail": "Ajoutez de la complexité avec des paiements collaboratifs : PayJoin/Stowaway ou Stonewall.",
   "primaryRec.lowEntropy.headline": "Augmentez l'entropie des transactions avec des paiements collaboratifs",

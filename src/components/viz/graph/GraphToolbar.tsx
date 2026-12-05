@@ -73,7 +73,7 @@ interface GraphToolbarProps {
 
 const SEP = <span className="text-muted/30 hidden sm:inline select-none">|</span>;
 
-const btnBase = "inline-flex items-center justify-center min-h-6 min-w-6 text-xs transition-colors px-2 py-1 rounded border cursor-pointer";
+const btnBase = "inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-10 pointer-coarse:min-w-10 text-xs transition-colors px-2 py-1 rounded border cursor-pointer";
 const btnOff = `${btnBase} text-muted hover:text-foreground border-card-border`;
 const btnDisabled = `${btnBase} text-muted/50 border-card-border cursor-not-allowed`;
 

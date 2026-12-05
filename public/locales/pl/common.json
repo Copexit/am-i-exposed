@@ -1754,7 +1754,7 @@
   "primaryRec.exchangeWithdrawal.detail": "Używaj oddzielnych portfeli, aby trzymać środki KYC z dala od środków bez KYC. Nigdy nie mieszaj tych ścieżek.",
   "primaryRec.exchangeWithdrawal.headline": "Trzymaj środki KYC i bez KYC w oddzielnych portfelach",
   "primaryRec.fallback.detail": "Sprawdź każde ustalenie, aby zobaczyć dopasowane zalecenia.",
-  "primaryRec.fallback.headline": "Przejrzyj powyższe ustalenia, aby znaleźć konkretne usprawnienia",
+  "primaryRec.fallback.headline": "Każde ustalenie poniżej ma własne rozwiązanie",
   "primaryRec.learnMore": "Dowiedz się więcej w przewodniku prywatności",
   "primaryRec.lowEntropy.detail": "Zwiększ złożoność dzięki płatnościom zespołowym: PayJoin/Stowaway lub Stonewall.",
   "primaryRec.lowEntropy.headline": "Zwiększ entropię transakcji dzięki płatnościom zespołowym",

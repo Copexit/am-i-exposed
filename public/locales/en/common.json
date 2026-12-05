@@ -1668,7 +1668,7 @@
   "primaryRec.exchangeWithdrawal.detail": "Use separate wallets to keep KYC funds apart from non-KYC funds. Never mix these paths.",
   "primaryRec.exchangeWithdrawal.headline": "Keep KYC and non-KYC funds in separate wallets",
   "primaryRec.fallback.detail": "Check each finding for targeted recommendations.",
-  "primaryRec.fallback.headline": "Review the findings above for specific improvements",
+  "primaryRec.fallback.headline": "Each finding below comes with its own fix",
   "primaryRec.learnMore": "Learn more in the privacy guide",
   "primaryRec.lowEntropy.detail": "Add complexity with collaborative payments: PayJoin/Stowaway or Stonewall.",
   "primaryRec.lowEntropy.headline": "Increase transaction entropy with collaborative payments",
