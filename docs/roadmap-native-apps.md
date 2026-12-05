@@ -398,6 +398,8 @@ src-tauri/src/
 
 ## 11. Phases
 
+**Status (2026-12-05):** N1 built on `feat/native-apps`: shell, menus, Scan screen, behavior conventions, context menus on txids/addresses, save dialogs, find, scroll restore, explorer-link prompt, window state, single instance, `_native` copy, route pruning. Not yet: settings regrouped into sections, multiple windows, a `NATIVE_TARGET` switch (comes with N2). File drop works through HTML5 because the window sets `dragDropEnabled: false` (no adapter needed).
+
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | **N1 Native shell (desktop)** | Switches and `data-os`; behavior conventions (section 3); NativeShell (sidebar, toolbar, status bar); NativeHome; settings pane; About dialog; app menu with Edit items; footer, header, landing, PWA, SEO dropped; route pruning; `_native` copy variants; opener with privacy prompt; native file dialogs; Tauri drag-drop adapter; native context menus; keyboard shortcuts; window state; single instance; no white flash; generic window titles | A user cannot tell from behavior that it is a web page: no page scroll, no stray selection, no browser menu, no marketing; all shortcuts and menus work on Linux, Windows, macOS |
