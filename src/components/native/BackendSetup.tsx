@@ -3,6 +3,7 @@
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Check, Globe, Loader2, Server, Shield, X } from "lucide-react";
+import { SheetPanel } from "./SheetPanel";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { normalizeApiUrl } from "@/lib/api/normalize-api-url";
@@ -64,12 +65,18 @@ type Test = { state: "idle" } | { state: "checking" } | { state: "ok"; label: st
  * request built for the old backend survives.
  */
 export function BackendSetup() {
+  // A fresh form each time the window opens, starting from the backend in use
+  const reopen = useSyncExternalStore(reopenStore.subscribe, reopenStore.get, () => false);
+  return <BackendSetupDialog key={reopen ? "change" : "first"} />;
+}
+
+function BackendSetupDialog() {
   const { t } = useTranslation();
   const choice = useSyncExternalStore(backendChoiceStore.subscribe, backendChoiceStore.getSnapshot, () => "public" as const);
-  const [option, setOption] = useState<BackendChoice>("custom");
-  const [url, setUrl] = useState("");
+  const [option, setOption] = useState<BackendChoice>(() => backendChoiceStore.getSnapshot() ?? "custom");
+  const [url, setUrl] = useState(() => (backendChoiceStore.getSnapshot() === "custom" ? (customApiStore.getSnapshot() ?? "") : ""));
   const [onionUrl, setOnionUrl] = useState(ONION_API);
-  const [proxy, setProxy] = useState(DEFAULT_PROXY);
+  const [proxy, setProxy] = useState(() => proxyStore.getSnapshot() ?? DEFAULT_PROXY);
   const [accepted, setAccepted] = useState(false);
   const [test, setTest] = useState<Test>({ state: "idle" });
   const titleId = useId();
@@ -78,6 +85,8 @@ export function BackendSetup() {
   // Testing a Tor backend writes the proxy: Cancel puts the saved one back
   const [savedProxy] = useState(() => proxyStore.getSnapshot());
   const open = choice === null || reopen;
+  // A backend is already set: this is "Change backend", which can be dismissed
+  const changing = choice !== null;
   const cancel = () => {
     if (savedProxy) proxyStore.set(savedProxy);
     else proxyStore.remove();
@@ -153,7 +162,7 @@ export function BackendSetup() {
       id: "custom",
       icon: Server,
       title: t("native.setup.customTitle", { defaultValue: "My own node (recommended)" }),
-      desc: t("native.setup.customDesc", { defaultValue: "A mempool instance on your node (Umbrel, Start9, a home server). Lookups never leave your network." }),
+      desc: t("native.setup.customDesc", { defaultValue: "A mempool instance on your node (Umbrel, Start9, a home server). Lookups go only to your node." }),
     },
     {
       id: "tor",
@@ -172,36 +181,57 @@ export function BackendSetup() {
     "w-full bg-surface-inset border border-card-border rounded-lg px-3 py-2.5 text-sm text-foreground font-mono placeholder:text-muted/70 focus-visible:border-bitcoin/50";
 
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center bg-background/90 backdrop-blur-sm p-4 overflow-y-auto native-safe-pad">
-      <div
+    <div
+      className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center bg-background/80 backdrop-blur-sm sm:p-4 native-safe-top"
+      onClick={(e) => {
+        if (changing && e.target === e.currentTarget) cancel();
+      }}
+    >
+      <SheetPanel
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="glass rounded-2xl border border-card-border max-w-lg w-full p-6 space-y-5 shadow-lg my-auto"
+        onDismiss={changing ? cancel : undefined}
+        header={
+            <div className="shrink-0 px-5 sm:px-6 pt-1 sm:pt-6 pb-3 space-y-1.5">
+              <div className="flex items-start gap-3">
+                <h2 id={titleId} className="flex-1 text-lg font-semibold text-foreground">
+                  {changing
+                    ? t("native.settings.change", { defaultValue: "Change backend" })
+                    : t("native.setup.title", { defaultValue: "Choose where blockchain data comes from" })}
+                </h2>
+                {changing && (
+                  <button
+                    type="button"
+                    onClick={cancel}
+                    aria-label={t("common.cancel", { defaultValue: "Cancel" })}
+                    className="-mr-2 -mt-1 shrink-0 h-11 w-11 flex items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-surface-inset"
+                  >
+                    <X size={20} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              {!changing && (
+                <p className="text-sm text-muted leading-relaxed">
+                  {t("native.setup.intro", {
+                    defaultValue:
+                      "Analysis runs on this device, but addresses and transactions are looked up on a mempool backend. That backend can see what is looked up. Nothing is requested until a backend is chosen; it can be changed later in Settings.",
+                  })}
+                </p>
+              )}
+            </div>
+        }
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && changing) {
+            // Settings below listens on the document: Escape closes only this sheet
+            e.stopPropagation();
+            cancel();
+          }
+        }}
+        className="glass w-full sm:max-w-lg max-h-[90dvh] sm:max-h-[calc(100dvh-2rem)] flex flex-col rounded-t-2xl sm:rounded-2xl border border-card-border shadow-lg"
       >
-        <div className="space-y-1.5 relative">
-          {choice !== null && (
-            <button
-              type="button"
-              onClick={cancel}
-              aria-label={t("common.cancel", { defaultValue: "Cancel" })}
-              className="absolute -top-1 -right-1 p-1.5 rounded-md text-muted hover:text-foreground hover:bg-surface-inset"
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          )}
-          <h2 id={titleId} className="text-lg font-semibold text-foreground">
-            {t("native.setup.title", { defaultValue: "Choose where blockchain data comes from" })}
-          </h2>
-          <p className="text-sm text-muted leading-relaxed">
-            {t("native.setup.intro", {
-              defaultValue:
-                "Analysis runs on this device, but addresses and transactions are looked up on a mempool backend. That backend can see what is looked up. Nothing is requested until a backend is chosen; it can be changed later in Settings.",
-            })}
-          </p>
-        </div>
-
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 space-y-5">
         <div role="radiogroup" aria-labelledby={titleId} className="space-y-2">
           {options.map(({ id, icon: Icon, title, desc }) => (
             <button
@@ -238,6 +268,11 @@ export function BackendSetup() {
               autoCapitalize="off"
               className={inputClass}
             />
+            <span className="block text-xs text-muted">
+              {t("native.setup.urlHint", {
+                defaultValue: "Umbrel: http://umbrel.local:3006/api. Away from home, use the node's Tailscale address, or its onion address with Tor.",
+              })}
+            </span>
           </label>
         )}
 
@@ -277,7 +312,7 @@ export function BackendSetup() {
                 className={inputClass}
               />
               <span className="block text-xs text-muted">
-                {t("native.setup.onionHint", { defaultValue: "Prefilled with the mempool.space onion service; an own node's onion address works too." })}
+                {t("native.setup.onionHint", { defaultValue: "Prefilled with the mempool.space onion service. Your own node's onion address works too, also away from home." })}
               </span>
             </label>
           </div>
@@ -290,12 +325,12 @@ export function BackendSetup() {
               <p className="leading-relaxed">
                 {t("native.setup.publicRisk", {
                   defaultValue:
-                    "mempool.space receives your IP address together with every address and transaction looked up, and can link them into a profile of your wallet. An own node or Tor avoids this.",
+                    "mempool.space receives your IP address together with every address and transaction looked up, and can link them into a profile of your wallet. Your own node or Tor avoids this.",
                 })}
               </p>
             </div>
-            <label className="flex items-start gap-2 text-sm text-foreground cursor-pointer">
-              <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-1 accent-bitcoin" />
+            <label className="flex items-center gap-3 min-h-[48px] text-sm text-foreground cursor-pointer">
+              <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="size-5 shrink-0 accent-bitcoin" />
               <span>{t("native.setup.publicAccept", { defaultValue: "I understand, use mempool.space anyway" })}</span>
             </label>
           </div>
@@ -330,12 +365,20 @@ export function BackendSetup() {
             type="button"
             onClick={save}
             disabled={!canSave}
-            className="flex-1 text-sm font-medium rounded-lg px-4 py-3 bg-bitcoin/15 hover:bg-bitcoin/25 text-bitcoin disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            className="flex-1 text-sm font-semibold rounded-lg px-4 py-3 bg-bitcoin hover:bg-bitcoin/90 text-black disabled:bg-surface-inset disabled:text-muted disabled:border disabled:border-card-border disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             {t("native.setup.save", { defaultValue: "Save and continue" })}
           </button>
         </div>
-      </div>
+        {!canSave && (
+          <p className="-mt-3 text-center text-xs text-muted">
+            {option === "public"
+              ? t("native.setup.saveNeedsAccept", { defaultValue: "Tick the box above to continue." })
+              : t("native.setup.saveNeedsTest", { defaultValue: "Test the connection to continue." })}
+          </p>
+        )}
+        </div>
+      </SheetPanel>
     </div>
   );
 }
@@ -355,22 +398,22 @@ export function NativeBackendSettings() {
       : choice === "tor"
         ? t("native.setup.torTitle", { defaultValue: "Through Tor" })
         : t("native.setup.publicTitle", { defaultValue: "Public mempool.space" });
+  const detail = choice === "tor" ? (api ?? "mempool.space onion") + (proxy ? ` via ${proxy}` : "") : choice === "custom" ? api : null;
+  const Icon = choice === "custom" ? Server : choice === "tor" ? Shield : Globe;
   return (
-    <div className="border-t border-card-border pt-3 space-y-2">
-      <span className="text-xs font-medium text-foreground uppercase tracking-wider">
-        {t("native.settings.backend", { defaultValue: "Backend" })}
+    <button
+      type="button"
+      onClick={reopenBackendSetup}
+      className="w-full flex items-center gap-3 rounded-xl border border-card-border bg-surface-inset/60 px-4 py-3 min-h-[56px] text-left hover:border-bitcoin/40 transition-colors cursor-pointer"
+    >
+      <Icon size={18} className={`shrink-0 ${choice === "public" ? "text-severity-medium" : "text-severity-good"}`} aria-hidden="true" />
+      <span className="flex-1 min-w-0">
+        <span className="block text-[11px] font-medium uppercase tracking-wider text-muted">{t("native.settings.backend", { defaultValue: "Backend" })}</span>
+        <span className="block text-sm text-foreground">{label}</span>
+        {detail && <span className="block text-xs text-muted font-mono truncate">{detail}</span>}
       </span>
-      <p className={`text-sm ${choice === "public" ? "text-severity-medium" : "text-foreground"}`}>{label}</p>
-      {choice !== "public" && api && <p className="text-xs text-muted font-mono break-all">{api}</p>}
-      {choice === "tor" && proxy && <p className="text-xs text-muted font-mono">{proxy}</p>}
-      <button
-        type="button"
-        onClick={reopenBackendSetup}
-        className="text-xs font-medium rounded-lg px-3 py-2 bg-bitcoin/10 text-bitcoin hover:bg-bitcoin/20 transition-colors cursor-pointer"
-      >
-        {t("native.settings.change", { defaultValue: "Change backend" })}
-      </button>
-    </div>
+      <span className="shrink-0 text-xs font-medium text-bitcoin">{t("native.settings.changeShort", { defaultValue: "Change" })}</span>
+    </button>
   );
 }
 
@@ -386,7 +429,7 @@ function isAndroid(): boolean {
  */
 const ORBOT_LINKS = [
   { key: "native.setup.orbotPlay", label: "Google Play", url: "https://play.google.com/store/apps/details?id=org.torproject.android" },
-  { key: "native.setup.orbotFdroid", label: "F-Droid (Guardian Project repository)", url: "https://guardianproject.info/fdroid/" },
+  { key: "native.setup.orbotFdroid", label: "F-Droid", url: "https://guardianproject.info/fdroid/" },
   { key: "native.setup.orbotSite", label: "orbot.app", url: "https://orbot.app/en/download/" },
   { key: "native.setup.orbotGithub", label: "GitHub releases", url: "https://github.com/guardianproject/orbot-android/releases" },
 ] as const;
@@ -402,10 +445,10 @@ function OrbotGuide() {
         <li>{t("native.setup.orbotStep2", { defaultValue: "Open Orbot and press Start. Its VPN mode is not needed: this app uses Orbot's SOCKS proxy." })}</li>
         <li>{t("native.setup.orbotStep3", { defaultValue: "Come back here and press Test connection. The proxy below is Orbot's default." })}</li>
       </ol>
-      <ul className="flex flex-wrap gap-x-3 gap-y-1">
+      <ul className="grid grid-cols-2 gap-2 pt-1">
         {ORBOT_LINKS.map((l) => (
           <li key={l.url}>
-            <a href={l.url} target="_blank" rel="noopener noreferrer" className="text-bitcoin underline underline-offset-2">
+            <a href={l.url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center text-center min-h-[44px] rounded-lg border border-card-border px-2 text-bitcoin font-medium hover:border-bitcoin/40">
               {t(l.key, { defaultValue: l.label })}
             </a>
           </li>

@@ -10,6 +10,7 @@ import { useSaveLoadShare } from "./useSaveLoadShare";
 import type { GraphNode } from "@/components/viz/graph/types";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import type { SavedGraph, GraphAnnotation, GraphLayoutMode } from "@/lib/graph/saved-graph-types";
+import { IS_MOBILE_APP } from "@/lib/platform";
 
 type EdgeMode = "default" | "linkability" | "entropy";
 
@@ -173,7 +174,7 @@ export function GraphToolbar(props: GraphToolbarProps) {
                 placeholder={
                   currentTxid
                     ? `${currentLabel ? `${currentLabel} - ` : ""}${truncateId(currentTxid)}`
-                    : "txid... (/)"
+                    : IS_MOBILE_APP ? "txid..." : "txid... (/)"
                 }
                 className="h-6 -my-1 bg-transparent text-xs text-foreground placeholder:text-muted/60 outline-none w-32 sm:w-48 focus:w-44 sm:focus:w-64 transition-[width] duration-200 min-w-0"
                 spellCheck={false}

@@ -33,6 +33,7 @@ export function NewScanLink({ onBack }: { onBack: () => void }) {
   return (
     <button
       type="button"
+      data-web-nav
       onClick={onBack}
       className="inline-flex items-center gap-2 min-h-[44px] -ml-2 px-2 rounded-lg text-sm text-muted hover:text-foreground transition-colors cursor-pointer"
     >

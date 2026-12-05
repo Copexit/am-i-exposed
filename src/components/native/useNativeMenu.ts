@@ -8,6 +8,7 @@ export interface MenuActions {
   newScan: () => void;
   settings: () => void;
   about: () => void;
+  support: () => void;
   toggleSidebar: () => void;
   back: () => void;
   forward: () => void;
@@ -132,6 +133,7 @@ export function useNativeMenu(actions: MenuActions): void {
           await sep(),
           await item(L("native.menu.website", "am-i.exposed Website"), () => a().website()),
           await item(L("native.menu.issue", "Report an Issue"), () => a().issue()),
+          await item(L("native.menu.support", "Support the Project..."), () => a().support()),
           ...(mac ? [] : [await sep(), await item(L("native.menu.about", "About am-i.exposed"), () => a().about())]),
         ],
       });

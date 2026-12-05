@@ -156,13 +156,14 @@ export function Results(props: ResultsProps) {
         <div className="flex flex-col lg:flex-row lg:items-center gap-3">
           <button
             type="button"
+            data-web-nav
             onClick={onBack}
             className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground transition-colors self-start lg:self-auto min-h-[44px]"
           >
             <ArrowLeft size={15} aria-hidden="true" />
             {t("results.newScan", { defaultValue: "New scan" })}
           </button>
-          <div className="flex-1 min-w-0"><InlineSearchBar onScan={onScan} initialValue={local ? "" : query} /></div>
+          <div data-phone-app-hide className="flex-1 min-w-0"><InlineSearchBar onScan={onScan} initialValue={local ? "" : query} /></div>
           {!local && <ResultActions query={query} inputType={inputType} result={result} vm={vm} />}
         </div>
 

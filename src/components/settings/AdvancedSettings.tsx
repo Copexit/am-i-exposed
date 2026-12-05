@@ -6,7 +6,6 @@ import { CacheSettingsPanel } from "./CacheSettingsPanel";
 import { WorkspaceSettingsPanel } from "./WorkspaceSettingsPanel";
 import { EntityFilterStatus } from "./EntityFilterStatus";
 import { IS_NATIVE } from "@/lib/platform";
-import { NativeBackendSettings } from "@/components/native/BackendSetup";
 
 /**
  * The heavier settings sections (API diagnostics, analysis, cache, entity data).
@@ -19,7 +18,7 @@ export default function AdvancedSettings({ isUmbrel, onClosePanel }: { isUmbrel:
       <WorkspaceSettingsPanel />
       {/* Advanced API settings - hidden on Umbrel (API is preconfigured) */}
       {/* Native apps: the backend is chosen in the first-run window */}
-      {IS_NATIVE ? <NativeBackendSettings /> : !isUmbrel && <NetworkSettings onClosePanel={onClosePanel} />}
+      {IS_NATIVE ? null : !isUmbrel && <NetworkSettings onClosePanel={onClosePanel} />}
       <AnalysisSettingsPanel />
       <CacheSettingsPanel />
       <EntityFilterStatus />

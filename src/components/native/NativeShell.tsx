@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { BookOpen, ChevronLeft, ChevronRight, Info, Network, Radar, ScanSearch, Search, Settings, X } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Heart, Info, Network, Radar, ScanSearch, Search, Settings, X } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
 import { useChainTip } from "@/hooks/useChainTip";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
@@ -15,8 +15,10 @@ import { confirmDialog, detectOs, isExternalHref, openExternal, setNativeZoom, s
 import { copyToClipboard } from "@/lib/clipboard";
 import { useLocationHash } from "@/components/chrome/useLocationHash";
 import { crumbsFor, type Crumb } from "./breadcrumbs";
+import { TipDetails } from "@/components/TipJar";
+import { SheetPanel } from "./SheetPanel";
 import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
-import { backendChoiceStore, proxyStore } from "./BackendSetup";
+import { NativeBackendSettings, backendChoiceStore, proxyStore } from "./BackendSetup";
 import { useNativeMenu, type MenuActions } from "./useNativeMenu";
 
 const SECTIONS = [
@@ -40,6 +42,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
   const [sidebar, setSidebar] = useState(true);
   const [findOpen, setFindOpen] = useState(false);
   const paneRef = useRef<HTMLElement>(null);
@@ -48,14 +51,18 @@ export function NativeShell({ children }: { children: ReactNode }) {
   const hash = useLocationHash();
   // What is open (a scanned tx/address/wallet): filters and anchors in the hash are not a new view
   const view = viewKey(hash);
+  const crumbs: Crumb[] = settingsOpen
+    ? [{ key: "native.nav.scan", label: "Scan", href: "/" }, { key: "settings.title", label: "Settings" }]
+    : crumbsFor(pathname, hash);
   const { network, config } = useNetwork();
   // Listeners installed once call the latest handlers (the backend or language may change)
   const live = useRef<{ openOutside: (url: string) => Promise<void>; navigate: (path: string) => void; menuText: DataMenuText; dataActions: DataMenuActions } | null>(null);
 
   const go = useCallback(
-    (href: string) => {
+    (href: string, { replace = false }: { replace?: boolean } = {}) => {
       setSettingsOpen(false);
-      if (href === "/" && window.location.pathname === "/") setHash("");
+      if (href === "/" && window.location.pathname === "/") setHash("", { replace });
+      else if (replace) router.replace(href);
       else router.push(href);
     },
     [router],
@@ -220,6 +227,44 @@ export function NativeShell({ children }: { children: ReactNode }) {
       }, menuText: dataMenuText(t), dataActions };
   });
 
+  // Android Back (hardware or gesture): close what is open, then go up, then to Scan, then leave
+  const backState = useRef({ crumbs: [] as Crumb[], settingsOpen: false, aboutOpen: false });
+  useEffect(() => {
+    backState.current = { crumbs, settingsOpen, aboutOpen };
+  });
+  useEffect(() => {
+    if (document.documentElement.dataset.os !== "android") return;
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void import("@tauri-apps/api/app").then(async ({ onBackButtonPress, exit }) => {
+      const l = await onBackButtonPress(({ canGoBack }) => {
+        const st = backState.current;
+        // Any modal dialog: its own Escape handling closes it (all app dialogs close on Escape)
+        // the topmost one: the last modal in the document (the backend sheet sits above Settings)
+        const dialog = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].pop();
+        if (dialog) {
+          dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          return;
+        }
+        if (st.aboutOpen) return setAboutOpen(false);
+        if (st.settingsOpen) return setSettingsOpen(false);
+        if (st.crumbs.length > 1) {
+          if (canGoBack) window.history.back();
+          else go(st.crumbs[st.crumbs.length - 2]!.href!, { replace: true });
+          return;
+        }
+        if (window.location.pathname !== "/") return go("/", { replace: true });
+        void exit(0);
+      });
+      if (cancelled) void l.unregister();
+      else unlisten = () => void l.unregister();
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [go]);
+
   // Ctrl/Cmd+L or K: the scan field. Ctrl/Cmd+F: find in the page.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -244,6 +289,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
     },
     settings: () => setSettingsOpen(true),
     about: () => setAboutOpen(true),
+    support: () => setSupportOpen(true),
     toggleSidebar: () => setSidebar((s) => !s),
     back: () => window.history.back(),
     forward: () => window.history.forward(),
@@ -257,9 +303,6 @@ export function NativeShell({ children }: { children: ReactNode }) {
     issue: () => void openExternal(`${REPO}/issues`),
   };
   useNativeMenu(actions);
-  const crumbs: Crumb[] = settingsOpen
-    ? [{ key: "native.nav.scan", label: "Scan", href: "/" }, { key: "settings.title", label: "Settings" }]
-    : crumbsFor(pathname, hash);
 
   return (
     <div className="native-shell h-full flex flex-col">
@@ -293,6 +336,11 @@ export function NativeShell({ children }: { children: ReactNode }) {
             <li>
               <SidebarButton active={settingsOpen} collapsed={!sidebar} onClick={() => setSettingsOpen((o) => !o)} label={t("settings.title", { defaultValue: "Settings" })}>
                 <Settings size={16} aria-hidden="true" />
+              </SidebarButton>
+            </li>
+            <li>
+              <SidebarButton active={supportOpen} collapsed={!sidebar} onClick={() => setSupportOpen(true)} label={t("native.support.nav", { defaultValue: "Support" })}>
+                <Heart size={16} aria-hidden="true" className="text-bitcoin/80" />
               </SidebarButton>
             </li>
             <li>
@@ -346,7 +394,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
             {children}
           </main>
 
-          {settingsOpen && <SettingsPane onClose={() => setSettingsOpen(false)} />}
+          {settingsOpen && <SettingsPane onClose={() => setSettingsOpen(false)} onSupport={() => setSupportOpen(true)} />}
         </div>
       </div>
 
@@ -357,7 +405,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
         {SECTIONS.map(({ href, icon: Icon, key, label }) => {
           const active = !settingsOpen && (href === "/" ? pathname === "/" : isNavActive(href, pathname));
           return (
-            <TabButton key={href} active={active} onClick={() => go(href)} label={t(key, { defaultValue: label })}>
+            <TabButton key={href} active={active} onClick={() => go(href, { replace: true })} label={t(key, { defaultValue: label })}>
               <Icon size={20} aria-hidden="true" />
             </TabButton>
           );
@@ -366,7 +414,16 @@ export function NativeShell({ children }: { children: ReactNode }) {
           <Settings size={20} aria-hidden="true" />
         </TabButton>
       </nav>
-      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
+      {aboutOpen && (
+        <AboutDialog
+          onClose={() => setAboutOpen(false)}
+          onSupport={() => {
+            setAboutOpen(false);
+            setSupportOpen(true);
+          }}
+        />
+      )}
+      {supportOpen && <SupportDialog onClose={() => setSupportOpen(false)} />}
     </div>
   );
 }
@@ -540,7 +597,7 @@ function StatusBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   );
 }
 
-function SettingsPane({ onClose }: { onClose: () => void }) {
+function SettingsPane({ onClose, onSupport }: { onClose: () => void; onSupport: () => void }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, true);
@@ -556,10 +613,22 @@ function SettingsPane({ onClose }: { onClose: () => void }) {
       <div className="max-w-xl mx-auto px-6 py-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-foreground">{t("settings.title", { defaultValue: "Settings" })}</h2>
-          <button type="button" onClick={onClose} aria-label={t("common.close", { defaultValue: "Close" })} className="inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-surface-inset hover:text-foreground">
+          <button type="button" onClick={onClose} aria-label={t("common.close", { defaultValue: "Close" })} className="hidden sm:inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-surface-inset hover:text-foreground">
             <X size={16} aria-hidden="true" />
           </button>
         </div>
+        {/* Phones have no sidebar: the Support entry lives here */}
+        <button
+          type="button"
+          onClick={onSupport}
+          className="sm:hidden w-full flex items-center gap-3 rounded-xl border border-bitcoin/30 bg-bitcoin/5 px-4 min-h-[52px] text-left"
+        >
+          <Heart size={18} className="shrink-0 text-bitcoin" aria-hidden="true" />
+          <span className="flex-1 text-sm text-foreground">{t("native.support.row", { defaultValue: "Support am-i.exposed" })}</span>
+          <ChevronRight size={16} className="text-muted" aria-hidden="true" />
+        </button>
+        {/* Where lookups go: the setting that matters most, first */}
+        <NativeBackendSettings />
         <Suspense fallback={<div className="h-48" aria-busy="true" />}>
           <SettingsBody onClose={onClose} />
         </Suspense>
@@ -568,7 +637,7 @@ function SettingsPane({ onClose }: { onClose: () => void }) {
   );
 }
 
-function AboutDialog({ onClose }: { onClose: () => void }) {
+function AboutDialog({ onClose, onSupport }: { onClose: () => void; onSupport: () => void }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -606,10 +675,66 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
           <a href={REPO} className={link}>{t("native.about.source", { defaultValue: "Source code (MIT license)" })}</a>
           <a href={`${REPO}/releases/latest`} className={link}>{t("native.about.otherDevices", { defaultValue: "Get the app for another device" })}</a>
         </div>
-        <button type="button" onClick={onClose} className="mt-3 w-full rounded-lg px-4 py-2 text-sm bg-surface-inset hover:bg-surface-inset/70 text-foreground">
+        <button type="button" onClick={onSupport} className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded-lg px-4 min-h-[44px] text-sm font-medium bg-bitcoin/10 text-bitcoin border border-bitcoin/30 hover:bg-bitcoin/15">
+          <Heart size={15} aria-hidden="true" />
+          {t("native.support.button", { defaultValue: "Support the project" })}
+        </button>
+        <button type="button" onClick={onClose} className="w-full rounded-lg px-4 min-h-[44px] text-sm bg-surface-inset hover:bg-surface-inset/70 text-foreground">
           {t("common.close", { defaultValue: "Close" })}
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Tip jar of the apps: opened only by the user (sidebar, Settings, About, Help
+ * menu), never by itself. Bitcoin or Lightning through the project's coinos page.
+ */
+function SupportDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useFocusTrap(ref, true);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[260] flex items-end sm:items-center justify-center bg-background/70 backdrop-blur-sm sm:p-4 native-safe-top" onClick={onClose}>
+      <SheetPanel
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onClick={(e) => e.stopPropagation()}
+        onDismiss={onClose}
+        className="glass w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl border border-card-border shadow-lg max-h-[90dvh] flex flex-col"
+        header={<div className="h-3 sm:h-0" />}
+      >
+        <div className="min-h-0 overflow-y-auto px-6 pt-2 sm:pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-6 space-y-4">
+        <div className="text-center space-y-1.5">
+          <span className="mx-auto grid place-items-center size-11 rounded-full bg-bitcoin/15 text-bitcoin" aria-hidden="true">
+            <Heart size={20} />
+          </span>
+          <h2 id={titleId} className="text-lg font-semibold text-foreground">
+            {t("native.support.title", { defaultValue: "Support am-i.exposed" })}
+          </h2>
+          <p className="text-sm text-muted leading-relaxed">
+            {t("native.support.body", {
+              defaultValue: "Free and open source, with no ads, accounts or tracking. Tips pay for development and the entity data. Any amount helps.",
+            })}
+          </p>
+        </div>
+        <TipDetails />
+        <button type="button" onClick={onClose} className="w-full rounded-lg px-4 min-h-[44px] text-sm bg-surface-inset hover:bg-surface-inset/70 text-foreground">
+          {t("native.support.later", { defaultValue: "Maybe later" })}
+        </button>
+        </div>
+      </SheetPanel>
     </div>
   );
 }
