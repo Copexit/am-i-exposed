@@ -17,7 +17,11 @@
         "width": 1280,
         "height": 860,
         "minWidth": 360,
-        "minHeight": 600
+        "minHeight": 600,
+        "visible": false,
+        "backgroundColor": "#0a0a0a",
+        "dragDropEnabled": false,
+        "center": true
       }
     ],
     "security": {

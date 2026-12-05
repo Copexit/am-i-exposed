@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeSocksProxy, parseBackendChoice, routeFetch } from "../platform";
+import { detectOs, isExternalHref, nextZoom, normalizeSocksProxy, parseBackendChoice, routeFetch } from "../platform";
 
 const TAURI = "tauri://localhost";
 const none = new Set<string>();
@@ -60,5 +60,44 @@ describe("parseBackendChoice", () => {
     expect(parseBackendChoice("public")).toBe("public");
     expect(parseBackendChoice("")).toBeNull();
     expect(parseBackendChoice("mempool")).toBeNull();
+  });
+});
+
+describe("detectOs", () => {
+  it.each([
+    ["Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15", "linux"],
+    ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", "macos"],
+    ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/120", "windows"],
+    ["Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36", "android"],
+  ] as const)("%s -> %s", (ua, os) => {
+    expect(detectOs(ua)).toBe(os);
+  });
+});
+
+describe("isExternalHref", () => {
+  it("is true only for http(s) on another origin", () => {
+    expect(isExternalHref("https://github.com/Copexit/am-i-exposed", TAURI)).toBe(true);
+    expect(isExternalHref("/guide/", TAURI)).toBe(false);
+    expect(isExternalHref("#tx=abc", TAURI)).toBe(false);
+    expect(isExternalHref("mailto:x@example.com", TAURI)).toBe(false);
+  });
+});
+
+describe("nextZoom", () => {
+  it("steps through the zoom levels and clamps", () => {
+    expect(nextZoom(1, 1)).toBe(1.1);
+    expect(nextZoom(1, -1)).toBe(0.9);
+    expect(nextZoom(2, 1)).toBe(2);
+    expect(nextZoom(0.67, -1)).toBe(0.67);
+    expect(nextZoom(1.5, 0)).toBe(1);
+  });
+});
+
+describe("nativeOverrides", () => {
+  it("maps <key>_native variants onto their base keys", async () => {
+    const { nativeOverrides } = await import("../i18n/config");
+    expect(
+      nativeOverrides({ "a.b": "in your browser", "a.b_native": "on this device", "c_other_native": "x", plain: "y" }),
+    ).toEqual({ "a.b": "on this device", c_other: "x" });
   });
 });

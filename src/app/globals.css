@@ -492,3 +492,63 @@ body::after {
     display: none;
   }
 }
+
+/*
+ * Native apps (Tauri): html[data-native] is set pre-paint only in native builds
+ * (src/lib/platform.ts NATIVE_PREPAINT), so none of this reaches the website.
+ * Conventions of an installed app: the window never scrolls (panes do), the
+ * interface does not select or drag, buttons use the arrow cursor, system font.
+ */
+html[data-native] {
+  --header-h: 0px;
+  /* Toolbar (44px) + status bar (26px): full-height views (graph) subtract it like the web privacy notice */
+  --notice-h: 70px;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html[data-native] body {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Cantarell, Roboto, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+/* Film grain is a web flourish */
+html[data-native] body::after { display: none; }
+/* The only scroll container: the content pane */
+html[data-native] .native-pane {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+html[data-native] [id] { scroll-margin-top: 64px; }
+/* Data and reading text stay selectable */
+html[data-native] :is(input, textarea, [contenteditable="true"], pre, code, kbd, .num, .font-mono, .selectable, article, [data-selectable], p, li, td, dd) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+html[data-native] :is(button, [role="button"], [role="tab"], [role="radio"], [role="menuitem"], nav, label) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* Arrow cursor on controls, as on every desktop OS; the hand stays for links that leave the app */
+html[data-native] :is(button, [role="button"], [role="tab"], [role="radio"], select, summary, label, .cursor-pointer) {
+  cursor: default;
+}
+html[data-native] a[href^="http"] { cursor: pointer; }
+/* Nothing in the interface drags (files are dropped onto the app, not dragged out of it) */
+html[data-native] :is(img, svg, a) { -webkit-user-drag: none; }
+html[data-native] .native-noscroll-anchor { overflow-anchor: none; }
+/* Windows and Linux: thin scrollbars that do not shift the layout; macOS keeps its overlay bars */
+html[data-native]:not([data-os="macos"]) ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-native]:not([data-os="macos"]) ::-webkit-scrollbar-thumb {
+  background: var(--card-border);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 5px;
+}

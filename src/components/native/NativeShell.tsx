@@ -1,0 +1,348 @@
+"use client";
+
+import { Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useTranslation } from "react-i18next";
+import { ArrowLeft, ArrowRight, BookOpen, Info, Network, Radar, ScanSearch, Settings, X } from "lucide-react";
+import { useNetwork } from "@/context/NetworkContext";
+import { useChainTip } from "@/hooks/useChainTip";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { SettingsBody } from "@/components/ApiSettings";
+import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
+import { setHash } from "@/lib/hash-nav";
+import { isNavActive } from "@/components/chrome/nav";
+import { isExternalHref, openExternal, setNativeZoom, showNativeWindow } from "@/lib/platform";
+import { backendChoiceStore, proxyStore } from "./BackendSetup";
+import { useNativeMenu, type MenuActions } from "./useNativeMenu";
+
+const SECTIONS = [
+  { href: "/", icon: ScanSearch, key: "native.nav.scan", label: "Scan" },
+  { href: "/graph/", icon: Network, key: "common.graphExplorer", label: "Graph" },
+  { href: "/observatory/", icon: Radar, key: "common.observatory", label: "Observatory" },
+  { href: "/guide/", icon: BookOpen, key: "native.nav.learn", label: "Learn" },
+] as const;
+
+const WEBSITE = "https://am-i.exposed/";
+const REPO = "https://github.com/Copexit/am-i-exposed";
+
+/**
+ * App frame of the native builds, replacing the website header, footer and
+ * privacy strip: sidebar, toolbar, scrolling content pane, status bar, plus
+ * the menu bar, settings pane and About dialog.
+ */
+export function NativeShell({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const pathname = usePathname() ?? "/";
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [sidebar, setSidebar] = useState(true);
+  const paneRef = useRef<HTMLElement>(null);
+
+  const go = useCallback(
+    (href: string) => {
+      setSettingsOpen(false);
+      if (href === "/" && window.location.pathname === "/") setHash("");
+      else router.push(href);
+    },
+    [router],
+  );
+
+  // Back to the top of the pane on a section change (each view starts at its top, as in any app)
+  useEffect(() => {
+    paneRef.current?.scrollTo({ top: 0 });
+  }, [pathname]);
+
+  // Rendered: show the window (it starts hidden, so no white flash) and restore the zoom.
+  // Not requestAnimationFrame: a hidden webview never runs frame callbacks.
+  useEffect(() => {
+    void showNativeWindow();
+    void setNativeZoom(null);
+  }, []);
+
+  // Links that leave the app open in the system browser; internal links never open new windows
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      if (!(a instanceof HTMLAnchorElement)) return;
+      if (isExternalHref(a.href, window.location.origin)) {
+        e.preventDefault();
+        void openExternal(a.href);
+      } else if (e.button === 1 || e.metaKey || e.ctrlKey || e.shiftKey) {
+        e.preventDefault();
+      }
+    };
+    const nativeOpen = window.open;
+    window.open = (url?: string | URL) => {
+      if (url && isExternalHref(String(url), window.location.origin)) void openExternal(String(url));
+      return null;
+    };
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("auxclick", onClick, true);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("auxclick", onClick, true);
+      window.open = nativeOpen;
+    };
+  }, []);
+
+  // No webview context menu (Reload, Inspect, Back): text fields keep theirs, a selection gets Copy
+  useEffect(() => {
+    const onMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      e.preventDefault();
+      if (window.getSelection()?.toString()) void popupCopyMenu();
+    };
+    document.addEventListener("contextmenu", onMenu);
+    return () => document.removeEventListener("contextmenu", onMenu);
+  }, []);
+
+  // Native apps do not reload: F5 / Ctrl+R would drop the analysis in memory
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) e.preventDefault();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  const actions: MenuActions = {
+    newScan: () => {
+      go("/");
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>("main input[type='text'], main input:not([type])")?.focus());
+    },
+    settings: () => setSettingsOpen(true),
+    about: () => setAboutOpen(true),
+    toggleSidebar: () => setSidebar((s) => !s),
+    back: () => window.history.back(),
+    forward: () => window.history.forward(),
+    section: (i) => {
+      const s = SECTIONS[i];
+      if (s) go(s.href);
+    },
+    zoom: (dir) => void setNativeZoom(dir),
+    open: (path) => go(path),
+    website: () => void openExternal(WEBSITE),
+    issue: () => void openExternal(`${REPO}/issues`),
+  };
+  useNativeMenu(actions);
+
+  return (
+    <div className="h-full flex flex-col">
+      <div className="flex-1 min-h-0 flex">
+        <nav
+          aria-label={t("common.mainNavigation", { defaultValue: "Main navigation" })}
+          className={`${sidebar ? "w-52" : "w-14"} shrink-0 hidden sm:flex flex-col border-r border-hairline bg-surface-1/60 py-3 transition-[width] duration-150`}
+        >
+          <div className={`flex items-center gap-2 px-4 pb-4 ${sidebar ? "" : "justify-center px-0"}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- static export, local SVG */}
+            <img src="/icon.svg" alt="" width={22} height={22} className="rounded-md" />
+            {sidebar && (
+              <span className="text-[14px] font-semibold tracking-tight text-foreground whitespace-nowrap">
+                am-i.<span className="text-bitcoin">exposed</span>
+              </span>
+            )}
+          </div>
+          <ul className="space-y-0.5 px-2">
+            {SECTIONS.map(({ href, icon: Icon, key, label }) => {
+              const active = href === "/" ? pathname === "/" : isNavActive(href, pathname);
+              return (
+                <li key={href}>
+                  <SidebarButton active={active && !settingsOpen} collapsed={!sidebar} onClick={() => go(href)} label={t(key, { defaultValue: label })}>
+                    <Icon size={16} aria-hidden="true" />
+                  </SidebarButton>
+                </li>
+              );
+            })}
+          </ul>
+          <ul className="mt-auto space-y-0.5 px-2">
+            <li>
+              <SidebarButton active={settingsOpen} collapsed={!sidebar} onClick={() => setSettingsOpen((o) => !o)} label={t("settings.title", { defaultValue: "Settings" })}>
+                <Settings size={16} aria-hidden="true" />
+              </SidebarButton>
+            </li>
+            <li>
+              <SidebarButton active={false} collapsed={!sidebar} onClick={() => setAboutOpen(true)} label={t("native.nav.about", { defaultValue: "About" })}>
+                <Info size={16} aria-hidden="true" />
+              </SidebarButton>
+            </li>
+          </ul>
+        </nav>
+
+        <div className="flex-1 min-w-0 flex flex-col relative">
+          <div className="h-11 shrink-0 flex items-center gap-1 px-3 border-b border-hairline">
+            <ToolbarButton label={t("native.toolbar.back", { defaultValue: "Back" })} onClick={actions.back}>
+              <ArrowLeft size={16} aria-hidden="true" />
+            </ToolbarButton>
+            <ToolbarButton label={t("native.toolbar.forward", { defaultValue: "Forward" })} onClick={actions.forward}>
+              <ArrowRight size={16} aria-hidden="true" />
+            </ToolbarButton>
+            <span className="ml-2 text-[13px] font-medium text-foreground truncate">
+              {settingsOpen ? t("settings.title", { defaultValue: "Settings" }) : sectionTitle(pathname, t)}
+            </span>
+          </div>
+
+          <main ref={paneRef} id="main-content" className="native-pane flex-1 min-h-0 flex flex-col">
+            {children}
+          </main>
+
+          {settingsOpen && <SettingsPane onClose={() => setSettingsOpen(false)} />}
+        </div>
+      </div>
+
+      <StatusBar onOpenSettings={() => setSettingsOpen(true)} />
+      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
+    </div>
+  );
+}
+
+function sectionTitle(pathname: string, t: (k: string, o: { defaultValue: string }) => string): string {
+  const s = [...SECTIONS].reverse().find((x) => (x.href === "/" ? pathname === "/" : isNavActive(x.href, pathname)));
+  return s ? t(s.key, { defaultValue: s.label }) : "";
+}
+
+async function popupCopyMenu(): Promise<void> {
+  const { Menu, PredefinedMenuItem } = await import("@tauri-apps/api/menu");
+  const menu = await Menu.new({ items: [await PredefinedMenuItem.new({ item: "Copy" })] });
+  await menu.popup();
+}
+
+function SidebarButton({ active, collapsed, onClick, label, children }: { active: boolean; collapsed: boolean; onClick: () => void; label: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      title={collapsed ? label : undefined}
+      aria-label={collapsed ? label : undefined}
+      className={`w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors ${collapsed ? "justify-center" : ""} ${
+        active ? "bg-bitcoin/12 text-foreground" : "text-muted hover:bg-surface-inset hover:text-foreground"
+      }`}
+    >
+      <span className={active ? "text-bitcoin" : ""}>{children}</span>
+      {!collapsed && <span className="truncate">{label}</span>}
+    </button>
+  );
+}
+
+function ToolbarButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className="inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-surface-inset hover:text-foreground transition-colors"
+    >
+      {children}
+    </button>
+  );
+}
+
+function StatusBar({ onOpenSettings }: { onOpenSettings: () => void }) {
+  const { t } = useTranslation();
+  const { network } = useNetwork();
+  const tip = useChainTip();
+  const choice = useSyncExternalStore(backendChoiceStore.subscribe, backendChoiceStore.getSnapshot, () => null);
+  const proxy = useSyncExternalStore(proxyStore.subscribe, proxyStore.getSnapshot, () => null);
+  const backend =
+    choice === "custom"
+      ? { label: t("native.status.ownNode", { defaultValue: "Own node" }), dot: "bg-severity-good" }
+      : choice === "tor"
+        ? { label: t("native.status.tor", { defaultValue: "Tor" }), dot: "bg-severity-good" }
+        : choice === "public"
+          ? { label: "mempool.space", dot: "bg-severity-medium" }
+          : { label: t("native.status.noBackend", { defaultValue: "No backend" }), dot: "bg-muted" };
+  return (
+    <footer className="h-[26px] shrink-0 flex items-center gap-4 px-3 border-t border-hairline bg-surface-1/60 text-[11px] text-muted">
+      <button type="button" onClick={onOpenSettings} className="flex items-center gap-1.5 hover:text-foreground transition-colors">
+        <span className={`size-1.5 rounded-full ${backend.dot}`} aria-hidden="true" />
+        {backend.label}
+      </button>
+      <span>{NETWORK_CONFIG[network].label}</span>
+      {tip !== null && (
+        <span className="num">
+          {t("native.status.block", { height: tip.toLocaleString(), defaultValue: "Block {{height}}" })}
+        </span>
+      )}
+      {proxy && <span className="num">{t("native.status.proxy", { defaultValue: "Proxy on" })}</span>}
+      <span className="ml-auto num">v{process.env.NEXT_PUBLIC_APP_VERSION}</span>
+    </footer>
+  );
+}
+
+function SettingsPane({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, true);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div ref={ref} role="dialog" aria-modal="true" aria-label={t("settings.title", { defaultValue: "Settings" })} className="absolute inset-0 top-11 z-50 bg-background native-pane">
+      <div className="max-w-xl mx-auto px-6 py-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold text-foreground">{t("settings.title", { defaultValue: "Settings" })}</h2>
+          <button type="button" onClick={onClose} aria-label={t("common.close", { defaultValue: "Close" })} className="inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-surface-inset hover:text-foreground">
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+        <Suspense fallback={<div className="h-48" aria-busy="true" />}>
+          <SettingsBody onClose={onClose} />
+        </Suspense>
+      </div>
+    </div>
+  );
+}
+
+function AboutDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useFocusTrap(ref, true);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const link = "text-sm text-bitcoin hover:underline";
+  return (
+    <div className="fixed inset-0 z-[250] flex items-center justify-center bg-background/70 backdrop-blur-sm p-4" onClick={onClose}>
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onClick={(e) => e.stopPropagation()}
+        className="glass rounded-2xl border border-card-border w-full max-w-sm p-6 text-center space-y-3 shadow-lg"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- static export, local SVG */}
+        <img src="/icon.svg" alt="" width={72} height={72} className="mx-auto rounded-2xl" />
+        <h2 id={titleId} className="text-lg font-semibold text-foreground">
+          am-i.<span className="text-bitcoin">exposed</span>
+        </h2>
+        <p className="num text-xs text-muted">v{process.env.NEXT_PUBLIC_APP_VERSION}</p>
+        <p className="text-sm text-muted">{t("common.tagline", { defaultValue: "Your privacy. Diagnosed." })}</p>
+        <p className="text-sm text-muted">
+          {t("common.by", { defaultValue: "by" })} Copexit &amp; Arkad
+        </p>
+        <div className="flex flex-col items-center gap-1.5 pt-2">
+          <a href={WEBSITE} className={link}>am-i.exposed</a>
+          <a href={REPO} className={link}>{t("native.about.source", { defaultValue: "Source code (MIT license)" })}</a>
+          <a href={`${REPO}/releases/latest`} className={link}>{t("native.about.otherDevices", { defaultValue: "Get the app for another device" })}</a>
+        </div>
+        <button type="button" onClick={onClose} className="mt-3 w-full rounded-lg px-4 py-2 text-sm bg-surface-inset hover:bg-surface-inset/70 text-foreground">
+          {t("common.close", { defaultValue: "Close" })}
+        </button>
+      </div>
+    </div>
+  );
+}

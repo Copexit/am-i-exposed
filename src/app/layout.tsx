@@ -11,6 +11,8 @@ import { DARK_COLORS, LIGHT_COLORS } from "@/lib/palette";
 import { MempoolDownDialog, NetworkUnverifiedNotice } from "@/components/MempoolDownDialog";
 import { IS_NATIVE } from "@/lib/platform";
 import { BackendSetup } from "@/components/native/BackendSetup";
+import { NativeShell } from "@/components/native/NativeShell";
+import { NATIVE_PREPAINT } from "@/lib/platform";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -80,6 +82,7 @@ export default function RootLayout({
           content={`default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https: http://*.onion http://localhost:* http://127.0.0.1:* http://*.local:*${IS_NATIVE ? " ipc: http://ipc.localhost" : ""}; img-src 'self' data:; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'`}
         />
         <meta name="referrer" content="no-referrer" />
+        {IS_NATIVE && <script dangerouslySetInnerHTML={{ __html: NATIVE_PREPAINT }} />}
         <meta name="theme-color" content={DARK_COLORS.background} id="meta-theme-color" />
         {/* Pre-paint theme (mirrors useTheme): stored "light"/"dark", else the OS preference. */}
         <script dangerouslySetInnerHTML={{ __html: `(function(){try{var s=localStorage.getItem("ami-theme");if(s==="light"||(s!=="dark"&&typeof matchMedia==="function"&&matchMedia("(prefers-color-scheme: light)").matches)){document.documentElement.dataset.theme="light";var m=document.getElementById("meta-theme-color");if(m)m.content="${LIGHT_COLORS.background}"}}catch(e){}})()` }} />
@@ -131,13 +134,19 @@ export default function RootLayout({
           <SkipLink />
           <LangAttributeSync />
           <NetworkProvider>
-            <SiteHeader />
-            {/* Phones show the privacy notice in flow; md+ keeps it in the sticky header. */}
-            <div className="md:hidden"><PrivacyNotice inFlow /></div>
-            <main id="main-content" className="flex-1 flex flex-col">
-              {children}
-            </main>
-            <SiteFooter />
+            {IS_NATIVE ? (
+              <NativeShell>{children}</NativeShell>
+            ) : (
+              <>
+                <SiteHeader />
+                {/* Phones show the privacy notice in flow; md+ keeps it in the sticky header. */}
+                <div className="md:hidden"><PrivacyNotice inFlow /></div>
+                <main id="main-content" className="flex-1 flex flex-col">
+                  {children}
+                </main>
+                <SiteFooter />
+              </>
+            )}
             <MempoolDownDialog />
             <NetworkUnverifiedNotice />
             {IS_NATIVE && <BackendSetup />}

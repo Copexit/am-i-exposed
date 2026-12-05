@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { IS_NATIVE } from "@/lib/platform";
 import { useTranslation } from "react-i18next";
 import { useAnalysis } from "@/hooks/useAnalysis";
 import { useWalletAnalysis } from "@/hooks/useWalletAnalysis";
@@ -89,6 +90,8 @@ export function useScanner() {
 
   // Register service worker
   useEffect(() => {
+    // Native apps ship their files: no offline cache layer (entity data updates go through the app)
+    if (IS_NATIVE) return;
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }

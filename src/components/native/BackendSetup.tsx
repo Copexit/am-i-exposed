@@ -33,8 +33,8 @@ export const backendChoiceStore = createLocalStorageStore<BackendChoice | null>(
   parseBackendChoice,
   (v) => v ?? "",
 );
-const proxyStore = createLocalStorageStore<string | null>(SOCKS_PROXY_KEY, null, normalizeSocksProxy, (v) => v ?? "");
-const customApiStore = createLocalStorageStore<string | null>(CUSTOM_API_KEY, null, normalizeApiUrl, (v) => v ?? "");
+export const proxyStore = createLocalStorageStore<string | null>(SOCKS_PROXY_KEY, null, normalizeSocksProxy, (v) => v ?? "");
+export const customApiStore = createLocalStorageStore<string | null>(CUSTOM_API_KEY, null, normalizeApiUrl, (v) => v ?? "");
 
 /** Clear the saved choice and reload: the first-run window opens again. */
 export function reopenBackendSetup(): void {

@@ -104,3 +104,79 @@ export function installNativeFetch(): void {
     return nativeFetch(input, { ...init, ...(proxy ? { proxy: { all: proxy } } : {}) });
   };
 }
+
+export type NativeOs = "macos" | "windows" | "linux" | "android" | "ios";
+
+/** Best guess from the user agent; good enough for keyboard glyphs and CSS conventions. */
+export function detectOs(ua: string): NativeOs {
+  if (/android/i.test(ua)) return "android";
+  if (/iphone|ipad|ipod/i.test(ua)) return "ios";
+  if (/mac os x|macintosh/i.test(ua)) return "macos";
+  if (/windows/i.test(ua)) return "windows";
+  return "linux";
+}
+
+/**
+ * Pre-paint script for native builds: marks <html> so CSS can apply app
+ * conventions (no page scroll, no stray selection) before the first frame.
+ */
+export const NATIVE_PREPAINT = `(function(){var u=navigator.userAgent,o=/android/i.test(u)?"android":/iphone|ipad|ipod/i.test(u)?"ios":/mac os x|macintosh/i.test(u)?"macos":/windows/i.test(u)?"windows":"linux";var d=document.documentElement;d.dataset.native="";d.dataset.os=o})()`;
+
+/** http(s) links that leave the app (anything not on the app's own origin). */
+export function isExternalHref(href: string, origin: string): boolean {
+  try {
+    const u = new URL(href, origin);
+    return (u.protocol === "http:" || u.protocol === "https:") && u.origin !== origin;
+  } catch {
+    return false;
+  }
+}
+
+/** Open a URL in the system browser (native) or a new tab (web). */
+export async function openExternal(url: string): Promise<void> {
+  if (!IS_NATIVE) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  const { openUrl } = await import("@tauri-apps/plugin-opener");
+  await openUrl(url);
+}
+
+/** Show the main window once the app has painted (it starts hidden to avoid a white flash). */
+export async function showNativeWindow(): Promise<void> {
+  if (!IS_NATIVE) return;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const w = getCurrentWindow();
+  await w.show();
+  await w.setFocus();
+}
+
+const ZOOM_KEY = "ami-native-zoom";
+const ZOOM_STEPS = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+
+/** Next zoom level: dir -1 smaller, 1 larger, 0 reset. */
+export function nextZoom(current: number, dir: -1 | 0 | 1): number {
+  if (dir === 0) return 1;
+  const i = ZOOM_STEPS.findIndex((z) => z >= current - 0.001);
+  const at = i === -1 ? ZOOM_STEPS.length - 1 : i;
+  return ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, Math.max(0, at + dir))] ?? 1;
+}
+
+/** Webview zoom (View > Zoom), remembered across launches. */
+export async function setNativeZoom(dir: -1 | 0 | 1 | null): Promise<void> {
+  if (!IS_NATIVE) return;
+  let current = 1;
+  try {
+    current = Number(localStorage.getItem(ZOOM_KEY)) || 1;
+  } catch {
+    /* storage unavailable */
+  }
+  const zoom = dir === null ? current : nextZoom(current, dir);
+  try {
+    localStorage.setItem(ZOOM_KEY, String(zoom));
+  } catch {
+    /* storage unavailable */
+  }
+  const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+  await getCurrentWebview().setZoom(zoom);
+}

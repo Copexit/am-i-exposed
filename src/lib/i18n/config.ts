@@ -2,6 +2,7 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import Backend from "i18next-http-backend";
 import enCommon from "../../../public/locales/en/common.json";
+import { IS_NATIVE } from "@/lib/platform";
 
 const SUPPORTED_LANGUAGES = ["en", "es", "pt", "de", "fr", "pl"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
@@ -78,5 +79,27 @@ i18n.on("languageChanged", (lng) => {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, base);
   } catch { /* localStorage unavailable */ }
 });
+
+/**
+ * Native apps: a key with a `<key>_native` variant shows that text instead
+ * ("on this device" rather than "in your browser"). Applied to every bundle as
+ * it loads, so call sites stay unchanged.
+ */
+export function nativeOverrides(bundle: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(bundle)) {
+    if (k.endsWith("_native") && typeof v === "string") out[k.slice(0, -"_native".length)] = v;
+  }
+  return out;
+}
+
+if (IS_NATIVE) {
+  const apply = (lng: string) => {
+    const bundle = i18n.getResourceBundle(lng, "common") as Record<string, unknown> | undefined;
+    if (bundle) i18n.addResources(lng, "common", nativeOverrides(bundle));
+  };
+  apply("en");
+  i18n.on("loaded", (loaded: Record<string, unknown>) => Object.keys(loaded).forEach(apply));
+}
 
 export default i18n;

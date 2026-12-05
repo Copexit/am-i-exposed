@@ -27,7 +27,12 @@ export function SubNav({ label, items, aside }: { label: string; items: { id: st
     if (typeof IntersectionObserver === "undefined") return;
     const list = ids.split(",");
     // The last section may be too short to reach the observed band: at the page bottom it is the active one.
-    const atBottom = () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+    // Native apps scroll a pane, not the window
+    const pane = document.querySelector<HTMLElement>(".native-pane");
+    const atBottom = () =>
+      pane
+        ? pane.clientHeight + pane.scrollTop >= pane.scrollHeight - 4
+        : window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
     const io = new IntersectionObserver(
       (entries) => {
         if (atBottom()) return setActive(list.at(-1));
@@ -41,8 +46,9 @@ export function SubNav({ label, items, aside }: { label: string; items: { id: st
       if (el) io.observe(el);
     }
     const onScroll = () => { if (atBottom()) setActive(list.at(-1)); };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => { io.disconnect(); window.removeEventListener("scroll", onScroll); };
+    const scroller: HTMLElement | Window = pane ?? window;
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => { io.disconnect(); scroller.removeEventListener("scroll", onScroll); };
   }, [ids]);
 
   return (
