@@ -134,7 +134,7 @@ export function ScanScreen({ query, inputType, phase, steps, fetchProgress, txDa
       // Raw impact of the checks so far, deliberately not shown as a score or
       // grade: cross-checks and chain analysis adjust it afterwards.
       key: "impact",
-      label: t("scan.rawImpact", { defaultValue: "Impact so far (before cross-checks)" }),
+      label: t("scan.rawImpact", { defaultValue: "Impact so far" }),
       value: (
         <span className="text-foreground">
           {sum.hasImpact ? (sum.impact > 0 ? `+${sum.impact}` : String(sum.impact)) : "0"}

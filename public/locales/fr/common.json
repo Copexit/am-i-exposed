@@ -2820,7 +2820,7 @@
   "results.navEvidenceAddr": "Adresse",
   "results.openGraph": "Ouvrir le graphe de transactions",
   "results.share": "Partager",
-  "scan.rawImpact": "Impact jusqu'à présent (avant les vérifications croisées)",
+  "scan.rawImpact": "Impact jusqu'à présent",
   "stage.analyst.changeCertain": "Monnaie retournée à l'expéditeur (certain)",
   "stage.analyst.changeHint": "Indice faible : monnaie retournée à l'expéditeur",
   "stage.analyst.changeLikely": "Monnaie probablement retournée à l'expéditeur",

@@ -2960,7 +2960,7 @@
   "results.navEvidenceAddr": "Adres",
   "results.openGraph": "Otwórz graf transakcji",
   "results.share": "Udostępnij",
-  "scan.rawImpact": "Wpływ do tej pory (przed kontrolami krzyżowymi)",
+  "scan.rawImpact": "Wpływ do tej pory",
   "stage.analyst.changeCertain": "Reszta wraca do nadawcy (pewne)",
   "stage.analyst.changeHint": "Słaba wskazówka: reszta wraca do nadawcy",
   "stage.analyst.changeLikely": "Prawdopodobnie reszta wraca do nadawcy",

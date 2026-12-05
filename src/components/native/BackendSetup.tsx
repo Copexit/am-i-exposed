@@ -223,11 +223,7 @@ function BackendSetupDialog() {
             </div>
         }
         onKeyDown={(e) => {
-          if (e.key === "Escape" && changing) {
-            // Settings below listens on the document: Escape closes only this sheet
-            e.stopPropagation();
-            cancel();
-          }
+          if (e.key === "Escape" && changing) cancel();
         }}
         className="glass w-full sm:max-w-lg max-h-[90dvh] sm:max-h-[calc(100dvh-2rem)] flex flex-col rounded-t-2xl sm:rounded-2xl border border-card-border shadow-lg"
       >

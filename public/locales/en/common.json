@@ -2818,7 +2818,7 @@
   "results.navEvidenceAddr": "Address",
   "results.openGraph": "Open the transaction graph explorer",
   "results.share": "Share",
-  "scan.rawImpact": "Impact so far (before cross-checks)",
+  "scan.rawImpact": "Impact so far",
   "stage.analyst.changeCertain": "Change back to the sender (certain)",
   "stage.analyst.changeHint": "Weak hint: change back to the sender",
   "stage.analyst.changeLikely": "Likely change back to the sender",

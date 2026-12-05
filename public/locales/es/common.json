@@ -2820,7 +2820,7 @@
   "results.navEvidenceAddr": "Dirección",
   "results.openGraph": "Abrir el grafo de transacciones",
   "results.share": "Compartir",
-  "scan.rawImpact": "Impacto hasta ahora (antes de las verificaciones cruzadas)",
+  "scan.rawImpact": "Impacto hasta ahora",
   "stage.analyst.changeCertain": "Cambio de vuelta al remitente (seguro)",
   "stage.analyst.changeHint": "Indicio débil: cambio de vuelta al remitente",
   "stage.analyst.changeLikely": "Probable cambio de vuelta al remitente",

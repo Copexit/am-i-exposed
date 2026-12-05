@@ -2818,7 +2818,7 @@
   "results.navEvidenceAddr": "Adresse",
   "results.openGraph": "Transaktionsgraphen öffnen",
   "results.share": "Teilen",
-  "scan.rawImpact": "Auswirkung bisher (vor den Kreuzprüfungen)",
+  "scan.rawImpact": "Auswirkung bisher",
   "stage.analyst.changeCertain": "Wechselgeld zurück an den Absender (sicher)",
   "stage.analyst.changeHint": "Schwacher Hinweis: Wechselgeld zurück an den Absender",
   "stage.analyst.changeLikely": "Wahrscheinlich Wechselgeld zurück an den Absender",

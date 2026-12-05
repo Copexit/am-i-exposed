@@ -15,6 +15,7 @@ import { confirmDialog, detectOs, isExternalHref, openExternal, setNativeZoom, s
 import { copyToClipboard } from "@/lib/clipboard";
 import { useLocationHash } from "@/components/chrome/useLocationHash";
 import { crumbsFor, type Crumb } from "./breadcrumbs";
+import { topModal } from "./top-modal";
 import { TipDetails } from "@/components/TipJar";
 import { SheetPanel } from "./SheetPanel";
 import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
@@ -239,9 +240,8 @@ export function NativeShell({ children }: { children: ReactNode }) {
     void import("@tauri-apps/api/app").then(async ({ onBackButtonPress, exit }) => {
       const l = await onBackButtonPress(({ canGoBack }) => {
         const st = backState.current;
-        // Any modal dialog: its own Escape handling closes it (all app dialogs close on Escape)
-        // the topmost one: the last modal in the document (the backend sheet sits above Settings)
-        const dialog = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].pop();
+        // Any modal dialog: Escape on the top one closes it (all app dialogs close on Escape)
+        const dialog = topModal();
         if (dialog) {
           dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
           return;
@@ -603,7 +603,7 @@ function SettingsPane({ onClose, onSupport }: { onClose: () => void; onSupport: 
   useFocusTrap(ref, true);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && topModal() === ref.current) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -644,7 +644,7 @@ function AboutDialog({ onClose, onSupport }: { onClose: () => void; onSupport: (
   useFocusTrap(ref, true);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && topModal() === ref.current) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -698,7 +698,7 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
   useFocusTrap(ref, true);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && topModal() === ref.current) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
