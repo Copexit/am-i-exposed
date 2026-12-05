@@ -695,16 +695,19 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const sheet = useRef<(() => void) | null>(null);
+  // Every way out slides the sheet down first; it calls onClose when done
+  const close = () => (sheet.current ?? onClose)();
   useFocusTrap(ref, true);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && topModal() === ref.current) onClose();
+      if (e.key === "Escape" && topModal() === ref.current) (sheet.current ?? onClose)();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[260] flex items-end sm:items-center justify-center bg-background/70 backdrop-blur-sm sm:p-4 native-safe-top" onClick={onClose}>
+    <div className="fixed inset-0 z-[260] flex items-end sm:items-center justify-center bg-background/70 backdrop-blur-sm sm:p-4 native-safe-top" onClick={close}>
       <SheetPanel
         ref={ref}
         role="dialog"
@@ -712,6 +715,7 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
         onDismiss={onClose}
+        closeRef={sheet}
         className="glass w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl border border-card-border shadow-lg max-h-[90dvh] flex flex-col"
         header={<div className="h-3 sm:h-0" />}
       >
@@ -730,7 +734,7 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
           </p>
         </div>
         <TipDetails />
-        <button type="button" onClick={onClose} className="w-full rounded-lg px-4 min-h-[44px] text-sm bg-surface-inset hover:bg-surface-inset/70 text-foreground">
+        <button type="button" onClick={close} className="w-full rounded-lg px-4 min-h-[44px] text-sm bg-surface-inset hover:bg-surface-inset/70 text-foreground">
           {t("native.support.later", { defaultValue: "Maybe later" })}
         </button>
         </div>

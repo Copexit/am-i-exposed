@@ -81,6 +81,7 @@ function BackendSetupDialog() {
   const [test, setTest] = useState<Test>({ state: "idle" });
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
+  const sheet = useRef<(() => void) | null>(null);
   const reopen = useSyncExternalStore(reopenStore.subscribe, reopenStore.get, () => false);
   // Testing a Tor backend writes the proxy: Cancel puts the saved one back
   const [savedProxy] = useState(() => proxyStore.getSnapshot());
@@ -93,6 +94,8 @@ function BackendSetupDialog() {
     setTest({ state: "idle" });
     setReopened(false);
   };
+  // X, backdrop and Escape slide the sheet out first; it calls cancel when done
+  const close = () => (sheet.current ?? cancel)();
   useFocusTrap(ref, open);
   if (!open) return null;
 
@@ -184,7 +187,7 @@ function BackendSetupDialog() {
     <div
       className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center bg-background/80 backdrop-blur-sm sm:p-4 native-safe-top"
       onClick={(e) => {
-        if (changing && e.target === e.currentTarget) cancel();
+        if (changing && e.target === e.currentTarget) close();
       }}
     >
       <SheetPanel
@@ -193,6 +196,7 @@ function BackendSetupDialog() {
         aria-modal="true"
         aria-labelledby={titleId}
         onDismiss={changing ? cancel : undefined}
+        closeRef={sheet}
         header={
             <div className="shrink-0 px-5 sm:px-6 pt-1 sm:pt-6 pb-3 space-y-1.5">
               <div className="flex items-start gap-3">
@@ -204,7 +208,7 @@ function BackendSetupDialog() {
                 {changing && (
                   <button
                     type="button"
-                    onClick={cancel}
+                    onClick={close}
                     aria-label={t("common.cancel", { defaultValue: "Cancel" })}
                     className="-mr-2 -mt-1 shrink-0 h-11 w-11 flex items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-surface-inset"
                   >
@@ -223,7 +227,7 @@ function BackendSetupDialog() {
             </div>
         }
         onKeyDown={(e) => {
-          if (e.key === "Escape" && changing) cancel();
+          if (e.key === "Escape" && changing) close();
         }}
         className="glass w-full sm:max-w-lg max-h-[90dvh] sm:max-h-[calc(100dvh-2rem)] flex flex-col rounded-t-2xl sm:rounded-2xl border border-card-border shadow-lg"
       >

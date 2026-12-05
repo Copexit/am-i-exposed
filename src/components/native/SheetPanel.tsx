@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore, type ComponentProps, type ReactNode, type Ref } from "react";
+import { useEffect, useState, useSyncExternalStore, type ComponentProps, type ReactNode, type Ref, type RefObject } from "react";
 import { motion, useDragControls } from "motion/react";
 
 const PHONE = "(max-width: 639px)";
@@ -17,18 +17,28 @@ type Props = Omit<ComponentProps<typeof motion.div>, "children" | "drag"> & {
   header?: ReactNode;
   children: ReactNode;
   ref?: Ref<HTMLDivElement>;
+  /** Filled with a function that plays the close animation, then calls onDismiss (buttons, Escape, Back) */
+  closeRef?: RefObject<(() => void) | null>;
 };
 
 /**
  * Dialog panel that is a bottom sheet on phones: slides up on open, follows a
  * drag on its handle or header, and closes when pulled down far or fast
- * enough (springs back otherwise). Wider screens: a centered dialog that fades in.
+ * enough (springs back otherwise); closeRef slides it out the same way.
+ * Wider screens: a centered dialog that fades in and out.
  */
-export function SheetPanel({ onDismiss, header, children, className = "", ...rest }: Props) {
+export function SheetPanel({ onDismiss, header, children, closeRef, className = "", ...rest }: Props) {
   const phone = useSyncExternalStore(subscribe, () => window.matchMedia(PHONE).matches, () => false);
   const controls = useDragControls();
   const [closing, setClosing] = useState(false);
   const draggable = phone && !!onDismiss;
+  useEffect(() => {
+    if (!closeRef) return;
+    closeRef.current = () => setClosing(true);
+    return () => {
+      closeRef.current = null;
+    };
+  }, [closeRef]);
   const grab = draggable
     ? { onPointerDown: (e: React.PointerEvent) => controls.start(e), style: { touchAction: "none" as const } }
     : {};
@@ -38,7 +48,7 @@ export function SheetPanel({ onDismiss, header, children, className = "", ...res
       {...rest}
       className={className}
       initial={phone ? { y: "100%" } : { opacity: 0, scale: 0.97 }}
-      animate={closing ? { y: "100%" } : phone ? { y: 0 } : { opacity: 1, scale: 1 }}
+      animate={closing ? (phone ? { y: "100%" } : { opacity: 0, scale: 0.97 }) : phone ? { y: 0 } : { opacity: 1, scale: 1 }}
       transition={{ type: "spring", damping: 34, stiffness: 380, mass: 0.8 }}
       onAnimationComplete={() => {
         if (closing) onDismiss?.();
