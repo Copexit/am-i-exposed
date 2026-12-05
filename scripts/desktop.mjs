@@ -9,7 +9,9 @@ if (mode !== "dev" && mode !== "build") {
   console.error("usage: node scripts/desktop.mjs dev|build");
   process.exit(2);
 }
-const env = { ...process.env, NEXT_PUBLIC_DESKTOP: "1", NEXT_PUBLIC_VIDEOS: "" };
+// Tauri sets TAURI_ENV_PLATFORM for these commands (linux, windows, darwin, android, ios)
+const mobile = /^(android|ios)$/.test(process.env.TAURI_ENV_PLATFORM ?? "");
+const env = { ...process.env, NEXT_PUBLIC_DESKTOP: "1", NEXT_PUBLIC_NATIVE_TARGET: mobile ? "mobile" : "desktop", NEXT_PUBLIC_VIDEOS: "" };
 const r = spawnSync("pnpm", [mode], { stdio: "inherit", env, shell: process.platform === "win32" });
 if (r.status !== 0) process.exit(r.status ?? 1);
 // Website-only output never reached in the app: videos (56 MB), landing and
@@ -25,4 +27,6 @@ if (mode === "build") {
   for (const dir of readdirSync("out", { recursive: true, withFileTypes: true })) {
     if (/^(opengraph|twitter)-image/.test(dir.name)) rmSync(join(dir.parentPath, dir.name), { recursive: true, force: true });
   }
+  // Phones ship the core entity data only (95 MB less); the full set stays a desktop option
+  if (mobile) for (const f of ["entity-index-full.bin", "entity-filter-full.bin"]) rmSync(join("out", "data", f), { force: true });
 }

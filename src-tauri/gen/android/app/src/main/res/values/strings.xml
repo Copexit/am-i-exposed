@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">"am-i-exposed"</string>
+    <string name="main_activity_title">"am-i-exposed"</string>
+</resources>

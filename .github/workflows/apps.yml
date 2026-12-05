@@ -1,6 +1,6 @@
-name: Desktop apps
+name: Apps
 
-# Builds the Tauri desktop apps for Linux, Windows and macOS.
+# Builds the Tauri apps: desktop (Linux, Windows, macOS) and Android (APK).
 # - push of a v* tag: builds and attaches them to that tag's GitHub Release
 #   with SHA256SUMS and build provenance attestations.
 # - workflow_dispatch: builds them as workflow artifacts only (no release).
@@ -35,7 +35,7 @@ jobs:
         run: |
           gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || gh release create "$TAG" --repo "$REPO" --draft --verify-tag \
             --title "am-i-exposed $TAG" \
-            --notes "Desktop apps for Linux, Windows and macOS. Verify downloads with SHA256SUMS and \`gh attestation verify <file> --repo $REPO\`. The binaries are not code-signed: see docs/desktop.md for the first-launch steps."
+            --notes "Apps for Linux, Windows, macOS and Android. Verify downloads with SHA256SUMS and \`gh attestation verify <file> --repo $REPO\`. The binaries are not code-signed: see docs/desktop.md for the first-launch steps."
           echo "id=$(gh api "repos/$REPO/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)" >> "$GITHUB_OUTPUT"
 
   build:
@@ -111,8 +111,94 @@ jobs:
             src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
+  android:
+    needs: create-release
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Android NDK
+        run: |
+          sdkmanager --install "ndk;$NDK_VERSION"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      # One universal APK (all ABIs); release build, signed below
+      - run: pnpm tauri android build --apk
+
+      # Release keystore from secrets (base64 .jks + passwords). Without it the
+      # APK stays unsigned: kept as a workflow artifact, never attached to a release.
+      - name: Sign
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          IN=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          mkdir -p out-apk
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 not set: APK left unsigned"
+            cp "$IN" "out-apk/am-i-exposed_${VERSION}_android-unsigned.apk"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          "$BT/zipalign" -p -f 4 "$IN" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+            --out "out-apk/am-i-exposed_${VERSION}_android.apk" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --print-certs "out-apk/am-i-exposed_${VERSION}_android.apk"
+          rm -f "$RUNNER_TEMP/release.jks"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to the release
+        if: startsWith(github.ref, 'refs/tags/v') && steps.sign.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" out-apk/*.apk --clobber --repo "${{ github.repository }}"
+
+      - name: Upload artifact
+        if: "!startsWith(github.ref, 'refs/tags/v') || steps.sign.outputs.signed != 'true'"
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: out-apk/*.apk
+          if-no-files-found: error
+
   publish:
-    needs: [create-release, build]
+    needs: [create-release, build, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

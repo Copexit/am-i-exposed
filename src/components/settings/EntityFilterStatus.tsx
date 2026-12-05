@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Check, Loader2, Database } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { IS_MOBILE_APP } from "@/lib/platform";
 import {
   getFilterStatus,
   getFullFilterStatus,
@@ -113,7 +114,7 @@ export function EntityFilterStatus() {
             })}
           </p>
 
-          {!fullLoaded && fullStatus !== "unavailable" && !isDownloading && (
+          {!fullLoaded && fullStatus !== "unavailable" && !isDownloading && !IS_MOBILE_APP && (
             <button
               onClick={handleLoadFull}
               className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium rounded-lg bg-bitcoin/10 text-bitcoin border border-bitcoin/20 hover:bg-bitcoin/20 hover:border-bitcoin/40 transition-all cursor-pointer"

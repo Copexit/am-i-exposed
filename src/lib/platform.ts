@@ -6,6 +6,8 @@
  * `if (IS_NATIVE)` branch (and the Tauri plugin import) is dropped.
  */
 export const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
+/** Android/iOS app build (core entity data only, phone conventions) */
+export const IS_MOBILE_APP = IS_NATIVE && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
 /** First-run backend choice (native only): nothing external is requested until it is saved. */
 export const BACKEND_CHOICE_KEY = "ami-backend-choice";

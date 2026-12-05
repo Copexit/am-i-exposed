@@ -77,3 +77,15 @@ How it is wired:
 ## Releases
 
 `.github/workflows/apps.yml` runs on every `v*` tag: it creates a draft release, builds the bundles on Linux, Windows and macOS, uploads them, adds `SHA256SUMS` and provenance attestations, then publishes the release. A manual run (`workflow_dispatch`) builds the bundles as workflow artifacts without a release.
+
+## Android
+
+The same app builds as an APK (`src-tauri/gen/android`, committed; Tauri regenerates only the ignored parts). Below the `sm` breakpoint the shell switches to a bottom tab bar and an app bar with an Up arrow; the Tor option teaches Orbot (official sources only, see `ORBOT_LINKS` in `BackendSetup.tsx`).
+
+- **Build locally:** Android SDK, NDK 28, Java 21 and the Rust Android targets, then
+  `ANDROID_HOME=~/Android/sdk NDK_HOME=~/Android/sdk/ndk/28.2.13676358 pnpm tauri android build --debug --target aarch64 --apk`.
+  The APK is in `src-tauri/gen/android/app/build/outputs/apk/universal/debug/`. Install with `adb install -r <apk>`.
+- **Privacy:** Android backups are off (`allowBackup="false"` and data extraction rules excluding everything), so history and saved wallets never reach a cloud backup or a device transfer. Camera permission is asked only when the QR scanner opens.
+- **Release signing:** the `android` job in `apps.yml` signs the universal APK with a dedicated release keystore held in four repository secrets: `ANDROID_KEYSTORE_BASE64` (the `.jks` file, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Create it once with
+  `keytool -genkeypair -v -keystore release.jks -alias am-i-exposed -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Copexit"`
+  and keep an offline copy: every later update must be signed with the same key, or Android refuses to install it over the old version. Without the secrets the APK is built unsigned and kept only as a workflow artifact.

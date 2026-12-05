@@ -15,6 +15,7 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_VIDEOS: process.env.NEXT_PUBLIC_VIDEOS ?? "",
     // "1" in Tauri builds (scripts/desktop.mjs); folds to a constant like NEXT_PUBLIC_VIDEOS
     NEXT_PUBLIC_DESKTOP: process.env.NEXT_PUBLIC_DESKTOP ?? "",
+    NEXT_PUBLIC_NATIVE_TARGET: process.env.NEXT_PUBLIC_NATIVE_TARGET ?? "",
   },
 };
 
