@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: HTTP to the backend the user configures, external links, menu, window control",
+  "description": "Main window: HTTP to the backend the user configures, external links, menu, window control, save dialogs (fs writes only to the picked path)",
   "windows": [
     "main"
   ],
@@ -11,6 +11,9 @@
     "core:window:allow-set-focus",
     "core:webview:allow-set-webview-zoom",
     "opener:allow-open-url",
+    "dialog:allow-save",
+    "dialog:allow-ask",
+    "fs:allow-write-file",
     {
       "identifier": "http:default",
       "allow": [

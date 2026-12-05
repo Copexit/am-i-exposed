@@ -48,6 +48,9 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         // External links open in the system browser.
         .plugin(tauri_plugin_opener::init())
+        // Native save dialogs and yes/no prompts; fs writes only to the path the user picked.
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .run(tauri::generate_context!())
         .expect("error while running am-i-exposed");
 }

@@ -180,3 +180,18 @@ export async function setNativeZoom(dir: -1 | 0 | 1 | null): Promise<void> {
   const { getCurrentWebview } = await import("@tauri-apps/api/webview");
   await getCurrentWebview().setZoom(zoom);
 }
+
+/** Native save dialog, then write the bytes to the chosen path. Cancel does nothing. */
+export async function nativeSaveFile(filename: string, bytes: Uint8Array): Promise<void> {
+  const [{ save }, { writeFile }] = await Promise.all([import("@tauri-apps/plugin-dialog"), import("@tauri-apps/plugin-fs")]);
+  const ext = filename.includes(".") ? filename.split(".").pop() : undefined;
+  const path = await save({ defaultPath: filename, ...(ext ? { filters: [{ name: ext.toUpperCase(), extensions: [ext] }] } : {}) });
+  if (path) await writeFile(path, bytes);
+}
+
+/** Native yes/no dialog in the apps, window.confirm on the web. */
+export async function confirmDialog(message: string, title: string): Promise<boolean> {
+  if (!IS_NATIVE) return window.confirm(message);
+  const { ask } = await import("@tauri-apps/plugin-dialog");
+  return ask(message, { title, kind: "warning" });
+}

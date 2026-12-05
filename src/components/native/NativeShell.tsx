@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ArrowRight, BookOpen, Info, Network, Radar, ScanSearch, Settings, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Info, Network, Radar, ScanSearch, Search, Settings, X } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
 import { useChainTip } from "@/hooks/useChainTip";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
@@ -11,7 +11,10 @@ import { SettingsBody } from "@/components/ApiSettings";
 import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
 import { setHash } from "@/lib/hash-nav";
 import { isNavActive } from "@/components/chrome/nav";
-import { isExternalHref, openExternal, setNativeZoom, showNativeWindow } from "@/lib/platform";
+import { confirmDialog, isExternalHref, openExternal, setNativeZoom, showNativeWindow } from "@/lib/platform";
+import { copyToClipboard } from "@/lib/clipboard";
+import { useLocationHash } from "@/components/chrome/useLocationHash";
+import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
 import { backendChoiceStore, proxyStore } from "./BackendSetup";
 import { useNativeMenu, type MenuActions } from "./useNativeMenu";
 
@@ -37,7 +40,12 @@ export function NativeShell({ children }: { children: ReactNode }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [sidebar, setSidebar] = useState(true);
+  const [findOpen, setFindOpen] = useState(false);
   const paneRef = useRef<HTMLElement>(null);
+  const hash = useLocationHash();
+  const { network, config } = useNetwork();
+  // Listeners installed once call the latest handlers (the backend or language may change)
+  const live = useRef<{ openOutside: (url: string) => Promise<void>; menuText: DataMenuText; dataActions: DataMenuActions } | null>(null);
 
   const go = useCallback(
     (href: string) => {
@@ -48,10 +56,35 @@ export function NativeShell({ children }: { children: ReactNode }) {
     [router],
   );
 
-  // Back to the top of the pane on a section change (each view starts at its top, as in any app)
+  // Scroll position per view: a new view starts at its top, Back returns to where it was
+  const positions = useRef(new Map<string, number>());
+  const popped = useRef(false);
   useEffect(() => {
-    paneRef.current?.scrollTo({ top: 0 });
-  }, [pathname]);
+    const pane = paneRef.current;
+    if (!pane) return;
+    const onScroll = () => positions.current.set(window.location.pathname + window.location.hash, pane.scrollTop);
+    const onPop = () => { popped.current = true; };
+    pane.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("popstate", onPop);
+    return () => {
+      pane.removeEventListener("scroll", onScroll);
+      window.removeEventListener("popstate", onPop);
+    };
+  }, []);
+  useEffect(() => {
+    const pane = paneRef.current;
+    if (!pane) return;
+    const target = popped.current ? (positions.current.get(pathname + hash) ?? 0) : 0;
+    popped.current = false;
+    // Views render lazily: retry until the content is tall enough to scroll there (up to ~1.5 s)
+    let tries = 0;
+    const timer = setInterval(() => {
+      pane.scrollTo({ top: target });
+      if (Math.abs(pane.scrollTop - target) < 2 || ++tries > 15) clearInterval(timer);
+    }, 100);
+    pane.scrollTo({ top: target });
+    return () => clearInterval(timer);
+  }, [pathname, hash]);
 
   // Rendered: show the window (it starts hidden, so no white flash) and restore the zoom.
   // Not requestAnimationFrame: a hidden webview never runs frame callbacks.
@@ -67,14 +100,14 @@ export function NativeShell({ children }: { children: ReactNode }) {
       if (!(a instanceof HTMLAnchorElement)) return;
       if (isExternalHref(a.href, window.location.origin)) {
         e.preventDefault();
-        void openExternal(a.href);
+        void live.current?.openOutside(a.href);
       } else if (e.button === 1 || e.metaKey || e.ctrlKey || e.shiftKey) {
         e.preventDefault();
       }
     };
     const nativeOpen = window.open;
     window.open = (url?: string | URL) => {
-      if (url && isExternalHref(String(url), window.location.origin)) void openExternal(String(url));
+      if (url && isExternalHref(String(url), window.location.origin)) void live.current?.openOutside(String(url));
       return null;
     };
     document.addEventListener("click", onClick, true);
@@ -92,11 +125,14 @@ export function NativeShell({ children }: { children: ReactNode }) {
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, [contenteditable='true']")) return;
       e.preventDefault();
-      if (window.getSelection()?.toString()) void popupCopyMenu();
+      const data = dataTargetAt(target, network);
+      if (data && live.current) void popupDataMenu(data, live.current.menuText, live.current.dataActions);
+      else if (window.getSelection()?.toString()) void popupCopyMenu();
     };
     document.addEventListener("contextmenu", onMenu);
     return () => document.removeEventListener("contextmenu", onMenu);
-  }, []);
+  }, [network]);
+
 
   // Native apps do not reload: F5 / Ctrl+R would drop the analysis in memory
   useEffect(() => {
@@ -107,6 +143,77 @@ export function NativeShell({ children }: { children: ReactNode }) {
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
   }, []);
+
+  /** The scan field of the current view (results have their own), else the Scan screen's. */
+  const focusScanField = () => {
+    setSettingsOpen(false);
+    const field = () => document.querySelector<HTMLInputElement>("main input[type='text'], main input:not([type]), main textarea");
+    const now = field();
+    if (now && pathname === "/") {
+      now.focus();
+      now.select();
+      return;
+    }
+    go("/");
+    setTimeout(() => field()?.focus(), 150);
+  };
+
+  /** External link: a prompt first when it would tell a third party which txid or address is being looked at. */
+  async function openOutside(url: string): Promise<void> {
+    const own = (() => {
+      try {
+        return new URL(url).origin === new URL(config.explorerUrl || config.mempoolBaseUrl).origin && choiceIsOwn();
+      } catch {
+        return false;
+      }
+    })();
+    if (urlRevealsData(url) && !own) {
+      const host = new URL(url).host;
+      const ok = await confirmDialog(
+        t("native.leave.body", {
+          host,
+          defaultValue: "Opening this link in the browser tells {{host}} which transaction or address is being looked at, from your IP address. Continue?",
+        }),
+        t("native.leave.title", { defaultValue: "Open in the browser?" }),
+      );
+      if (!ok) return;
+    }
+    await openExternal(url);
+  }
+
+  const dataActions: DataMenuActions = {
+    copy: (v) => void copyToClipboard(v),
+    scan: (d) => {
+      const h = d.kind === "txid" ? `tx=${d.value}` : `addr=${d.value}`;
+      if (window.location.pathname === "/") setHash(h);
+      else router.push(`/#${h}`);
+    },
+    graph: (txid) => router.push(`/graph/#txid=${txid}`),
+    explorer: (d) => {
+      const base = (config.explorerUrl || "https://mempool.space").replace(/\/+$/, "");
+      void openOutside(`${base}/${d.kind === "txid" ? "tx" : "address"}/${d.value}`);
+    },
+  };
+  useEffect(() => {
+    live.current = { openOutside, menuText: dataMenuText(t), dataActions };
+  });
+
+  // Ctrl/Cmd+L or K: the scan field. Ctrl/Cmd+F: find in the page.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "l" || k === "k") {
+        e.preventDefault();
+        focusScanField();
+      } else if (k === "f" && canFind()) {
+        e.preventDefault();
+        setFindOpen(true);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
 
   const actions: MenuActions = {
     newScan: () => {
@@ -182,6 +289,17 @@ export function NativeShell({ children }: { children: ReactNode }) {
             <span className="ml-2 text-[13px] font-medium text-foreground truncate">
               {settingsOpen ? t("settings.title", { defaultValue: "Settings" }) : sectionTitle(pathname, t)}
             </span>
+            <div className="ml-auto flex items-center">
+              {findOpen ? (
+                <FindBar onClose={() => setFindOpen(false)} />
+              ) : (
+                canFind() && (
+                  <ToolbarButton label={t("native.find.open", { defaultValue: "Find in page" })} onClick={() => setFindOpen(true)}>
+                    <Search size={15} aria-hidden="true" />
+                  </ToolbarButton>
+                )
+              )}
+            </div>
           </div>
 
           <main ref={paneRef} id="main-content" className="native-pane flex-1 min-h-0 flex flex-col">
@@ -201,6 +319,83 @@ export function NativeShell({ children }: { children: ReactNode }) {
 function sectionTitle(pathname: string, t: (k: string, o: { defaultValue: string }) => string): string {
   const s = [...SECTIONS].reverse().find((x) => (x.href === "/" ? pathname === "/" : isNavActive(x.href, pathname)));
   return s ? t(s.key, { defaultValue: s.label }) : "";
+}
+
+function choiceIsOwn(): boolean {
+  return backendChoiceStore.getSnapshot() === "custom";
+}
+
+interface DataMenuText { copy: string; copyUri: string; scan: string; graph: string; explorer: string }
+interface DataMenuActions {
+  copy: (value: string) => void;
+  scan: (d: DataTarget) => void;
+  graph: (txid: string) => void;
+  explorer: (d: DataTarget) => void;
+}
+
+function dataMenuText(t: (k: string, o: { defaultValue: string }) => string): DataMenuText {
+  return {
+    copy: t("native.ctx.copy", { defaultValue: "Copy" }),
+    copyUri: t("native.ctx.copyUri", { defaultValue: "Copy as bitcoin: URI" }),
+    scan: t("native.ctx.scan", { defaultValue: "Scan" }),
+    graph: t("native.ctx.graph", { defaultValue: "Open in Graph" }),
+    explorer: t("native.ctx.explorer", { defaultValue: "Open in Explorer" }),
+  };
+}
+
+/** Right-click on a txid or address: the actions for that value, as a native menu. */
+async function popupDataMenu(d: DataTarget, text: DataMenuText, act: DataMenuActions): Promise<void> {
+  const { Menu, MenuItem, PredefinedMenuItem } = await import("@tauri-apps/api/menu");
+  const item = (label: string, action: () => void) => MenuItem.new({ text: label, action });
+  const items = [
+    await item(text.copy, () => act.copy(d.value)),
+    ...(d.kind === "address" ? [await item(text.copyUri, () => act.copy(`bitcoin:${d.value}`))] : []),
+    await PredefinedMenuItem.new({ item: "Separator" }),
+    await item(text.scan, () => act.scan(d)),
+    ...(d.kind === "txid" ? [await item(text.graph, () => act.graph(d.value))] : []),
+    await item(text.explorer, () => act.explorer(d)),
+  ];
+  const menu = await Menu.new({ items });
+  await menu.popup();
+}
+
+type WindowWithFind = Window & { find?: (text: string, caseSensitive?: boolean, backwards?: boolean, wrap?: boolean) => boolean };
+function canFind(): boolean {
+  return typeof window !== "undefined" && typeof (window as WindowWithFind).find === "function";
+}
+
+/** In-page find (webviews have no find bar): Enter next, Shift+Enter previous, Escape closes. */
+function FindBar({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const [q, setQ] = useState("");
+  const [miss, setMiss] = useState(false);
+  const run = (backwards: boolean) => {
+    if (!q) return;
+    setMiss(!(window as WindowWithFind).find?.(q, false, backwards, true));
+  };
+  return (
+    <div className="flex items-center gap-1">
+      <input
+        autoFocus
+        value={q}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setMiss(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") run(e.shiftKey);
+          if (e.key === "Escape") onClose();
+        }}
+        placeholder={t("native.find.placeholder", { defaultValue: "Find in page" })}
+        aria-label={t("native.find.placeholder", { defaultValue: "Find in page" })}
+        spellCheck={false}
+        className={`w-56 h-7 rounded-md border bg-surface-inset px-2 text-[13px] text-foreground ${miss ? "border-severity-high/60" : "border-card-border"}`}
+      />
+      <ToolbarButton label={t("common.close", { defaultValue: "Close" })} onClick={onClose}>
+        <X size={14} aria-hidden="true" />
+      </ToolbarButton>
+    </div>
+  );
 }
 
 async function popupCopyMenu(): Promise<void> {

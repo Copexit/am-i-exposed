@@ -31,6 +31,8 @@
     "@scure/bip32": "^2.4.0",
     "@scure/btc-signer": "^2.4.1",
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
     "@tauri-apps/plugin-http": "^2.10.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@types/d3-array": "^3.2.2",

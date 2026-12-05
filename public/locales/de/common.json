@@ -3854,5 +3854,14 @@
   "walletLock.failed_native": "Die Wallet-Sperre konnte nicht aktualisiert werden. Der Speicher der App ist möglicherweise voll.",
   "boltzmann.tooComplex_native": "Zu komplex für dieses Gerät: {{nIn}} Inputs und {{nOut}} Outputs würden Gigabytes an Speicher für eine exakte Boltzmann-Analyse brauchen.",
   "errors.fetch_blocked_native": "Die Anfrage an das Backend wurde blockiert. Prüfe Backend und Proxy in den Einstellungen.",
-  "observatory.p2p.footer.index_native": "Index: Preis des RoboSats-Koordinators, Median von blockchain.info und yadio.io. Die Signaturen der Orders werden auf diesem Gerät geprüft; Händlernamen, Bewertungen und Kontaktdaten werden nie angezeigt."
+  "observatory.p2p.footer.index_native": "Index: Preis des RoboSats-Koordinators, Median von blockchain.info und yadio.io. Die Signaturen der Orders werden auf diesem Gerät geprüft; Händlernamen, Bewertungen und Kontaktdaten werden nie angezeigt.",
+  "native.leave.title": "Im Browser öffnen?",
+  "native.leave.body": "Wenn du diesen Link im Browser öffnest, erfährt {{host}} von deiner IP-Adresse aus, welche Transaktion oder Adresse angesehen wird. Fortfahren?",
+  "native.ctx.copy": "Kopieren",
+  "native.ctx.copyUri": "Als bitcoin:-URI kopieren",
+  "native.ctx.scan": "Scannen",
+  "native.ctx.graph": "Im Graphen öffnen",
+  "native.ctx.explorer": "Im Explorer öffnen",
+  "native.find.open": "Auf der Seite suchen",
+  "native.find.placeholder": "Auf der Seite suchen"
 }

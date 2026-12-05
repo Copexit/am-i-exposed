@@ -1,5 +1,6 @@
 "use client";
 
+import { saveBlob } from "@/lib/download";
 import { Download, ListChecks, Tags } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { LabelTagChip } from "@/components/wallet/WalletLabels";
@@ -42,13 +43,7 @@ const SPARROW = [
 
 /** Save the example labels file (generated here, nothing is fetched). */
 function downloadExample() {
-  const blob = new Blob([serializeBip329(exampleLabels())], { type: "application/jsonl" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "example-labels.jsonl";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  void saveBlob("example-labels.jsonl", new Blob([serializeBip329(exampleLabels())], { type: "application/jsonl" }));
 }
 
 /** The labeling convention and spending rules the wallet labels import follows (lib/wallet/labels). */

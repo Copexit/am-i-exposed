@@ -1,3 +1,4 @@
+import { saveBlob } from "@/lib/download";
 import type { Grade } from "@/lib/types";
 import { GRADE_HEX } from "@/lib/constants";
 import { COLORS } from "@/lib/palette";
@@ -191,12 +192,5 @@ export async function sharePng(blob: Blob, filename: string): Promise<void> {
       return;
     }
   }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  await saveBlob(filename, blob);
 }

@@ -4116,5 +4116,14 @@
   "walletLock.failed_native": "Nie udało się zaktualizować blokady portfeli. Pamięć aplikacji może być pełna.",
   "boltzmann.tooComplex_native": "Zbyt złożone do obliczenia na tym urządzeniu: {{nIn}} wejść i {{nOut}} wyjść wymagałoby gigabajtów pamięci do dokładnej analizy Boltzmanna.",
   "errors.fetch_blocked_native": "Zapytanie do backendu zostało zablokowane. Sprawdź backend i proxy w Ustawieniach.",
-  "observatory.p2p.footer.index_native": "Indeks: cena koordynatora RoboSats, mediana z blockchain.info i yadio.io. Podpisy zleceń są weryfikowane na tym urządzeniu; nazwy, oceny i dane kontaktowe traderów nigdy nie są wyświetlane."
+  "observatory.p2p.footer.index_native": "Indeks: cena koordynatora RoboSats, mediana z blockchain.info i yadio.io. Podpisy zleceń są weryfikowane na tym urządzeniu; nazwy, oceny i dane kontaktowe traderów nigdy nie są wyświetlane.",
+  "native.leave.title": "Otworzyć w przeglądarce?",
+  "native.leave.body": "Otwarcie tego linku w przeglądarce pokaże {{host}}, jaka transakcja lub adres jest sprawdzany, wraz z Twoim adresem IP. Kontynuować?",
+  "native.ctx.copy": "Kopiuj",
+  "native.ctx.copyUri": "Kopiuj jako URI bitcoin:",
+  "native.ctx.scan": "Skanuj",
+  "native.ctx.graph": "Otwórz w grafie",
+  "native.ctx.explorer": "Otwórz w eksploratorze",
+  "native.find.open": "Znajdź na stronie",
+  "native.find.placeholder": "Znajdź na stronie"
 }

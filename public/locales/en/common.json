@@ -3854,5 +3854,14 @@
   "walletLock.failed_native": "The wallet lock could not be updated. The app's storage may be full.",
   "boltzmann.tooComplex_native": "Too complex to compute on this device: {{nIn}} inputs and {{nOut}} outputs would need gigabytes of memory for an exact Boltzmann analysis.",
   "errors.fetch_blocked_native": "The request to the backend was blocked. Check the backend and proxy in Settings.",
-  "observatory.p2p.footer.index_native": "Index: RoboSats coordinator price, median of blockchain.info and yadio.io. Order events are signature-checked on this device; trader names, ratings and contact details are never shown."
+  "observatory.p2p.footer.index_native": "Index: RoboSats coordinator price, median of blockchain.info and yadio.io. Order events are signature-checked on this device; trader names, ratings and contact details are never shown.",
+  "native.leave.title": "Open in the browser?",
+  "native.leave.body": "Opening this link in the browser tells {{host}} which transaction or address is being looked at, from your IP address. Continue?",
+  "native.ctx.copy": "Copy",
+  "native.ctx.copyUri": "Copy as bitcoin: URI",
+  "native.ctx.scan": "Scan",
+  "native.ctx.graph": "Open in Graph",
+  "native.ctx.explorer": "Open in Explorer",
+  "native.find.open": "Find in page",
+  "native.find.placeholder": "Find in page"
 }
