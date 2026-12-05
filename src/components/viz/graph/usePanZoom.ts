@@ -164,6 +164,12 @@ export function usePanZoom({
         };
         panRef.current.active = false;
       } else if (e.touches.length === 1) {
+        // A finger on a draggable box moves that box only (useNodeDragging), not the view:
+        // both at once shifted the box against its neighbors
+        if (e.target instanceof Element && e.target.closest("[data-drag-node]")) {
+          pendingPan = null;
+          return;
+        }
         const vt = latestRef.current.viewTransform;
         if (!vt) return;
         const t = e.touches[0];
