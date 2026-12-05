@@ -383,7 +383,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
                 <FindBar onClose={() => setFindOpen(false)} />
               ) : (
                 findable && (
-                  <ToolbarButton label={t("native.find.open", { defaultValue: "Find in page" })} onClick={() => setFindOpen(true)}>
+                  <ToolbarButton label={t("native.find.open", { defaultValue: "Find in page" })} shortcut="F" onClick={() => setFindOpen(true)}>
                     <Search size={15} aria-hidden="true" />
                   </ToolbarButton>
                 )
@@ -552,13 +552,15 @@ function SidebarButton({ active, collapsed, onClick, label, children }: { active
   );
 }
 
-function ToolbarButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+function ToolbarButton({ label, onClick, shortcut, children }: { label: string; onClick: () => void; shortcut?: string; children: ReactNode }) {
+  // Tooltip shows the keyboard shortcut (Cmd on macOS, Ctrl elsewhere)
+  const keys = shortcut && (typeof navigator !== "undefined" && detectOs(navigator.userAgent) === "macos" ? `\u2318${shortcut}` : `Ctrl+${shortcut}`);
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
-      title={label}
+      title={keys ? `${label} (${keys})` : label}
       className="inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-surface-inset hover:text-foreground transition-colors"
     >
       {children}
