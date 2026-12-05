@@ -62,7 +62,7 @@ export function NativeHome({
                 >
                   <span className="flex-1 min-w-0 text-sm text-foreground truncate">{t(ex.labelKey, { defaultValue: ex.labelDefault })}</span>
                   <span className="num text-[11px] text-faint">{truncateId(ex.input)}</span>
-                  <span className={`w-7 text-right text-sm font-bold ${ex.hintColor}`}>{ex.hintKey ? t(ex.hintKey, { defaultValue: ex.hint }) : ex.hint}</span>
+                  <span className={`min-w-7 shrink-0 whitespace-nowrap text-right text-sm font-bold ${ex.hintColor}`}>{ex.hintKey ? t(ex.hintKey, { defaultValue: ex.hint }) : ex.hint}</span>
                 </button>
               </li>
             ))}

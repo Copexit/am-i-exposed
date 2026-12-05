@@ -552,3 +552,5 @@ html[data-native]:not([data-os="macos"]) ::-webkit-scrollbar-thumb {
   background-clip: padding-box;
   border-radius: 5px;
 }
+/* The toolbar shows the location: the page's own web breadcrumb would repeat it */
+html[data-native] [data-web-crumbs] { display: none; }

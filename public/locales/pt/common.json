@@ -3869,5 +3869,16 @@
   "native.ctx.graph": "Abrir no grafo",
   "native.ctx.explorer": "Abrir no explorador",
   "native.find.open": "Localizar na página",
-  "native.find.placeholder": "Localizar na página"
+  "native.find.placeholder": "Localizar na página",
+  "native.crumb.label": "Localização",
+  "native.crumb.setup": "Conectar um nó",
+  "native.crumb.labeling": "Rotulagem",
+  "native.crumb.spending": "Gastos",
+  "native.crumb.whirlpool": "Whirlpool",
+  "native.crumb.wabisabi": "WabiSabi",
+  "native.crumb.p2p": "Mercados P2P",
+  "native.crumb.tx": "Transação",
+  "native.crumb.address": "Endereço",
+  "native.crumb.wallet": "Carteira",
+  "native.crumb.psbt": "PSBT"
 }

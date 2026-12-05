@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ArrowRight, BookOpen, Info, Network, Radar, ScanSearch, Search, Settings, X } from "lucide-react";
+import { BookOpen, ChevronRight, Info, Network, Radar, ScanSearch, Search, Settings, X } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
 import { useChainTip } from "@/hooks/useChainTip";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
@@ -11,9 +11,10 @@ import { SettingsBody } from "@/components/ApiSettings";
 import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
 import { setHash } from "@/lib/hash-nav";
 import { isNavActive } from "@/components/chrome/nav";
-import { confirmDialog, isExternalHref, openExternal, setNativeZoom, showNativeWindow } from "@/lib/platform";
+import { confirmDialog, detectOs, isExternalHref, openExternal, setNativeZoom, showNativeWindow } from "@/lib/platform";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useLocationHash } from "@/components/chrome/useLocationHash";
+import { crumbsFor, type Crumb } from "./breadcrumbs";
 import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
 import { backendChoiceStore, proxyStore } from "./BackendSetup";
 import { useNativeMenu, type MenuActions } from "./useNativeMenu";
@@ -89,6 +90,8 @@ export function NativeShell({ children }: { children: ReactNode }) {
   // Rendered: show the window (it starts hidden, so no white flash) and restore the zoom.
   // Not requestAnimationFrame: a hidden webview never runs frame callbacks.
   useEffect(() => {
+    // Hydration of <html> drops attributes set before React: keep the OS marker (data-native is a static prop)
+    document.documentElement.dataset.os = detectOs(navigator.userAgent);
     void showNativeWindow();
     void setNativeZoom(null);
   }, []);
@@ -280,15 +283,23 @@ export function NativeShell({ children }: { children: ReactNode }) {
 
         <div className="flex-1 min-w-0 flex flex-col relative">
           <div className="h-11 shrink-0 flex items-center gap-1 px-3 border-b border-hairline">
-            <ToolbarButton label={t("native.toolbar.back", { defaultValue: "Back" })} onClick={actions.back}>
-              <ArrowLeft size={16} aria-hidden="true" />
-            </ToolbarButton>
-            <ToolbarButton label={t("native.toolbar.forward", { defaultValue: "Forward" })} onClick={actions.forward}>
-              <ArrowRight size={16} aria-hidden="true" />
-            </ToolbarButton>
-            <span className="ml-2 text-[13px] font-medium text-foreground truncate">
-              {settingsOpen ? t("settings.title", { defaultValue: "Settings" }) : sectionTitle(pathname, t)}
-            </span>
+            <nav aria-label={t("native.crumb.label", { defaultValue: "Location" })} className="min-w-0 flex items-center gap-1 pl-1 text-[13px]">
+              {(settingsOpen ? [{ key: "settings.title", label: "Settings" } as Crumb] : crumbsFor(pathname, hash)).map((c, i) => (
+                <span key={i} className="min-w-0 flex items-center gap-1">
+                  {i > 0 && <ChevronRight size={13} className="shrink-0 text-faint" aria-hidden="true" />}
+                  {c.href ? (
+                    <button type="button" onClick={() => go(c.href!)} className="truncate rounded px-1.5 py-0.5 text-muted hover:text-foreground hover:bg-surface-inset transition-colors">
+                      {t(c.key, { defaultValue: c.label })}
+                    </button>
+                  ) : (
+                    <span aria-current="page" className="truncate px-1.5 font-medium text-foreground">
+                      {t(c.key, { defaultValue: c.label })}
+                      {c.detail && <span className="num ml-1.5 font-normal text-muted">{c.detail}</span>}
+                    </span>
+                  )}
+                </span>
+              ))}
+            </nav>
             <div className="ml-auto flex items-center">
               {findOpen ? (
                 <FindBar onClose={() => setFindOpen(false)} />
@@ -314,11 +325,6 @@ export function NativeShell({ children }: { children: ReactNode }) {
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
     </div>
   );
-}
-
-function sectionTitle(pathname: string, t: (k: string, o: { defaultValue: string }) => string): string {
-  const s = [...SECTIONS].reverse().find((x) => (x.href === "/" ? pathname === "/" : isNavActive(x.href, pathname)));
-  return s ? t(s.key, { defaultValue: s.label }) : "";
 }
 
 function choiceIsOwn(): boolean {

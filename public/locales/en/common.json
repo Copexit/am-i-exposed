@@ -3863,5 +3863,16 @@
   "native.ctx.graph": "Open in Graph",
   "native.ctx.explorer": "Open in Explorer",
   "native.find.open": "Find in page",
-  "native.find.placeholder": "Find in page"
+  "native.find.placeholder": "Find in page",
+  "native.crumb.label": "Location",
+  "native.crumb.setup": "Connect a node",
+  "native.crumb.labeling": "Labeling",
+  "native.crumb.spending": "Spending",
+  "native.crumb.whirlpool": "Whirlpool",
+  "native.crumb.wabisabi": "WabiSabi",
+  "native.crumb.p2p": "P2P markets",
+  "native.crumb.tx": "Transaction",
+  "native.crumb.address": "Address",
+  "native.crumb.wallet": "Wallet",
+  "native.crumb.psbt": "PSBT"
 }

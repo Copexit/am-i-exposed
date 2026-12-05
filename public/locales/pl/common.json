@@ -4125,5 +4125,16 @@
   "native.ctx.graph": "Otwórz w grafie",
   "native.ctx.explorer": "Otwórz w eksploratorze",
   "native.find.open": "Znajdź na stronie",
-  "native.find.placeholder": "Znajdź na stronie"
+  "native.find.placeholder": "Znajdź na stronie",
+  "native.crumb.label": "Lokalizacja",
+  "native.crumb.setup": "Połącz węzeł",
+  "native.crumb.labeling": "Etykietowanie",
+  "native.crumb.spending": "Wydawanie",
+  "native.crumb.whirlpool": "Whirlpool",
+  "native.crumb.wabisabi": "WabiSabi",
+  "native.crumb.p2p": "Rynki P2P",
+  "native.crumb.tx": "Transakcja",
+  "native.crumb.address": "Adres",
+  "native.crumb.wallet": "Portfel",
+  "native.crumb.psbt": "PSBT"
 }
