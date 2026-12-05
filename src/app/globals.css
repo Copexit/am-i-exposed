@@ -554,3 +554,6 @@ html[data-native]:not([data-os="macos"]) ::-webkit-scrollbar-thumb {
 }
 /* The toolbar shows the location: the page's own web breadcrumb would repeat it */
 html[data-native] [data-web-crumbs] { display: none; }
+/* Android draws edge to edge: keep the app bar and tab bar clear of the status and gesture bars */
+html[data-native] .native-shell { padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+html[data-native] .native-tabbar { padding-bottom: env(safe-area-inset-bottom); }

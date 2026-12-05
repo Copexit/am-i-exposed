@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { BookOpen, ChevronRight, Info, Network, Radar, ScanSearch, Search, Settings, X } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Info, Network, Radar, ScanSearch, Search, Settings, X } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
 import { useChainTip } from "@/hooks/useChainTip";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
@@ -43,6 +43,8 @@ export function NativeShell({ children }: { children: ReactNode }) {
   const [sidebar, setSidebar] = useState(true);
   const [findOpen, setFindOpen] = useState(false);
   const paneRef = useRef<HTMLElement>(null);
+  // Client-only facts: false in the prerendered HTML, so hydration matches
+  const findable = useSyncExternalStore(noSubscribe, () => canFind() && !/android/i.test(navigator.userAgent), () => false);
   const hash = useLocationHash();
   const { network, config } = useNetwork();
   // Listeners installed once call the latest handlers (the backend or language may change)
@@ -127,6 +129,8 @@ export function NativeShell({ children }: { children: ReactNode }) {
     const onMenu = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      // Android: long-press is the system's text selection, not a menu
+      if (document.documentElement.dataset.os === "android") return;
       e.preventDefault();
       const data = dataTargetAt(target, network);
       if (data && live.current) void popupDataMenu(data, live.current.menuText, live.current.dataActions);
@@ -238,9 +242,12 @@ export function NativeShell({ children }: { children: ReactNode }) {
     issue: () => void openExternal(`${REPO}/issues`),
   };
   useNativeMenu(actions);
+  const crumbs: Crumb[] = settingsOpen
+    ? [{ key: "native.nav.scan", label: "Scan", href: "/" }, { key: "settings.title", label: "Settings" }]
+    : crumbsFor(pathname, hash);
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="native-shell h-full flex flex-col">
       <div className="flex-1 min-h-0 flex">
         <nav
           aria-label={t("common.mainNavigation", { defaultValue: "Main navigation" })}
@@ -283,10 +290,17 @@ export function NativeShell({ children }: { children: ReactNode }) {
 
         <div className="flex-1 min-w-0 flex flex-col relative">
           <div className="h-11 shrink-0 flex items-center gap-1 px-3 border-b border-hairline">
+            {crumbs.length > 1 && (
+              <span className="sm:hidden">
+                <ToolbarButton label={t("native.toolbar.up", { defaultValue: "Up" })} onClick={() => (settingsOpen ? setSettingsOpen(false) : go(crumbs[crumbs.length - 2]!.href!))}>
+                  <ChevronLeft size={18} aria-hidden="true" />
+                </ToolbarButton>
+              </span>
+            )}
             <nav aria-label={t("native.crumb.label", { defaultValue: "Location" })} className="min-w-0 flex items-center gap-1 pl-1 text-[13px]">
-              {(settingsOpen ? [{ key: "settings.title", label: "Settings" } as Crumb] : crumbsFor(pathname, hash)).map((c, i) => (
-                <span key={i} className="min-w-0 flex items-center gap-1">
-                  {i > 0 && <ChevronRight size={13} className="shrink-0 text-faint" aria-hidden="true" />}
+              {crumbs.map((c, i) => (
+                <span key={i} className={`min-w-0 items-center gap-1 ${i < crumbs.length - 1 ? "hidden sm:flex" : "flex"}`}>
+                  {i > 0 && <ChevronRight size={13} className="shrink-0 text-faint hidden sm:block" aria-hidden="true" />}
                   {c.href ? (
                     <button type="button" onClick={() => go(c.href!)} className="truncate rounded px-1.5 py-0.5 text-muted hover:text-foreground hover:bg-surface-inset transition-colors">
                       {t(c.key, { defaultValue: c.label })}
@@ -304,7 +318,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
               {findOpen ? (
                 <FindBar onClose={() => setFindOpen(false)} />
               ) : (
-                canFind() && (
+                findable && (
                   <ToolbarButton label={t("native.find.open", { defaultValue: "Find in page" })} onClick={() => setFindOpen(true)}>
                     <Search size={15} aria-hidden="true" />
                   </ToolbarButton>
@@ -321,11 +335,42 @@ export function NativeShell({ children }: { children: ReactNode }) {
         </div>
       </div>
 
-      <StatusBar onOpenSettings={() => setSettingsOpen(true)} />
+      <div className="hidden sm:block">
+        <StatusBar onOpenSettings={() => setSettingsOpen(true)} />
+      </div>
+      <nav aria-label={t("common.mainNavigation", { defaultValue: "Main navigation" })} className="native-tabbar sm:hidden shrink-0 grid grid-cols-5 border-t border-hairline bg-surface-1">
+        {SECTIONS.map(({ href, icon: Icon, key, label }) => {
+          const active = !settingsOpen && (href === "/" ? pathname === "/" : isNavActive(href, pathname));
+          return (
+            <TabButton key={href} active={active} onClick={() => go(href)} label={t(key, { defaultValue: label })}>
+              <Icon size={20} aria-hidden="true" />
+            </TabButton>
+          );
+        })}
+        <TabButton active={settingsOpen} onClick={() => setSettingsOpen(true)} label={t("settings.title", { defaultValue: "Settings" })}>
+          <Settings size={20} aria-hidden="true" />
+        </TabButton>
+      </nav>
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
     </div>
   );
 }
+
+function TabButton({ active, onClick, label, children }: { active: boolean; onClick: () => void; label: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] ${active ? "text-bitcoin" : "text-muted"}`}
+    >
+      {children}
+      <span className="truncate max-w-full px-1">{label}</span>
+    </button>
+  );
+}
+
+const noSubscribe = () => () => {};
 
 function choiceIsOwn(): boolean {
   return backendChoiceStore.getSnapshot() === "custom";

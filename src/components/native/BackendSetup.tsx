@@ -99,7 +99,13 @@ export function BackendSetup() {
       });
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
-      setTest({ state: "error", message: t("native.setup.failed", { detail, defaultValue: "Connection failed: {{detail}}" }) });
+      setTest({
+        state: "error",
+        message:
+          option === "tor" && isAndroid()
+            ? t("native.setup.orbotDown", { defaultValue: "No answer through Orbot. Check that Orbot is installed and started, then test again." })
+            : t("native.setup.failed", { detail, defaultValue: "Connection failed: {{detail}}" }),
+      });
     }
   }
 
@@ -202,6 +208,7 @@ export function BackendSetup() {
 
         {option === "tor" && (
           <div className="space-y-3">
+            {isAndroid() && <OrbotGuide />}
             <label className="block space-y-1.5">
               <span className="text-xs font-medium text-foreground">{t("native.setup.proxyLabel", { defaultValue: "Tor SOCKS5 proxy" })}</span>
               <input
@@ -215,9 +222,11 @@ export function BackendSetup() {
                 autoCapitalize="off"
                 className={inputClass}
               />
-              <span className="block text-xs text-muted">
-                {t("native.setup.proxyHint", { defaultValue: "Tor service: port 9050. Tor Browser running: port 9150. Android: Orbot." })}
-              </span>
+              {!isAndroid() && (
+                <span className="block text-xs text-muted">
+                  {t("native.setup.proxyHint", { defaultValue: "Tor service: port 9050. Tor Browser running: port 9150. Android: Orbot." })}
+                </span>
+              )}
             </label>
             <label className="block space-y-1.5">
               <span className="text-xs font-medium text-foreground">{t("native.setup.onionLabel", { defaultValue: "Onion API URL" })}</span>
@@ -326,6 +335,47 @@ export function NativeBackendSettings() {
       >
         {t("native.settings.change", { defaultValue: "Change backend" })}
       </button>
+    </div>
+  );
+}
+
+function isAndroid(): boolean {
+  return typeof navigator !== "undefined" && /android/i.test(navigator.userAgent);
+}
+
+/**
+ * Official Orbot sources only (Guardian Project), checked 2026-12-05: the
+ * orbot.app download page, the Play listing it links, the Guardian Project
+ * F-Droid repository, and the GitHub releases of guardianproject/orbot-android.
+ * Never mirrors or APK sites.
+ */
+const ORBOT_LINKS = [
+  { key: "native.setup.orbotPlay", label: "Google Play", url: "https://play.google.com/store/apps/details?id=org.torproject.android" },
+  { key: "native.setup.orbotFdroid", label: "F-Droid (Guardian Project repository)", url: "https://guardianproject.info/fdroid/" },
+  { key: "native.setup.orbotSite", label: "orbot.app", url: "https://orbot.app/en/download/" },
+  { key: "native.setup.orbotGithub", label: "GitHub releases", url: "https://github.com/guardianproject/orbot-android/releases" },
+] as const;
+
+/** Android: Tor comes from Orbot until built-in Tor ships (roadmap 6.5b). */
+function OrbotGuide() {
+  const { t } = useTranslation();
+  return (
+    <div className="rounded-lg border border-card-border bg-surface-inset p-3 space-y-2 text-xs text-muted">
+      <p className="font-medium text-foreground">{t("native.setup.orbotTitle", { defaultValue: "Tor on Android: Orbot" })}</p>
+      <ol className="list-decimal pl-4 space-y-1">
+        <li>{t("native.setup.orbotStep1", { defaultValue: "Install Orbot from one of the official sources below." })}</li>
+        <li>{t("native.setup.orbotStep2", { defaultValue: "Open Orbot and press Start. Its VPN mode is not needed: this app uses Orbot's SOCKS proxy." })}</li>
+        <li>{t("native.setup.orbotStep3", { defaultValue: "Come back here and press Test connection. The proxy below is Orbot's default." })}</li>
+      </ol>
+      <ul className="flex flex-wrap gap-x-3 gap-y-1">
+        {ORBOT_LINKS.map((l) => (
+          <li key={l.url}>
+            <a href={l.url} target="_blank" rel="noopener noreferrer" className="text-bitcoin underline underline-offset-2">
+              {t(l.key, { defaultValue: l.label })}
+            </a>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

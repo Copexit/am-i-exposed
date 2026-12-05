@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { NetworkProvider } from "@/context/NetworkContext";
 import { SkipLink } from "@/components/chrome/SkipLink";
@@ -24,6 +24,9 @@ const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
+
+// Native: draw under the system bars (Android edge to edge); the shell pads with safe-area insets
+export const viewport: Viewport = IS_NATIVE ? { width: "device-width", initialScale: 1, viewportFit: "cover" } : { width: "device-width", initialScale: 1 };
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://am-i.exposed"),

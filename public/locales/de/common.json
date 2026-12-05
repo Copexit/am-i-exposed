@@ -3874,5 +3874,15 @@
   "native.crumb.tx": "Transaktion",
   "native.crumb.address": "Adresse",
   "native.crumb.wallet": "Wallet",
-  "native.crumb.psbt": "PSBT"
+  "native.crumb.psbt": "PSBT",
+  "native.toolbar.up": "Nach oben",
+  "native.setup.orbotTitle": "Tor auf Android: Orbot",
+  "native.setup.orbotStep1": "Installiere Orbot aus einer der offiziellen Quellen unten.",
+  "native.setup.orbotStep2": "Öffne Orbot und tippe auf Start. Der VPN-Modus ist nicht nötig: Diese App nutzt den SOCKS-Proxy von Orbot.",
+  "native.setup.orbotStep3": "Komm hierher zurück und tippe auf Verbindung testen. Der Proxy unten ist die Standardeinstellung von Orbot.",
+  "native.setup.orbotPlay": "Google Play",
+  "native.setup.orbotFdroid": "F-Droid (Repository des Guardian Project)",
+  "native.setup.orbotSite": "orbot.app",
+  "native.setup.orbotGithub": "GitHub-Releases",
+  "native.setup.orbotDown": "Keine Antwort über Orbot. Prüfe, ob Orbot installiert und gestartet ist, und teste erneut."
 }
