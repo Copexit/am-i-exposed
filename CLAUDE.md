@@ -108,7 +108,7 @@ After rebuilding, commit the updated files in `public/wasm/boltzmann/`. The work
 ### Publish New Umbrel Release
 
 1. Run `pnpm lint && pnpm test && pnpm build` - all must pass
-2. Bump `version` in `package.json` and `cli/package.json` (e.g. `0.35.5` -> `0.35.6`)
+2. Bump `version` in `package.json` and `cli/package.json` (e.g. `0.35.5` -> `0.35.6`); rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` (the apps release fails without that section; see `SIGNING.md`)
 3. Commit: `chore: bump version to X.Y.Z`
 4. Tag: `git tag vX.Y.Z`
 5. Push: `git push origin main --tags` - triggers CI to build both Docker images

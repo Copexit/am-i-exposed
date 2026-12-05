@@ -11,6 +11,7 @@ export default defineConfig({
       "src/**/*.test.tsx",
       "workers/**/*.test.js",
       "umbrel/**/*.test.js",
+      "scripts/**/*.test.mjs",
     ],
     coverage: {
       provider: "v8",

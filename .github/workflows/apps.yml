@@ -2,7 +2,8 @@ name: Apps
 
 # Builds the Tauri apps: desktop (Linux, Windows, macOS) and Android (APK).
 # - push of a v* tag: builds and attaches them to that tag's GitHub Release
-#   with SHA256SUMS and build provenance attestations.
+#   with notes from CHANGELOG.md, SHA256SUMS, its PGP signature (when the
+#   release key secrets are set) and build provenance attestations.
 # - workflow_dispatch: builds them as workflow artifacts only (no release).
 
 on:
@@ -27,15 +28,32 @@ jobs:
     outputs:
       id: ${{ steps.release.outputs.id }}
     steps:
+      - uses: actions/checkout@v4
+
+      # Final tag (v1.2.3): must match package.json and have its CHANGELOG.md section.
+      # Release candidate (v1.2.3-rc.1): notes from the Unreleased section, stays a draft.
+      - name: Release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$TAG" == *-* ]]; then
+            node scripts/release-notes.mjs Unreleased > notes.md
+          else
+            test "v$(node -p 'require("./package.json").version')" = "$TAG" || { echo "::error::$TAG does not match package.json"; exit 1; }
+            node scripts/release-notes.mjs "$TAG" > notes.md
+          fi
+          cat notes.md
+
       - id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
+        # --generate-notes appends GitHub's list of merged pull requests to the changelog section
         run: |
-          gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || gh release create "$TAG" --repo "$REPO" --draft --verify-tag \
-            --title "am-i-exposed $TAG" \
-            --notes "Apps for Linux, Windows, macOS and Android. Verify downloads with SHA256SUMS and \`gh attestation verify <file> --repo $REPO\`. The binaries are not code-signed: see docs/desktop.md for the first-launch steps."
+          pre=""; [[ "$TAG" == *-* ]] && pre="--prerelease"
+          gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || gh release create "$TAG" --repo "$REPO" --draft $pre --verify-tag \
+            --title "am-i-exposed $TAG" --notes-file notes.md --generate-notes
           echo "id=$(gh api "repos/$REPO/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)" >> "$GITHUB_OUTPUT"
 
   build:
@@ -212,16 +230,41 @@ jobs:
         run: |
           mkdir assets
           gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" --dir assets
-          # A re-run downloads the earlier SHA256SUMS too: never hash it into itself
-          cd assets && rm -f SHA256SUMS && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS
+          # A re-run downloads the earlier SHA256SUMS (and signature) too: never hash them into it
+          cd assets && rm -f SHA256SUMS SHA256SUMS.asc && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS
 
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: assets/*
+
+      # Detached PGP signature of SHA256SUMS with the Copexit release signing subkey
+      # (secrets RELEASE_GPG_PRIVATE_KEY, armored, and RELEASE_GPG_PASSPHRASE; see SIGNING.md).
+      # Without the secrets the release goes out unsigned and the run says so.
+      - name: Sign SHA256SUMS
+        env:
+          GPG_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+          GPG_PASS: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+        run: |
+          if [ -z "$GPG_KEY" ]; then
+            echo "::warning::RELEASE_GPG_PRIVATE_KEY is not set: SHA256SUMS is not signed"
+            exit 0
+          fi
+          export GNUPGHOME="$(mktemp -d)"
+          printf '%s' "$GPG_KEY" | gpg --batch --import
+          printf '%s' "$GPG_PASS" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --armor --detach-sign --output assets/SHA256SUMS.asc assets/SHA256SUMS
+          gpg --batch --verify assets/SHA256SUMS.asc assets/SHA256SUMS
+          rm -rf "$GNUPGHOME"
 
       - name: Upload SHA256SUMS and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release upload "${{ github.ref_name }}" assets/SHA256SUMS --clobber --repo "${{ github.repository }}"
-          gh release edit "${{ github.ref_name }}" --draft=false --repo "${{ github.repository }}"
+          if [ -f assets/SHA256SUMS.asc ]; then
+            gh release upload "${{ github.ref_name }}" assets/SHA256SUMS.asc --clobber --repo "${{ github.repository }}"
+          fi
+          # Release candidates stay drafts (collaborators only) until published by hand
+          if [[ "${{ github.ref_name }}" != *-* ]]; then
+            gh release edit "${{ github.ref_name }}" --draft=false --repo "${{ github.repository }}"
+          fi

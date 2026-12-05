@@ -2,7 +2,8 @@ name: Build Tor Proxy Sidecar Image
 
 on:
   push:
-    tags: ["v*"]
+    # Release candidates (v1.2.3-rc.1) build only the apps, never images
+    tags: ["v*", "!v*-*"]
   workflow_dispatch:
 
 env:

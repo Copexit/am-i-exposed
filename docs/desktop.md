@@ -17,12 +17,15 @@ Download the file for your system from the [latest release](https://github.com/C
 
 ### Verify the download
 
-Each release has a `SHA256SUMS` file and a build provenance attestation proving the files were built by this repository's GitHub Actions workflow from the tagged source:
+Each release has a `SHA256SUMS` file signed with the Copexit release key (`SHA256SUMS.asc`) and a build provenance attestation proving the files were built by this repository's GitHub Actions workflow from the tagged source:
 
 ```bash
+gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 gh attestation verify <file> --repo Copexit/am-i-exposed
 ```
+
+Importing the key and checking its fingerprint: [SIGNING.md](../SIGNING.md).
 
 ### First launch (unsigned binaries)
 
@@ -76,7 +79,7 @@ How it is wired:
 
 ## Releases
 
-`.github/workflows/apps.yml` runs on every `v*` tag: it creates a draft release, builds the bundles on Linux, Windows and macOS, uploads them, adds `SHA256SUMS` and provenance attestations, then publishes the release. A manual run (`workflow_dispatch`) builds the bundles as workflow artifacts without a release.
+`.github/workflows/apps.yml` runs on every `v*` tag: it creates a draft release with notes from `CHANGELOG.md`, builds the bundles on Linux, Windows and macOS and the Android APK, uploads them, adds `SHA256SUMS`, its PGP signature and provenance attestations, then publishes the release. A `vX.Y.Z-rc.N` tag does the same but leaves a draft pre-release for testing. A manual run (`workflow_dispatch`) builds the bundles as workflow artifacts without a release. The full process, key setup included: [SIGNING.md](../SIGNING.md).
 
 ## Android
 
@@ -88,4 +91,5 @@ The same app builds as an APK (`src-tauri/gen/android`, committed; Tauri regener
 - **Privacy:** Android backups are off (`allowBackup="false"` and data extraction rules excluding everything), so history and saved wallets never reach a cloud backup or a device transfer. Camera permission is asked only when the QR scanner opens.
 - **Release signing:** the `android` job in `apps.yml` signs the universal APK with a dedicated release keystore held in four repository secrets: `ANDROID_KEYSTORE_BASE64` (the `.jks` file, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Create it once with
   `keytool -genkeypair -v -keystore release.jks -alias am-i-exposed -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Copexit"`
+  then add the secrets (`base64 -w0 release.jks | gh secret set ANDROID_KEYSTORE_BASE64 --repo Copexit/am-i-exposed`, and `gh secret set` for the other three)
   and keep an offline copy: every later update must be signed with the same key, or Android refuses to install it over the old version. Without the secrets the APK is built unsigned and kept only as a workflow artifact.
