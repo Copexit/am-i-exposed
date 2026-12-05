@@ -193,8 +193,10 @@ export function GraphPage() {
   useEffect(() => {
     if (!apiReady) return;
     const onHashChange = () => loadFromHash();
-    onHashChange();
+    // Listen first: the first visit sets a random example's hash synchronously, and
+    // that hashchange must reach the listener
     window.addEventListener("hashchange", onHashChange);
+    onHashChange();
     return () => window.removeEventListener("hashchange", onHashChange);
   }, [apiReady]);
 

@@ -557,3 +557,8 @@ html[data-native] [data-web-crumbs] { display: none; }
 /* Android draws edge to edge: keep the app bar and tab bar clear of the status and gesture bars */
 html[data-native] .native-shell { padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 html[data-native] .native-tabbar { padding-bottom: env(safe-area-inset-bottom); }
+/* Full-screen overlays (backend window, dialogs) also stay clear of the system bars */
+html[data-native] .native-safe-pad {
+  padding-top: max(1rem, env(safe-area-inset-top));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}

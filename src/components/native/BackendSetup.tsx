@@ -172,7 +172,7 @@ export function BackendSetup() {
     "w-full bg-surface-inset border border-card-border rounded-lg px-3 py-2.5 text-sm text-foreground font-mono placeholder:text-muted/70 focus-visible:border-bitcoin/50";
 
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center bg-background/90 backdrop-blur-sm p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-[300] flex items-center justify-center bg-background/90 backdrop-blur-sm p-4 overflow-y-auto native-safe-pad">
       <div
         ref={ref}
         role="dialog"

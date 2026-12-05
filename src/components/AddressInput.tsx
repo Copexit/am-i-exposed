@@ -12,6 +12,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { COLORS, HUES, hexToRgba } from "@/lib/palette";
 import { Spinner } from "./ui/Spinner";
 import { InputExtras, useFileDrop } from "./InputExtras";
+import { IS_MOBILE_APP } from "@/lib/platform";
 
 function InputTypeHint({ value, network }: { value: string; network: BitcoinNetwork }) {
   const { t } = useTranslation();
@@ -198,7 +199,8 @@ export function AddressInput({ onSubmit, isLoading, inputRef: externalRef, place
             placeholder={placeholder}
             spellCheck={false}
             autoComplete="off"
-            autoFocus
+            // Phones: focusing opens the keyboard over the history and examples
+            autoFocus={!IS_MOBILE_APP}
             role="combobox"
             aria-label={placeholder}
             aria-describedby={error ? "input-error" : undefined}
