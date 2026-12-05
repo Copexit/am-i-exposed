@@ -117,6 +117,7 @@ After rebuilding, commit the updated files in `public/wasm/boltzmann/`. The work
    - `umbrel-app.yml`: bump `version` to `X.Y.Z` (no `v` prefix), update `releaseNotes`
 7. Commit and push the app store: `git push origin master`
 8. Verify CI at `github.com/Copexit/am-i-exposed/actions` - main image takes 5-10 min (arm64 cross-compile)
+9. The same tag runs `.github/workflows/apps.yml` (desktop apps): check the release has the Linux, Windows and macOS bundles plus `SHA256SUMS` once it publishes (see `docs/desktop.md`)
 
 ## Slash Commands
 

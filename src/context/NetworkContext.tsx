@@ -29,6 +29,7 @@ import {
   type BackendChain,
 } from "@/lib/api/backend-network";
 import { idbChainStore } from "@/lib/api/idb-cache";
+import { IS_NATIVE } from "@/lib/platform";
 
 /**
  * Which network the app runs on. A self-hosted backend (Umbrel / StartOS, or a
@@ -222,7 +223,8 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
   // custom API (own node) it never fires: resolveNetworkConfig ignores Tor there,
   // so the probe would only leak the IP to Cloudflare and mempool.space.
   // On Umbrel, phase 1 sets isUmbrel before the status settles, so skip wins.
-  const skipTor = isUmbrel || !!customUrl;
+  // Native builds reach Tor through the SOCKS5 proxy setting, never by probing.
+  const skipTor = IS_NATIVE || isUmbrel || !!customUrl;
   const torStatus = useTorDetection(skipTor, !skipTor && localApiStatus === "checking");
 
   const backendChain = isUmbrel ? localApi.chain : customUrl ? custom.chain : null;

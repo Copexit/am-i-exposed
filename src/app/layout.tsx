@@ -9,6 +9,8 @@ import { SiteFooter } from "@/components/chrome/SiteFooter";
 import { PrivacyNotice } from "@/components/chrome/PrivacyNotice";
 import { DARK_COLORS, LIGHT_COLORS } from "@/lib/palette";
 import { MempoolDownDialog, NetworkUnverifiedNotice } from "@/components/MempoolDownDialog";
+import { IS_NATIVE } from "@/lib/platform";
+import { BackendSetup } from "@/components/native/BackendSetup";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -75,7 +77,7 @@ export default function RootLayout({
       <head>
         <meta
           httpEquiv="Content-Security-Policy"
-          content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https: http://*.onion http://localhost:* http://127.0.0.1:* http://*.local:*; img-src 'self' data:; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+          content={`default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https: http://*.onion http://localhost:* http://127.0.0.1:* http://*.local:*${IS_NATIVE ? " ipc: http://ipc.localhost" : ""}; img-src 'self' data:; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'`}
         />
         <meta name="referrer" content="no-referrer" />
         <meta name="theme-color" content={DARK_COLORS.background} id="meta-theme-color" />
@@ -138,6 +140,7 @@ export default function RootLayout({
             <SiteFooter />
             <MempoolDownDialog />
             <NetworkUnverifiedNotice />
+            {IS_NATIVE && <BackendSetup />}
           </NetworkProvider>
         </I18nProvider>
       </body>

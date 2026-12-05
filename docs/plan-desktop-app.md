@@ -17,6 +17,16 @@
 | **v2** | Native Boltzmann (Tauri command), encrypted SQLite store + OS keychain, opt-in persistent history, mobile biometric unlock | If v1 gets traction |
 | **v3** | Watch-only privacy-aware coin selection producing a PSBT, signed externally (hardware wallet via file/QR), broadcast through the user's backend | After v2 |
 
+## Implementation notes (v1, 2026-12-05)
+
+Deviations from the task list below, decided while building:
+
+- **Layout:** the Tauri crate lives at the repo root in `src-tauri/` (Tauri's default), not `desktop/src-tauri/`, so the CLI and its before-build hooks need no working-directory overrides. `scripts/desktop.mjs` sets the env flag cross-platform (Windows `cmd` cannot set env vars inline).
+- **No-request-before-consent is enforced in the fetch shim, not by gating `apiReady`:** before a backend is chosen, every external origin is rejected except the one being tested in the first-run window; saving the choice reloads the app so no request built for the old backend survives. One choke point instead of auditing every caller.
+- **Native settings:** the web custom-URL panel is replaced by a backend summary plus "Change backend" (its "Reset to default" would silently switch to mempool.space). The SOCKS5 proxy is set in the first-run window only.
+- **Identifier:** `exposed.ami.app` (Android package names cannot contain `-`). Product name `am-i-exposed`, window title `am-i.exposed`.
+- **Release CI:** a `create-release` job makes the draft before the matrix (parallel jobs cannot reliably find a draft by tag), and the matrix uses its `releaseId`.
+
 ## Decisions already made
 
 - **Runtime: Tauri v2**, not Electron. System webview, ~10 MB shell instead of ~100 MB, Rust already in the repo (`boltzmann-rs/`), Android from the same project.

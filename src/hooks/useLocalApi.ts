@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { abortSignalAny, abortSignalTimeout } from "@/lib/abort-signal";
 import { chainFromHint, detectBackendChain, type BackendChain } from "@/lib/api/backend-network";
+import { IS_NATIVE } from "@/lib/platform";
 
 export type LocalApiStatus = "checking" | "available" | "unavailable";
 
@@ -47,6 +48,8 @@ async function probeLocalInfo(
   mempoolExternalUrl: string | null;
   hint: BackendChain | null;
 } | null> {
+  // Native builds serve the app from the webview's own protocol: there is no Umbrel nginx.
+  if (IS_NATIVE) return null;
   try {
     const res = await fetch("/api/local-info", {
       signal: abortSignalAny([signal, abortSignalTimeout(LOCAL_INFO_TIMEOUT_MS)]),

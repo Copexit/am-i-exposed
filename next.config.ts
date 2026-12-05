@@ -13,6 +13,8 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
     // always defined, so VIDEOS_ENABLED folds to a constant and flag-off bundles drop the video code
     NEXT_PUBLIC_VIDEOS: process.env.NEXT_PUBLIC_VIDEOS ?? "",
+    // "1" in Tauri builds (scripts/desktop.mjs); folds to a constant like NEXT_PUBLIC_VIDEOS
+    NEXT_PUBLIC_DESKTOP: process.env.NEXT_PUBLIC_DESKTOP ?? "",
   },
 };
 

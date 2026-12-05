@@ -207,6 +207,10 @@ The engine doesn't run heuristics in isolation. CoinJoin detection suppresses CI
 
 ## Self-hosting
 
+### Desktop apps
+
+Linux (AppImage, deb), Windows (msi, exe) and macOS (dmg) apps are attached to every [release](https://github.com/Copexit/am-i-exposed/releases/latest). On first launch a window asks where blockchain data comes from (an own node, Tor, or mempool.space after a risk warning) and keeps the choice. Requests go through the app itself, so a node on the local network works without CORS setup. See [`docs/desktop.md`](./docs/desktop.md) for verification and first-launch steps.
+
 ### Umbrel
 
 am-i.exposed is available as an Umbrel app, connecting directly to your own Bitcoin node and mempool.space instance for maximum privacy - no third-party API requests.

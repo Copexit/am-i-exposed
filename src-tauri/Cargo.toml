@@ -1,0 +1,26 @@
+[package]
+name = "am-i-exposed"
+version = "0.0.0"
+description = "Bitcoin privacy scanner"
+license = "MIT"
+repository = "https://github.com/Copexit/am-i-exposed"
+edition = "2021"
+publish = false
+
+[lib]
+name = "am_i_exposed_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-http = { version = "2", features = ["socks"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
