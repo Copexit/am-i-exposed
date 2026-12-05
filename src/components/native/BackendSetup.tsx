@@ -276,7 +276,7 @@ export function BackendSetup() {
               type="button"
               onClick={() => void runTest()}
               disabled={test.state === "checking"}
-              className="flex-1 inline-flex items-center justify-center gap-2 text-sm font-medium rounded-lg px-4 py-3 bg-surface-inset hover:bg-surface-inset/70 text-foreground disabled:opacity-40 transition-colors cursor-pointer"
+              className="flex-1 inline-flex items-center justify-center gap-2 text-sm font-medium rounded-lg px-4 py-3 border border-card-border bg-surface-inset hover:border-bitcoin/40 text-foreground disabled:opacity-40 transition-colors cursor-pointer"
             >
               {test.state === "checking" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
               {t("native.setup.test", { defaultValue: "Test connection" })}
