@@ -74,7 +74,7 @@ export function WalletLockSettings() {
 
   return (
     <div className="border-t border-card-border pt-3 space-y-2" data-testid="wallet-lock-settings">
-      <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
+      <p className="flex items-center gap-1.5 text-sm text-foreground">
         {on ? <Lock size={12} className="text-bitcoin" aria-hidden="true" /> : <LockOpen size={12} aria-hidden="true" />}
         {t("walletLock.title", { defaultValue: "Lock saved wallet keys with a password" })}
       </p>

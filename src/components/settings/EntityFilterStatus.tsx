@@ -89,7 +89,7 @@ export function EntityFilterStatus() {
     <div className="border-t border-card-border pt-2 space-y-2">
       <div className="flex items-center gap-1.5 text-xs text-muted">
         <Database size={12} />
-        <span>{t("settings.entityFilter", { defaultValue: "Entity Database" })}</span>
+        <span className="font-medium uppercase tracking-wider">{t("settings.entityFilter", { defaultValue: "Entity Database" })}</span>
         <span className={`ml-auto text-[10px] ${statusColor}`}>
           {coreStatus === "ready"
             ? fullLoaded
