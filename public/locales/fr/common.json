@@ -3906,5 +3906,7 @@
   "native.menu.support": "Soutenir le projet...",
   "native.support.open": "Ouvrir la page de don",
   "native.privacyScreen.title": "Écran privé",
-  "native.privacyScreen.desc": "Masque l'app dans les apps récentes et bloque captures et enregistrements d'écran."
+  "native.privacyScreen.desc": "Masque l'app dans les apps récentes et bloque captures et enregistrements d'écran.",
+  "native.sidebar.recent": "Récents",
+  "native.sidebar.bookmarks": "Favoris"
 }

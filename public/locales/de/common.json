@@ -3900,5 +3900,7 @@
   "native.menu.support": "Projekt unterstützen...",
   "native.support.open": "Trinkgeld-Seite öffnen",
   "native.privacyScreen.title": "Sichtschutz",
-  "native.privacyScreen.desc": "Verbirgt die App in den letzten Apps und blockiert Screenshots und Bildschirmaufnahmen."
+  "native.privacyScreen.desc": "Verbirgt die App in den letzten Apps und blockiert Screenshots und Bildschirmaufnahmen.",
+  "native.sidebar.recent": "Zuletzt",
+  "native.sidebar.bookmarks": "Lesezeichen"
 }

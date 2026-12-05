@@ -3906,5 +3906,7 @@
   "native.menu.support": "Apoiar o projeto...",
   "native.support.open": "Abrir a página de gorjetas",
   "native.privacyScreen.title": "Tela privada",
-  "native.privacyScreen.desc": "Oculta o app nos apps recentes e bloqueia capturas e gravação de tela."
+  "native.privacyScreen.desc": "Oculta o app nos apps recentes e bloqueia capturas e gravação de tela.",
+  "native.sidebar.recent": "Recentes",
+  "native.sidebar.bookmarks": "Favoritos"
 }

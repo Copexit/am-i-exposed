@@ -4162,5 +4162,7 @@
   "native.menu.support": "Wesprzyj projekt...",
   "native.support.open": "Otwórz stronę napiwków",
   "native.privacyScreen.title": "Ekran prywatności",
-  "native.privacyScreen.desc": "Ukrywa aplikację w ostatnich aplikacjach i blokuje zrzuty oraz nagrywanie ekranu."
+  "native.privacyScreen.desc": "Ukrywa aplikację w ostatnich aplikacjach i blokuje zrzuty oraz nagrywanie ekranu.",
+  "native.sidebar.recent": "Ostatnie",
+  "native.sidebar.bookmarks": "Zakładki"
 }

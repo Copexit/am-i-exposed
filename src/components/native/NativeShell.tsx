@@ -16,6 +16,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { useLocationHash } from "@/components/chrome/useLocationHash";
 import { crumbsFor, type Crumb } from "./breadcrumbs";
 import { topModal } from "./top-modal";
+import { SidebarHistory } from "./SidebarHistory";
 import { PrivacyScreenSetting, usePrivacyScreen } from "./PrivacyScreen";
 import { TipDetails } from "@/components/TipJar";
 import { COINOS_PAY_URL } from "@/lib/constants";
@@ -341,7 +342,12 @@ export function NativeShell({ children }: { children: ReactNode }) {
               );
             })}
           </ul>
-          <ul className="mt-auto space-y-0.5 px-2">
+          {sidebar ? (
+            <SidebarHistory onOpen={(type, input) => dataActions.scan({ kind: type, value: input })} />
+          ) : (
+            <div className="flex-1" />
+          )}
+          <ul className="space-y-0.5 px-2 pt-2">
             <li>
               <SidebarButton active={settingsOpen} collapsed={!sidebar} onClick={() => setSettingsOpen((o) => !o)} label={t("settings.title", { defaultValue: "Settings" })}>
                 <Settings size={16} aria-hidden="true" />

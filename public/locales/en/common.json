@@ -3900,5 +3900,7 @@
   "native.menu.support": "Support the Project...",
   "native.support.open": "Open the tip page",
   "native.privacyScreen.title": "Privacy screen",
-  "native.privacyScreen.desc": "Hides the app in recent apps and blocks screenshots and screen recording."
+  "native.privacyScreen.desc": "Hides the app in recent apps and blocks screenshots and screen recording.",
+  "native.sidebar.recent": "Recent",
+  "native.sidebar.bookmarks": "Bookmarks"
 }

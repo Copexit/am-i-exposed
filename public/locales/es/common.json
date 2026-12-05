@@ -3906,5 +3906,7 @@
   "native.menu.support": "Apoyar el proyecto...",
   "native.support.open": "Abrir la página de propinas",
   "native.privacyScreen.title": "Pantalla privada",
-  "native.privacyScreen.desc": "Oculta la app en las apps recientes y bloquea capturas y grabación de pantalla."
+  "native.privacyScreen.desc": "Oculta la app en las apps recientes y bloquea capturas y grabación de pantalla.",
+  "native.sidebar.recent": "Recientes",
+  "native.sidebar.bookmarks": "Marcadores"
 }
