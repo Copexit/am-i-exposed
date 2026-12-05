@@ -247,6 +247,12 @@ export function NativeShell({ children }: { children: ReactNode }) {
           dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
           return;
         }
+        // An open popover menu (Share, filters...): Escape closes it, like on a keyboard
+        const menu = document.querySelector('[aria-expanded="true"][aria-haspopup]');
+        if (menu) {
+          menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          return;
+        }
         if (st.aboutOpen) return setAboutOpen(false);
         if (st.settingsOpen) return setSettingsOpen(false);
         if (st.crumbs.length > 1) {
