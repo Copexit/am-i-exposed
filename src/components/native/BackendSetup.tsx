@@ -36,10 +36,24 @@ export const backendChoiceStore = createLocalStorageStore<BackendChoice | null>(
 export const proxyStore = createLocalStorageStore<string | null>(SOCKS_PROXY_KEY, null, normalizeSocksProxy, (v) => v ?? "");
 export const customApiStore = createLocalStorageStore<string | null>(CUSTOM_API_KEY, null, normalizeApiUrl, (v) => v ?? "");
 
-/** Clear the saved choice and reload: the first-run window opens again. */
+// "Change backend": the window opens over the running app; the current choice stays until a new one is saved
+let reopened = false;
+const reopenListeners = new Set<() => void>();
+function setReopened(v: boolean): void {
+  reopened = v;
+  reopenListeners.forEach((l) => l());
+}
+const reopenStore = {
+  subscribe: (l: () => void) => {
+    reopenListeners.add(l);
+    return () => reopenListeners.delete(l);
+  },
+  get: () => reopened,
+};
+
+/** Open the backend window again; Cancel keeps the current backend. */
 export function reopenBackendSetup(): void {
-  backendChoiceStore.remove();
-  window.location.reload();
+  setReopened(true);
 }
 
 type Test = { state: "idle" } | { state: "checking" } | { state: "ok"; label: string } | { state: "error"; message: string };
@@ -60,7 +74,16 @@ export function BackendSetup() {
   const [test, setTest] = useState<Test>({ state: "idle" });
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
-  const open = choice === null;
+  const reopen = useSyncExternalStore(reopenStore.subscribe, reopenStore.get, () => false);
+  // Testing a Tor backend writes the proxy: Cancel puts the saved one back
+  const [savedProxy] = useState(() => proxyStore.getSnapshot());
+  const open = choice === null || reopen;
+  const cancel = () => {
+    if (savedProxy) proxyStore.set(savedProxy);
+    else proxyStore.remove();
+    setTest({ state: "idle" });
+    setReopened(false);
+  };
   useFocusTrap(ref, open);
   if (!open) return null;
 
@@ -116,7 +139,9 @@ export function BackendSetup() {
     } else {
       const api = normalizeApiUrl(option === "tor" ? onionUrl : url);
       if (!api) return;
-      customApiStore.set(api);
+      // mempool.space's own onion: no custom URL, so every network uses its onion path
+      if (option === "tor" && api === normalizeApiUrl(ONION_API)) customApiStore.remove();
+      else customApiStore.set(api);
     }
     backendChoiceStore.set(option);
     window.location.reload();
@@ -155,7 +180,17 @@ export function BackendSetup() {
         aria-labelledby={titleId}
         className="glass rounded-2xl border border-card-border max-w-lg w-full p-6 space-y-5 shadow-lg my-auto"
       >
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 relative">
+          {choice !== null && (
+            <button
+              type="button"
+              onClick={cancel}
+              aria-label={t("common.cancel", { defaultValue: "Cancel" })}
+              className="absolute -top-1 -right-1 p-1.5 rounded-md text-muted hover:text-foreground hover:bg-surface-inset"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          )}
           <h2 id={titleId} className="text-lg font-semibold text-foreground">
             {t("native.setup.title", { defaultValue: "Choose where blockchain data comes from" })}
           </h2>

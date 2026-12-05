@@ -31,7 +31,13 @@ export function dataTargetAt(el: Element | null, network: BitcoinNetwork): DataT
 export function urlRevealsData(url: string): boolean {
   try {
     const u = new URL(url);
-    const s = decodeURIComponent(u.pathname + u.search + u.hash);
+    const raw = u.pathname + u.search + u.hash;
+    let s = raw;
+    try {
+      s = decodeURIComponent(raw);
+    } catch {
+      // malformed escapes: test the raw text rather than skipping the prompt
+    }
     return /\b[0-9a-f]{64}\b/i.test(s) || /\b(bc1|tb1|bcrt1)[02-9ac-hj-np-z]{8,87}\b/i.test(s) || /\b[13mn2][a-km-zA-HJ-NP-Z1-9]{25,34}\b/.test(s);
   } catch {
     return false;

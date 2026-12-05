@@ -7,6 +7,7 @@ import { parseBackup, restoreBackup, summarizeBackup, type BackupPayload, type R
 import { isSealedEnvelope, openJson, WrongPasswordError } from "@/lib/crypto/envelope";
 import { getAnalysisSettings } from "@/lib/analysis/settings";
 import { inputClass } from "./BackupExportDialog";
+import { IS_NATIVE } from "@/lib/platform";
 
 /**
  * Import a v2 backup (sealed or plain): the password first when sealed, then
@@ -120,7 +121,7 @@ export function BackupImportDialog({ file, onDone, onCancel }: {
             </>
           )}
           {s.settings > 0 && check(settings, setSettings, t("backup.restoreSettings", { defaultValue: "Also restore settings" }), "backup-restore-settings")}
-          {s.customApiHost && check(customApi, setCustomApi, t("backup.useCustomApi", { host: s.customApiHost, defaultValue: "Use custom server: {{host}}" }), "backup-restore-custom-api")}
+          {s.customApiHost && !IS_NATIVE && check(customApi, setCustomApi, t("backup.useCustomApi", { host: s.customApiHost, defaultValue: "Use custom server: {{host}}" }), "backup-restore-custom-api")}
         </>
       )}
 

@@ -41,4 +41,14 @@ describe("installNativeFetch", () => {
       proxy: { all: "socks5h://127.0.0.1:9050" },
     });
   });
+
+  it("turns the plugin's cancel error into the signal's TimeoutError, as browser fetch does", async () => {
+    localStorage.setItem("ami-backend-choice", "public");
+    const ctrl = new AbortController();
+    nativeFetch.mockImplementationOnce(async () => {
+      ctrl.abort(new DOMException("timed out", "TimeoutError"));
+      throw new Error("Request cancelled");
+    });
+    await expect(fetch("https://mempool.space/api/tx/abc", { signal: ctrl.signal })).rejects.toMatchObject({ name: "TimeoutError" });
+  });
 });

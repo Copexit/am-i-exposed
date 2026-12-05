@@ -28,6 +28,9 @@ describe("urlRevealsData", () => {
     expect(urlRevealsData(`https://mempool.space/tx/${TXID}`)).toBe(true);
     expect(urlRevealsData(`https://mempool.space/address/${ADDR}`)).toBe(true);
   });
+  it("still asks when the URL has malformed escapes", () => {
+    expect(urlRevealsData(`https://explorer.example/tx/${TXID}?q=%E0%A4%A`)).toBe(true);
+  });
   it("lets plain links through", () => {
     expect(urlRevealsData("https://github.com/Copexit/am-i-exposed")).toBe(false);
     expect(urlRevealsData("https://am-i.exposed/")).toBe(false);

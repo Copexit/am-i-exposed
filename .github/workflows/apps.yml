@@ -126,7 +126,8 @@ jobs:
         run: |
           mkdir assets
           gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" --dir assets
-          cd assets && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+          # A re-run downloads the earlier SHA256SUMS too: never hash it into itself
+          cd assets && rm -f SHA256SUMS && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS
 
       - uses: actions/attest-build-provenance@v2
         with:

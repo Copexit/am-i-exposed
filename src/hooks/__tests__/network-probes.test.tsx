@@ -375,4 +375,15 @@ describe("resolveNetworkConfig", () => {
     // No onion for testnets: clearnet URL
     expect(resolveNetworkConfig("signet", opts).mempoolBaseUrl).toBe(NETWORK_CONFIG.signet.mempoolBaseUrl);
   });
+
+  it("apps' Tor backend: the mempool.space onion for every network", async () => {
+    const { resolveNetworkConfig } = await import("@/context/NetworkContext");
+    const opts = { customUrl: null, isUmbrel: false, torStatus: "unknown" as const, forceOnion: true, localApi: {} };
+    const onion = "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion";
+    expect(resolveNetworkConfig("mainnet", opts).mempoolBaseUrl).toBe(`${onion}/api`);
+    expect(resolveNetworkConfig("testnet4", opts).mempoolBaseUrl).toBe(`${onion}/testnet4/api`);
+    expect(resolveNetworkConfig("signet", opts).explorerUrl).toBe(`${onion}/signet`);
+    // a custom URL still wins
+    expect(resolveNetworkConfig("mainnet", { ...opts, customUrl: "http://umbrel.local:3006/api" }).mempoolBaseUrl).toBe("http://umbrel.local:3006/api");
+  });
 });

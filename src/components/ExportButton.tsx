@@ -1,5 +1,6 @@
 "use client";
 
+import { publicOrigin } from "@/lib/platform";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ClipboardCopy, Check } from "lucide-react";
@@ -30,7 +31,7 @@ export function ExportButton({ targetId, query, result, inputType }: ExportButto
 
   const handleExport = useCallback(async () => {
     try {
-      const url = window.location.href;
+      const url = publicOrigin() + window.location.pathname + window.location.search + window.location.hash;
       const lines: string[] = [];
 
       lines.push("═══════════════════════════════════════");

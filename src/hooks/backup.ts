@@ -7,6 +7,7 @@
  * useBookmarks().importBookmarks.
  */
 
+import { IS_NATIVE } from "@/lib/platform";
 import { bookmarkStore, mergeBookmarks, mergeGraphs, walletsSkippedByLock, type Bookmark } from "./useBookmarks";
 import { prepareWalletImport, vaultStore } from "./walletVault";
 import { savedGraphStore } from "./useSavedGraphs";
@@ -168,7 +169,8 @@ export async function restoreBackup(p: BackupPayload, opts: BackupOptions): Prom
       }
     }
   }
-  const api = opts.includeCustomApi ? backupCustomApi(p) : null;
+  // Apps: the backend is set only through the backend window (choice, URL and proxy together)
+  const api = opts.includeCustomApi && !IS_NATIVE ? backupCustomApi(p) : null;
   if (api) writes.push([CUSTOM_API_KEY, api]);
   for (const [k, v] of writes) {
     try { localStorage.setItem(k, v); } catch { return full(); }

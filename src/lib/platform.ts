@@ -101,7 +101,15 @@ export function installNativeFetch(): void {
     const proxy = normalizeSocksProxy(readStorage(SOCKS_PROXY_KEY));
     // A configured proxy is never bypassed: if it is down, the request fails.
     const { fetch: nativeFetch } = await plugin;
-    return nativeFetch(input, { ...init, ...(proxy ? { proxy: { all: proxy } } : {}) });
+    try {
+      return await nativeFetch(input, { ...init, ...(proxy ? { proxy: { all: proxy } } : {}) });
+    } catch (err) {
+      // The plugin rejects an aborted request with a plain Error("Request cancelled"):
+      // rethrow the signal's reason (TimeoutError / AbortError) as browser fetch does,
+      // so timeouts are recognized and not retried
+      if (init?.signal?.aborted) throw init.signal.reason;
+      throw err;
+    }
   };
 }
 
@@ -181,12 +189,14 @@ export async function setNativeZoom(dir: -1 | 0 | 1 | null): Promise<void> {
   await getCurrentWebview().setZoom(zoom);
 }
 
-/** Native save dialog, then write the bytes to the chosen path. Cancel does nothing. */
-export async function nativeSaveFile(filename: string, bytes: Uint8Array): Promise<void> {
+/** Native save dialog, then write the bytes to the chosen path. False when the user cancels. */
+export async function nativeSaveFile(filename: string, bytes: Uint8Array): Promise<boolean> {
   const [{ save }, { writeFile }] = await Promise.all([import("@tauri-apps/plugin-dialog"), import("@tauri-apps/plugin-fs")]);
   const ext = filename.includes(".") ? filename.split(".").pop() : undefined;
   const path = await save({ defaultPath: filename, ...(ext ? { filters: [{ name: ext.toUpperCase(), extensions: [ext] }] } : {}) });
-  if (path) await writeFile(path, bytes);
+  if (!path) return false;
+  await writeFile(path, bytes);
+  return true;
 }
 
 /** Native yes/no dialog in the apps, window.confirm on the web. */
@@ -194,4 +204,14 @@ export async function confirmDialog(message: string, title: string): Promise<boo
   if (!IS_NATIVE) return window.confirm(message);
   const { ask } = await import("@tauri-apps/plugin-dialog");
   return ask(message, { title, kind: "warning" });
+}
+
+/** Origin for links shared outside the app: the app's own origin (tauri://localhost) is dead elsewhere. */
+export function publicOrigin(): string {
+  return IS_NATIVE ? "https://am-i.exposed" : window.location.origin;
+}
+
+/** Apps with the Tor backend and no custom onion: mempool.space's onion, per network. */
+export function nativeOnionDefault(): boolean {
+  return IS_NATIVE && parseBackendChoice(readStorage(BACKEND_CHOICE_KEY)) === "tor";
 }

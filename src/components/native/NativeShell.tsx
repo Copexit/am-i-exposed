@@ -46,9 +46,11 @@ export function NativeShell({ children }: { children: ReactNode }) {
   // Client-only facts: false in the prerendered HTML, so hydration matches
   const findable = useSyncExternalStore(noSubscribe, () => canFind() && !/android/i.test(navigator.userAgent), () => false);
   const hash = useLocationHash();
+  // What is open (a scanned tx/address/wallet): filters and anchors in the hash are not a new view
+  const view = viewKey(hash);
   const { network, config } = useNetwork();
   // Listeners installed once call the latest handlers (the backend or language may change)
-  const live = useRef<{ openOutside: (url: string) => Promise<void>; menuText: DataMenuText; dataActions: DataMenuActions } | null>(null);
+  const live = useRef<{ openOutside: (url: string) => Promise<void>; navigate: (path: string) => void; menuText: DataMenuText; dataActions: DataMenuActions } | null>(null);
 
   const go = useCallback(
     (href: string) => {
@@ -65,7 +67,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const pane = paneRef.current;
     if (!pane) return;
-    const onScroll = () => positions.current.set(window.location.pathname + window.location.hash, pane.scrollTop);
+    const onScroll = () => positions.current.set(window.location.pathname + viewKey(window.location.hash), pane.scrollTop);
     const onPop = () => { popped.current = true; };
     pane.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("popstate", onPop);
@@ -77,17 +79,18 @@ export function NativeShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const pane = paneRef.current;
     if (!pane) return;
-    const target = popped.current ? (positions.current.get(pathname + hash) ?? 0) : 0;
+    const target = popped.current ? (positions.current.get(pathname + view) ?? 0) : 0;
     popped.current = false;
+    pane.scrollTo({ top: target });
+    if (target === 0) return;
     // Views render lazily: retry until the content is tall enough to scroll there (up to ~1.5 s)
     let tries = 0;
     const timer = setInterval(() => {
       pane.scrollTo({ top: target });
       if (Math.abs(pane.scrollTop - target) < 2 || ++tries > 15) clearInterval(timer);
     }, 100);
-    pane.scrollTo({ top: target });
     return () => clearInterval(timer);
-  }, [pathname, hash]);
+  }, [pathname, view]);
 
   // Rendered: show the window (it starts hidden, so no white flash) and restore the zoom.
   // Not requestAnimationFrame: a hidden webview never runs frame callbacks.
@@ -112,7 +115,14 @@ export function NativeShell({ children }: { children: ReactNode }) {
     };
     const nativeOpen = window.open;
     window.open = (url?: string | URL) => {
-      if (url && isExternalHref(String(url), window.location.origin)) void live.current?.openOutside(String(url));
+      if (!url) return null;
+      const href = String(url);
+      if (isExternalHref(href, window.location.origin)) void live.current?.openOutside(href);
+      // One window: an in-app URL ("open in new tab") opens here
+      else {
+        const u = new URL(href, window.location.href);
+        if (u.origin === window.location.origin) live.current?.navigate(u.pathname + u.search + u.hash);
+      }
       return null;
     };
     document.addEventListener("click", onClick, true);
@@ -202,7 +212,12 @@ export function NativeShell({ children }: { children: ReactNode }) {
     },
   };
   useEffect(() => {
-    live.current = { openOutside, menuText: dataMenuText(t), dataActions };
+    live.current = { openOutside, navigate: (path) => {
+        const u = new URL(path, window.location.href);
+        // Same page: set the hash so hashchange listeners (scan, graph) load it
+        if (u.pathname === window.location.pathname) window.location.hash = u.hash;
+        else router.push(path);
+      }, menuText: dataMenuText(t), dataActions };
   });
 
   // Ctrl/Cmd+L or K: the scan field. Ctrl/Cmd+F: find in the page.
@@ -371,6 +386,12 @@ function TabButton({ active, onClick, label, children }: { active: boolean; onCl
 }
 
 const noSubscribe = () => () => {};
+
+const VIEW_PARAMS = ["tx", "txid", "addr", "check", "xpub", "psbt"];
+function viewKey(hash: string): string {
+  const p = new URLSearchParams(hash.replace(/^#/, ""));
+  return VIEW_PARAMS.map((k) => p.get(k) ?? "").join("|");
+}
 
 function choiceIsOwn(): boolean {
   return backendChoiceStore.getSnapshot() === "custom";
