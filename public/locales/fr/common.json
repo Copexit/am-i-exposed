@@ -3903,5 +3903,6 @@
   "native.support.title": "Soutenir am-i.exposed",
   "native.support.body": "Libre et open source, sans publicité, compte ni pistage. Les dons financent le développement et les données d'entités. Tout montant aide.",
   "native.support.later": "Plus tard",
-  "native.menu.support": "Soutenir le projet..."
+  "native.menu.support": "Soutenir le projet...",
+  "native.support.open": "Ouvrir la page de don"
 }

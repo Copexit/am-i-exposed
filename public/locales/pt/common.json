@@ -3903,5 +3903,6 @@
   "native.support.title": "Apoie o am-i.exposed",
   "native.support.body": "Livre e de código aberto, sem anúncios, contas ou rastreamento. As gorjetas pagam o desenvolvimento e os dados de entidades. Qualquer valor ajuda.",
   "native.support.later": "Talvez depois",
-  "native.menu.support": "Apoiar o projeto..."
+  "native.menu.support": "Apoiar o projeto...",
+  "native.support.open": "Abrir a página de gorjetas"
 }

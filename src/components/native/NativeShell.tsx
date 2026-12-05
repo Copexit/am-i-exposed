@@ -17,6 +17,7 @@ import { useLocationHash } from "@/components/chrome/useLocationHash";
 import { crumbsFor, type Crumb } from "./breadcrumbs";
 import { topModal } from "./top-modal";
 import { TipDetails } from "@/components/TipJar";
+import { COINOS_PAY_URL } from "@/lib/constants";
 import { SheetPanel } from "./SheetPanel";
 import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
 import { NativeBackendSettings, backendChoiceStore, proxyStore } from "./BackendSetup";
@@ -734,6 +735,16 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
           </p>
         </div>
         <TipDetails />
+        {/* A phone cannot scan its own screen: one tap to the payment page (Lightning or on-chain) */}
+        <a
+          href={COINOS_PAY_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-center gap-2 w-full rounded-lg px-4 min-h-[48px] text-sm font-semibold bg-bitcoin text-black hover:bg-bitcoin/90"
+        >
+          <Heart size={15} aria-hidden="true" />
+          {t("native.support.open", { defaultValue: "Open the tip page" })}
+        </a>
         <button type="button" onClick={close} className="w-full rounded-lg px-4 min-h-[44px] text-sm bg-surface-inset hover:bg-surface-inset/70 text-foreground">
           {t("native.support.later", { defaultValue: "Maybe later" })}
         </button>

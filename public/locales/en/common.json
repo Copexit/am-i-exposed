@@ -3897,5 +3897,6 @@
   "native.support.title": "Support am-i.exposed",
   "native.support.body": "Free and open source, with no ads, accounts or tracking. Tips pay for development and the entity data. Any amount helps.",
   "native.support.later": "Maybe later",
-  "native.menu.support": "Support the Project..."
+  "native.menu.support": "Support the Project...",
+  "native.support.open": "Open the tip page"
 }

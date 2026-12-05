@@ -4159,5 +4159,6 @@
   "native.support.title": "Wesprzyj am-i.exposed",
   "native.support.body": "Wolne i otwarte oprogramowanie, bez reklam, kont i śledzenia. Napiwki finansują rozwój i dane o podmiotach. Każda kwota pomaga.",
   "native.support.later": "Może później",
-  "native.menu.support": "Wesprzyj projekt..."
+  "native.menu.support": "Wesprzyj projekt...",
+  "native.support.open": "Otwórz stronę napiwków"
 }

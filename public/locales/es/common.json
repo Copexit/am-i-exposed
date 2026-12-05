@@ -3903,5 +3903,6 @@
   "native.support.title": "Apoya am-i.exposed",
   "native.support.body": "Libre y de código abierto, sin anuncios, cuentas ni rastreo. Las propinas financian el desarrollo y los datos de entidades. Cualquier cantidad ayuda.",
   "native.support.later": "Quizá más tarde",
-  "native.menu.support": "Apoyar el proyecto..."
+  "native.menu.support": "Apoyar el proyecto...",
+  "native.support.open": "Abrir la página de propinas"
 }

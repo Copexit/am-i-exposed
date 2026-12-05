@@ -3897,5 +3897,6 @@
   "native.support.title": "am-i.exposed unterstützen",
   "native.support.body": "Frei und quelloffen, ohne Werbung, Konten oder Tracking. Trinkgelder finanzieren Entwicklung und Entitätsdaten. Jeder Betrag hilft.",
   "native.support.later": "Vielleicht später",
-  "native.menu.support": "Projekt unterstützen..."
+  "native.menu.support": "Projekt unterstützen...",
+  "native.support.open": "Trinkgeld-Seite öffnen"
 }
