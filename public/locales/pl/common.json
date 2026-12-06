@@ -4269,5 +4269,19 @@
   "export.print": "Drukuj / Zapisz jako PDF",
   "qr.nativeHint": "Skieruj aparat na kod QR",
   "native.setup.torDescBuiltin": "Tor jest wbudowany. Zapytania trafiają do usługi onion mempool.space, która nie widzi Twojego adresu IP.",
-  "native.tor.correlation": "Tor ukrywa Twój adres IP, a nie Twoje zapytania: mempool.space nadal widzi każdy sprawdzany adres i transakcję i może powiązać ze sobą zapytania z jednej sesji. Tylko własny węzeł zachowuje je w prywatności."
+  "native.tor.correlation": "Tor ukrywa Twój adres IP, a nie Twoje zapytania: mempool.space nadal widzi każdy sprawdzany adres i transakcję i może powiązać ze sobą zapytania z jednej sesji. Tylko własny węzeł zachowuje je w prywatności.",
+  "native.torScreen.title": "Łączenie z Tor",
+  "native.torScreen.titleFailed": "Tor nie jest połączony",
+  "native.torScreen.desc": "Zapytania czekają, aż Tor będzie gotowy, więc nic nie opuszcza tego urządzenia poza Torem. Pierwsze połączenie może potrwać do minuty, kolejne uruchomienia kilka sekund.",
+  "native.torScreen.failedDesc": "Sprawdź połączenie z internetem. Tor jest ponawiany co 10 sekund, a w tym czasie nic nie jest wysyłane poza Torem.",
+  "native.torScreen.stageContact": "Łączenie z siecią Tor",
+  "native.torScreen.stageDirectory": "Pobieranie katalogu sieci",
+  "native.torScreen.stageCircuit": "Budowanie prywatnego obwodu",
+  "native.torScreen.failed": "Tor nie mógł się połączyć",
+  "native.torScreen.retry": "Ponów teraz",
+  "native.torScreen.useWithoutTor": "Użyj bez Tora",
+  "native.torScreen.otherBackend": "Wybierz inny backend",
+  "native.torScreen.directWarning": "Bez Tora mempool.space widzi Twój adres IP razem z każdym sprawdzanym adresem i transakcją. Własny węzeł tego unika.",
+  "native.torScreen.keepWaiting": "Czekaj dalej",
+  "native.torScreen.connectDirectly": "Połącz bezpośrednio"
 }

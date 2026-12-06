@@ -4011,5 +4011,19 @@
   "export.print": "Imprimir / Guardar como PDF",
   "qr.nativeHint": "Aponte a câmara para um código QR",
   "native.setup.torDescBuiltin": "O Tor vem integrado. As consultas vão para o serviço onion do mempool.space, que não consegue ver o teu endereço IP.",
-  "native.tor.correlation": "O Tor oculta o teu endereço IP, não as tuas consultas: o mempool.space continua a ver cada endereço e transação que verificas e pode ligar entre si as consultas de uma mesma sessão. Só o teu próprio nó as mantém privadas."
+  "native.tor.correlation": "O Tor oculta o teu endereço IP, não as tuas consultas: o mempool.space continua a ver cada endereço e transação que verificas e pode ligar entre si as consultas de uma mesma sessão. Só o teu próprio nó as mantém privadas.",
+  "native.torScreen.title": "A ligar ao Tor",
+  "native.torScreen.titleFailed": "O Tor não está ligado",
+  "native.torScreen.desc": "As consultas esperam que o Tor esteja pronto, por isso nada sai deste dispositivo fora do Tor. A primeira ligação pode demorar até um minuto; os arranques seguintes demoram segundos.",
+  "native.torScreen.failedDesc": "Verifica a ligação à internet. O Tor é tentado de novo a cada 10 segundos e nada é enviado fora do Tor entretanto.",
+  "native.torScreen.stageContact": "A contactar a rede Tor",
+  "native.torScreen.stageDirectory": "A descarregar o diretório da rede",
+  "native.torScreen.stageCircuit": "A criar um circuito privado",
+  "native.torScreen.failed": "O Tor não conseguiu ligar-se",
+  "native.torScreen.retry": "Tentar agora",
+  "native.torScreen.useWithoutTor": "Usar sem Tor",
+  "native.torScreen.otherBackend": "Escolher outro backend",
+  "native.torScreen.directWarning": "Sem Tor, o mempool.space vê o teu endereço IP juntamente com cada endereço e transação que consultas. O teu próprio nó evita isto.",
+  "native.torScreen.keepWaiting": "Continuar a esperar",
+  "native.torScreen.connectDirectly": "Ligar diretamente"
 }

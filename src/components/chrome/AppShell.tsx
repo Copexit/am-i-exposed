@@ -8,6 +8,7 @@ import { MempoolDownDialog, NetworkUnverifiedNotice } from "@/components/Mempool
 import { BackendSetup } from "@/components/native/BackendSetup";
 import { NativeShell } from "@/components/native/NativeShell";
 import { AppLockGate } from "@/components/native/AppLock";
+import { TorConnecting } from "@/components/native/TorConnecting";
 
 // Same test as IS_NATIVE (src/lib/platform.ts), spelled out in this module: a local env
 // check folds to a constant at build time, so each build drops the other build's frame
@@ -36,6 +37,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
       <MempoolDownDialog />
       <NetworkUnverifiedNotice />
+      {IS_NATIVE && <TorConnecting />}
       {IS_NATIVE && <BackendSetup />}
     </>
   );

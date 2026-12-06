@@ -4005,5 +4005,19 @@
   "export.print": "Print / Save as PDF",
   "qr.nativeHint": "Point the camera at a QR code",
   "native.setup.torDescBuiltin": "Tor is built in. Lookups go to the mempool.space onion service, which cannot see your IP address.",
-  "native.tor.correlation": "Tor hides your IP address, not your lookups: mempool.space still sees every address and transaction you check and can link the lookups of one session to each other. Only your own node keeps them private."
+  "native.tor.correlation": "Tor hides your IP address, not your lookups: mempool.space still sees every address and transaction you check and can link the lookups of one session to each other. Only your own node keeps them private.",
+  "native.torScreen.title": "Connecting to Tor",
+  "native.torScreen.titleFailed": "Tor is not connected",
+  "native.torScreen.desc": "Lookups wait until Tor is ready, so nothing leaves this device outside Tor. The first connection can take up to a minute; later starts take seconds.",
+  "native.torScreen.failedDesc": "Check the internet connection. Tor is retried every 10 seconds, and nothing is sent outside Tor meanwhile.",
+  "native.torScreen.stageContact": "Contacting the Tor network",
+  "native.torScreen.stageDirectory": "Downloading the network directory",
+  "native.torScreen.stageCircuit": "Building a private circuit",
+  "native.torScreen.failed": "Tor could not connect",
+  "native.torScreen.retry": "Retry now",
+  "native.torScreen.useWithoutTor": "Use without Tor",
+  "native.torScreen.otherBackend": "Choose another backend",
+  "native.torScreen.directWarning": "Without Tor, mempool.space sees your IP address together with every address and transaction you look up. Your own node avoids this.",
+  "native.torScreen.keepWaiting": "Keep waiting",
+  "native.torScreen.connectDirectly": "Connect directly"
 }
