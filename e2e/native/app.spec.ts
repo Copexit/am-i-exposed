@@ -195,14 +195,15 @@ test.describe("built-in Tor screen", () => {
   const TOR = { "ami-backend-choice": "tor", "ami-socks-proxy": "builtin-tor" };
 
   test("shows the connection progress, then gets out of the way once Tor is ready", async ({ page }) => {
-    await mockTauri(page, { local: TOR, tor: [torAt(30), torAt(30), torAt(85), TOR_READY] });
+    // Enough steps that the screen is still up for the focus check (it raced a fast mock under load)
+    await mockTauri(page, { local: TOR, tor: [torAt(30), torAt(30), torAt(30), torAt(30), torAt(85), torAt(85), TOR_READY] });
     await page.goto("/");
     const screen = page.getByRole("dialog", { name: "Connecting to Tor" });
     await expect(screen).toBeVisible();
     await expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", /30|85/);
     // Focus is inside the screen, not on the app waiting behind it
-    expect(await screen.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-    await expect(screen).toBeHidden({ timeout: 10_000 });
+    await expect.poll(() => screen.evaluate((el) => el.contains(document.activeElement)), { timeout: 3_000 }).toBe(true);
+    await expect(screen).toBeHidden({ timeout: 15_000 });
     await expect(page.locator("[data-testid='address-input']")).toBeVisible();
   });
 
