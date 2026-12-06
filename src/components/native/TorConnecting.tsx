@@ -8,9 +8,13 @@ import { torStart, torStop } from "@/lib/platform";
 import { backendChoiceStore, customApiStore, proxyStore, reopenBackendSetup, torScreenRequest, useSavedSetup, useTorStatus } from "./BackendSetup";
 import { useModal } from "./top-modal";
 
-/** After the app start, shown only when reconnecting takes longer than this. */
+/**
+ * Shown only when connecting takes longer than this (a warm start connects in about a
+ * second: the top bar pill shows it). Once shown it stays at least MIN_SHOWN_MS, the last
+ * CONNECTED_MS or more saying "Connected through Tor", so it never blinks in and out.
+ */
 const GRACE_MS = 700;
-/** How long "Connected through Tor" stays before the screen fades. */
+const MIN_SHOWN_MS = 2_000;
 const CONNECTED_MS = 900;
 
 /**
@@ -29,36 +33,36 @@ export function TorConnecting() {
   const asked = useSyncExternalStore(torScreenRequest.subscribe, torScreenRequest.get, () => 0);
   const [show, setShow] = useState(false);
   const [confirmDirect, setConfirmDirect] = useState(false);
-  // Until Tor is first connected (app start): show at once, the progress is the start screen
-  const starting = useRef(true);
   const seenAsk = useRef(asked);
+  const shownAt = useRef(0);
   const visible = show;
   const connected = show && !pending;
   // Focus moves in (the app behind waits for Tor); no Escape: there is nothing behind to go back to
   const ref = useRef<HTMLDivElement>(null);
   useModal(ref, visible);
 
-  // Connecting: show at app start or when asked (top bar pill) at once, otherwise only if it
-  // takes longer than the grace time (a warm reconnect takes about a second)
+  // Connecting: shown after the grace time, or at once when asked (top bar pill)
   useEffect(() => {
     if (!pending) return;
-    const now = starting.current || asked !== seenAsk.current;
+    const now = asked !== seenAsk.current;
     seenAsk.current = asked;
-    const id = setTimeout(() => setShow(true), now ? 0 : GRACE_MS);
+    const id = setTimeout(() => {
+      shownAt.current = Date.now();
+      setShow(true);
+    }, now ? 0 : GRACE_MS);
     return () => clearTimeout(id);
   }, [pending, asked]);
 
-  // Connected while shown: the bar fills and says so for a moment, then the screen fades
-  // (it never pops in and out)
+  // Connected while shown: the bar fills and says so, then the screen fades
   useEffect(() => {
-    if (tor?.ready) starting.current = false;
     if (pending || !show) return;
+    const wait = Math.max(CONNECTED_MS, MIN_SHOWN_MS - (Date.now() - shownAt.current));
     const id = setTimeout(() => {
       setShow(false);
       setConfirmDirect(false);
-    }, CONNECTED_MS);
+    }, wait);
     return () => clearTimeout(id);
-  }, [pending, show, tor?.ready]);
+  }, [pending, show]);
 
   function connectDirectly(): void {
     void torStop().catch(() => {});
