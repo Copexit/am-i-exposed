@@ -4061,5 +4061,6 @@
   "native.tor.orbot": "Orbot",
   "native.status.electrum": "Eigener Electrum",
   "native.watch.needsComplete": "Einige Adressen konnten nicht abgerufen werden, daher wurde dieser Scan nicht gespeichert und kann nicht beobachtet werden.",
-  "native.watch.scanAgain": "Erneut scannen"
+  "native.watch.scanAgain": "Erneut scannen",
+  "native.privacyScreen.lockedOn": "Immer an, solange die App-Sperre an ist."
 }

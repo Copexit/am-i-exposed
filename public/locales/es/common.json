@@ -4067,5 +4067,6 @@
   "native.tor.orbot": "Orbot",
   "native.status.electrum": "Electrum propio",
   "native.watch.needsComplete": "Algunas direcciones no se pudieron consultar, así que este escaneo no se guardó y no se puede vigilar.",
-  "native.watch.scanAgain": "Escanear de nuevo"
+  "native.watch.scanAgain": "Escanear de nuevo",
+  "native.privacyScreen.lockedOn": "Siempre activa mientras el bloqueo de la app está activado."
 }

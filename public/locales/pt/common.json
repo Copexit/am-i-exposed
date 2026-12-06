@@ -4067,5 +4067,6 @@
   "native.tor.orbot": "Orbot",
   "native.status.electrum": "Electrum próprio",
   "native.watch.needsComplete": "Alguns endereços não puderam ser obtidos, por isso esta análise não foi salva e não pode ser vigiada.",
-  "native.watch.scanAgain": "Analisar de novo"
+  "native.watch.scanAgain": "Analisar de novo",
+  "native.privacyScreen.lockedOn": "Sempre ativa enquanto o bloqueio do app estiver ativado."
 }

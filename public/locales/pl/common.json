@@ -4327,5 +4327,6 @@
   "native.tor.orbot": "Orbot",
   "native.status.electrum": "Własny Electrum",
   "native.watch.needsComplete": "Nie udało się pobrać niektórych adresów, więc ten skan nie został zapisany i nie można go obserwować.",
-  "native.watch.scanAgain": "Skanuj ponownie"
+  "native.watch.scanAgain": "Skanuj ponownie",
+  "native.privacyScreen.lockedOn": "Zawsze włączony, gdy blokada aplikacji jest włączona."
 }
