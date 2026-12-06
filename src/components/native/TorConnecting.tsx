@@ -5,21 +5,24 @@ import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, RotateCw, Shield } from "lucide-react";
 import { torStart, torStop } from "@/lib/platform";
-import { backendChoiceStore, customApiStore, proxyStore, reopenBackendSetup, useTorStatus } from "./BackendSetup";
+import { backendChoiceStore, customApiStore, proxyStore, reopenBackendSetup, useSavedSetup, useTorStatus } from "./BackendSetup";
 import { useModal } from "./top-modal";
 
 /** Shown only when connecting takes longer than this: a warm start connects in about a second. */
 const GRACE_MS = 700;
 
 /**
- * Full-window screen while the built-in Tor connects (or fails to), on desktop and phones.
- * Nothing is requested meanwhile (requests wait for Tor), so the screen says what is
- * happening and offers the ways out: wait, retry, another backend, or no Tor at all
- * after an explicit warning that mempool.space then sees the IP address.
+ * Full-window screen while the built-in Tor connects (or fails to), on desktop and phones,
+ * for any server reached through it. Nothing is requested meanwhile (requests wait for
+ * Tor), so the screen says what is happening and offers the ways out: wait, retry,
+ * another backend, or (mempool.space only) no Tor at all after an explicit warning that
+ * mempool.space then sees the IP address. An own server through Tor was set up that way
+ * on purpose (an .onion address has no direct route): "Choose another backend" covers it.
  */
 export function TorConnecting() {
   const { t } = useTranslation();
   const tor = useTorStatus();
+  const canGoDirect = useSavedSetup()?.server === "public";
   const pending = tor !== null && !tor.ready;
   // The grace timer marks the pending spell it belongs to; a new spell starts hidden again
   const [shownFor, setShownFor] = useState<number | null>(null);
@@ -143,7 +146,7 @@ export function TorConnecting() {
               </button>
             )}
 
-            {confirmDirect ? (
+            {confirmDirect && canGoDirect ? (
               <div className="w-full rounded-xl border border-severity-medium/40 bg-severity-medium/5 p-4 text-left space-y-3">
                 <p className="text-sm text-foreground leading-relaxed">
                   {t("native.torScreen.directWarning", {
@@ -170,13 +173,15 @@ export function TorConnecting() {
               </div>
             ) : (
               <div className="flex flex-col items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setConfirmDirect(true)}
-                  className="min-h-[44px] px-4 text-sm text-muted hover:text-foreground underline-offset-4 hover:underline cursor-pointer"
-                >
-                  {t("native.torScreen.useWithoutTor", { defaultValue: "Use without Tor" })}
-                </button>
+                {canGoDirect && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDirect(true)}
+                    className="min-h-[44px] px-4 text-sm text-muted hover:text-foreground underline-offset-4 hover:underline cursor-pointer"
+                  >
+                    {t("native.torScreen.useWithoutTor", { defaultValue: "Use without Tor" })}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={reopenBackendSetup}

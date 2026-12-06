@@ -183,6 +183,9 @@ function tauriShim({ local, lockPassphrase, tor, storeOpenError, electrumError }
   let rid = 1;
   const log: string[] = [];
   w.__e2eIpc = log;
+  // [url, proxy] of each http_fetch and electrum_call: a test can check the route a request took
+  const routes: [string, unknown][] = [];
+  w.__e2eRoutes = routes;
 
   async function invoke(cmd: string, args: Args = {}): Promise<unknown> {
     log.push(cmd);
@@ -190,6 +193,8 @@ function tauriShim({ local, lockPassphrase, tor, storeOpenError, electrumError }
     const ns = String(args.ns ?? "");
     switch (cmd) {
       case "http_fetch": {
+        const req = args.req as { url: string; proxy: unknown };
+        routes.push([req.url, req.proxy]);
         const res = await w.__e2eHttp(args.req);
         if ("error" in res) throw res.error;
         const meta = new TextEncoder().encode(JSON.stringify([res.status, res.url, res.headers]));
@@ -251,9 +256,14 @@ function tauriShim({ local, lockPassphrase, tor, storeOpenError, electrumError }
         sessionStorage.setItem("__e2e_tor_i", String(i + 1));
         return seq[Math.min(i, seq.length - 1)];
       }
+      // Kept across reloads: a test can check that saving did not stop the built-in Tor
+      case "tor_stop":
+        sessionStorage.setItem("__e2e_tor_stopped", "1");
+        return null;
       case "tor_proxy":
         return "socks5h://127.0.0.1:19050";
       case "electrum_call":
+        routes.push([String(args.url), args.proxy]);
         if (electrumError) throw electrumError;
         throw "connection refused";
       case "entity_core":

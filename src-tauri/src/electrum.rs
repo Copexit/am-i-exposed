@@ -1,5 +1,5 @@
 //! Electrum protocol client (roadmap 6.8): line-delimited JSON-RPC over TCP or
-//! TLS, optionally through the configured SOCKS5 proxy (host names resolved by
+//! TLS, optionally through the configured SOCKS5 proxy or the built-in Tor (host names resolved by
 //! the proxy, so .onion servers work and lookups never leak outside Tor).
 //!
 //! The TypeScript adapter (src/lib/api/electrum.ts) turns these raw calls into
@@ -80,15 +80,32 @@ pub(crate) fn parse_server(url: &str) -> Result<Server, String> {
     Ok(Server { tls, host: host.to_ascii_lowercase(), port })
 }
 
-/// `socks5h://host:port` (the only form the frontend stores) to (host, port).
-fn parse_proxy(proxy: &str) -> Result<(String, u16), String> {
+/// A SOCKS5 proxy: host, port, and RFC 1929 credentials when the URL has them.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Proxy {
+    host: String,
+    port: u16,
+    auth: Option<(String, String)>,
+}
+
+/// `socks5h://host:port` (the form the frontend stores) or `socks5h://user:pass@host:port`
+/// (the built-in Tor, tor.rs `proxy_url`).
+fn parse_proxy(proxy: &str) -> Result<Proxy, String> {
     let rest = proxy
         .strip_prefix("socks5h://")
         .or_else(|| proxy.strip_prefix("socks5://"))
         .ok_or("Proxy must be socks5h://")?;
+    // ponytail: credentials are taken verbatim (no percent-decoding); tor.rs uses hex ones
+    let (auth, rest) = match rest.rsplit_once('@') {
+        Some((cred, r)) => {
+            let (u, p) = cred.split_once(':').ok_or("Proxy credentials need user:password")?;
+            (Some((u.to_owned(), p.to_owned())), r)
+        }
+        None => (None, rest),
+    };
     let (host, port) = rest.rsplit_once(':').ok_or("Proxy needs a port")?;
     let port = port.parse().map_err(|_| "Invalid proxy port".to_string())?;
-    Ok((host.trim_start_matches('[').trim_end_matches(']').to_owned(), port))
+    Ok(Proxy { host: host.trim_start_matches('[').trim_end_matches(']').to_owned(), port, auth })
 }
 
 /// SOCKS5 CONNECT request with a domain-name target: the proxy resolves it.
@@ -100,15 +117,36 @@ pub(crate) fn socks_connect_request(host: &str, port: u16) -> Result<Vec<u8>, St
     Ok(req)
 }
 
+/// RFC 1929 username/password sub-negotiation request.
+fn socks_auth_request(user: &str, pass: &str) -> Result<Vec<u8>, String> {
+    let ul = u8::try_from(user.len()).map_err(|_| "Proxy user name too long".to_string())?;
+    let pl = u8::try_from(pass.len()).map_err(|_| "Proxy password too long".to_string())?;
+    let mut req = vec![1, ul];
+    req.extend_from_slice(user.as_bytes());
+    req.push(pl);
+    req.extend_from_slice(pass.as_bytes());
+    Ok(req)
+}
+
 async fn socks5_connect(proxy: &str, host: &str, port: u16) -> Result<TcpStream, String> {
-    let (ph, pp) = parse_proxy(proxy)?;
-    let mut s = TcpStream::connect((ph.as_str(), pp)).await.map_err(|e| format!("Proxy unreachable: {e}"))?;
+    let p = parse_proxy(proxy)?;
+    let mut s = TcpStream::connect((p.host.as_str(), p.port)).await.map_err(|e| format!("Proxy unreachable: {e}"))?;
     let io = |e: std::io::Error| format!("Proxy error: {e}");
-    s.write_all(&[5, 1, 0]).await.map_err(io)?;
+    // Offer only the method this proxy is configured for: no-auth, or username/password
+    let method = if p.auth.is_some() { 2 } else { 0 };
+    s.write_all(&[5, 1, method]).await.map_err(io)?;
     let mut hello = [0u8; 2];
     s.read_exact(&mut hello).await.map_err(io)?;
-    if hello != [5, 0] {
+    if hello != [5, method] {
         return Err("Proxy refused (authentication not supported)".into());
+    }
+    if let Some((u, pw)) = &p.auth {
+        s.write_all(&socks_auth_request(u, pw)?).await.map_err(io)?;
+        let mut ok = [0u8; 2];
+        s.read_exact(&mut ok).await.map_err(io)?;
+        if ok[1] != 0 {
+            return Err("Proxy refused the credentials".into());
+        }
     }
     s.write_all(&socks_connect_request(host, port)?).await.map_err(io)?;
     let mut head = [0u8; 4];
@@ -339,6 +377,15 @@ impl Electrum {
         pin: Option<&str>,
         calls: &[(String, Value)],
     ) -> Result<Vec<Value>, String> {
+        // Built-in Tor: its local SOCKS port, or an error while it is off or connecting
+        // (never a direct connection). Keyed by the resolved URL: a restarted Tor gets new connections.
+        let tor;
+        let proxy = if proxy == Some(crate::tor::BUILTIN) {
+            tor = crate::tor::proxy_url()?;
+            Some(tor.as_str())
+        } else {
+            proxy
+        };
         let key = format!("{url}|{}|{}", proxy.unwrap_or_default(), pin.unwrap_or_default());
         // A pooled connection the server closed while idle: reopen once and resend
         for attempt in 0..2 {
@@ -358,8 +405,8 @@ impl Electrum {
     }
 }
 
-/// Raw Electrum calls for the TypeScript adapter. `proxy`: the configured SOCKS5 proxy
-/// (never bypassed); `pin`: the confirmed certificate fingerprint for ssl:// servers.
+/// Raw Electrum calls for the TypeScript adapter. `proxy`: the configured SOCKS5 proxy or
+/// `builtin-tor` (never bypassed); `pin`: the confirmed certificate fingerprint for ssl:// servers.
 #[tauri::command]
 pub async fn electrum_call(
     state: State<'_, Electrum>,
@@ -395,7 +442,84 @@ mod tests {
         assert_eq!(&r[5..14], b"abc.onion");
         assert_eq!(&r[14..], &50001u16.to_be_bytes());
         assert!(socks_connect_request(&"a".repeat(256), 1).is_err());
-        assert_eq!(parse_proxy("socks5h://127.0.0.1:9050").unwrap(), ("127.0.0.1".into(), 9050));
+        assert_eq!(parse_proxy("socks5h://127.0.0.1:9050").unwrap(), Proxy { host: "127.0.0.1".into(), port: 9050, auth: None });
+        assert_eq!(
+            parse_proxy("socks5h://ab:cd@127.0.0.1:9150").unwrap(),
+            Proxy { host: "127.0.0.1".into(), port: 9150, auth: Some(("ab".into(), "cd".into())) }
+        );
+        assert!(parse_proxy("socks5h://nopass@127.0.0.1:9150").is_err());
+    }
+
+    /// A fake SOCKS5 proxy that requires user "u" / password "p" (RFC 1929), then
+    /// answers the CONNECT and sends "hi" as the target. Returns the proxy URL base.
+    async fn fake_socks() -> (String, tokio::task::JoinHandle<Vec<u8>>) {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let h = tokio::spawn(async move {
+            let (mut s, _) = l.accept().await.unwrap();
+            let mut greet = [0u8; 3];
+            s.read_exact(&mut greet).await.unwrap();
+            if greet != [5, 1, 2] {
+                s.write_all(&[5, 0xff]).await.unwrap();
+                return greet.to_vec();
+            }
+            s.write_all(&[5, 2]).await.unwrap();
+            let mut auth = vec![0u8; 2];
+            s.read_exact(&mut auth).await.unwrap();
+            let mut u = vec![0u8; auth[1] as usize];
+            s.read_exact(&mut u).await.unwrap();
+            let mut pl = [0u8; 1];
+            s.read_exact(&mut pl).await.unwrap();
+            let mut p = vec![0u8; pl[0] as usize];
+            s.read_exact(&mut p).await.unwrap();
+            if auth[0] != 1 || u != b"u" || p != b"p" {
+                s.write_all(&[1, 1]).await.unwrap();
+                return p;
+            }
+            s.write_all(&[1, 0]).await.unwrap();
+            let mut req = vec![0u8; 5];
+            s.read_exact(&mut req).await.unwrap();
+            let mut rest = vec![0u8; req[4] as usize + 2];
+            s.read_exact(&mut rest).await.unwrap();
+            s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
+            s.write_all(b"hi").await.unwrap();
+            rest
+        });
+        (addr.to_string(), h)
+    }
+
+    #[tokio::test]
+    async fn socks5_username_password_auth() {
+        let (addr, h) = fake_socks().await;
+        let mut s = socks5_connect(&format!("socks5h://u:p@{addr}"), "abc.onion", 50001).await.unwrap();
+        let mut hi = [0u8; 2];
+        s.read_exact(&mut hi).await.unwrap();
+        assert_eq!(&hi, b"hi");
+        let target = h.await.unwrap();
+        assert_eq!(&target[..9], b"abc.onion");
+        // Wrong password: refused, no stream
+        let (addr, h) = fake_socks().await;
+        let err = socks5_connect(&format!("socks5h://u:x@{addr}"), "abc.onion", 50001).await.unwrap_err();
+        assert!(err.contains("credentials"), "{err}");
+        h.await.unwrap();
+        // No credentials configured, proxy demands them: refused
+        let (addr, h) = fake_socks().await;
+        assert!(socks5_connect(&format!("socks5h://{addr}"), "abc.onion", 50001).await.is_err());
+        assert_eq!(h.await.unwrap(), vec![5, 1, 0]);
+    }
+
+    #[tokio::test]
+    async fn builtin_tor_off_fails_without_connecting() {
+        crate::tor::tor_stop();
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("tcp://{}", l.local_addr().unwrap());
+        let err = Electrum::default()
+            .call(&url, Some(crate::tor::BUILTIN), None, &[("a".to_string(), json!([]))])
+            .await
+            .unwrap_err();
+        assert!(err.contains("Tor"), "{err}");
+        // Nothing reached the server directly
+        assert!(timeout(Duration::from_millis(100), l.accept()).await.is_err());
     }
 
     #[test]

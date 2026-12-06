@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, Check, Globe, Loader2, Network, Server, Shield, X } from "lucide-react";
+import { motion } from "motion/react";
+import { AlertTriangle, Check, Eye, Globe, Laptop, Loader2, Server, Shield, Smartphone, X, Zap } from "lucide-react";
 import { SheetPanel } from "./SheetPanel";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
 import { useModal } from "./top-modal";
-import { isElectrumUrl, normalizeApiUrl, normalizeBackendUrl, normalizeElectrumUrl } from "@/lib/api/normalize-api-url";
+import { normalizeApiUrl, normalizeBackendUrl, normalizeElectrumUrl } from "@/lib/api/normalize-api-url";
 import { ELECTRUM_TLS_EVENT, createElectrumBackend, nativeTransport, parseTlsError, setElectrumPin } from "@/lib/api/electrum";
-import { chainFromGenesis } from "@/lib/api/backend-network";
+import { chainFromGenesis, type BackendChain } from "@/lib/api/backend-network";
 import { abortSignalTimeout } from "@/lib/abort-signal";
 import { detectBackendChain, isSupportedChain } from "@/lib/api/backend-network";
 import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
+import { effectiveRoute, hostKind, hostOf, readSetup, writeSetup, type Route, type Server as ServerKind, type Setup } from "@/lib/native-backend";
 import {
   BACKEND_CHOICE_KEY,
   BUILTIN_TOR_PROXY,
@@ -31,9 +33,12 @@ import {
 // block external ones until a backend is chosen.
 installNativeFetch();
 
+// Inlined per module (see platform.ts)
+const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 const CUSTOM_API_KEY = "ami-custom-api-url"; // same key as useCustomApi
 const DEFAULT_PROXY = "socks5h://127.0.0.1:9050";
 const ONION_API = NETWORK_CONFIG.mainnet.mempoolOnionUrl ?? "";
+const PUBLIC_API = NETWORK_CONFIG.mainnet.mempoolBaseUrl;
 
 export const backendChoiceStore = createLocalStorageStore<BackendChoice | null>(
   BACKEND_CHOICE_KEY,
@@ -43,6 +48,19 @@ export const backendChoiceStore = createLocalStorageStore<BackendChoice | null>(
 );
 export const proxyStore = createLocalStorageStore<string | null>(SOCKS_PROXY_KEY, null, normalizeSocksProxy, (v) => v ?? "");
 export const customApiStore = createLocalStorageStore<string | null>(CUSTOM_API_KEY, null, normalizeBackendUrl, (v) => v ?? "");
+
+/** The saved backend as its two answers (server, route); old stored forms included. */
+export function savedSetup(): Setup {
+  return readSetup(backendChoiceStore.getSnapshot(), customApiStore.getSnapshot(), proxyStore.getSnapshot());
+}
+
+/** Same, re-rendering when any of its three keys changes. */
+export function useSavedSetup(): Setup | null {
+  const choice = useSyncExternalStore(backendChoiceStore.subscribe, backendChoiceStore.getSnapshot, () => null);
+  const api = useSyncExternalStore(customApiStore.subscribe, customApiStore.getSnapshot, () => null);
+  const proxy = useSyncExternalStore(proxyStore.subscribe, proxyStore.getSnapshot, () => null);
+  return choice === null ? null : readSetup(choice, api, proxy);
+}
 
 // "Change backend": the window opens over the running app; the current choice stays until a new one is saved
 let reopened = false;
@@ -71,8 +89,6 @@ type Test =
   | { state: "ok"; label: string }
   | { state: "error"; message: string }
   | ({ state: "tofu" } & Tofu);
-/** The window's options: an Electrum server is saved as a "custom" backend with an ssl:// or tcp:// URL. */
-type SetupOption = BackendChoice | "electrum";
 
 // A pinned Electrum server presented another certificate: reopen the window with the new fingerprint
 let tlsChange: Tofu | null = null;
@@ -86,9 +102,11 @@ if (typeof window !== "undefined") {
 }
 
 /**
- * First-run window of the native apps. Nothing external is requested until a
- * choice is saved (the fetch gate in platform.ts), then the app reloads so no
- * request built for the old backend survives.
+ * First-run window of the native apps, and Settings > Change backend. Two
+ * independent answers: which server (own mempool, own Electrum, mempool.space)
+ * and how it is reached (built-in Tor, external Tor, direct). Nothing external
+ * is requested until a choice is saved (the fetch gate in platform.ts), then the
+ * app reloads so no request built for the old backend survives.
  */
 export function BackendSetup() {
   // A fresh form each time the window opens, starting from the backend in use
@@ -99,39 +117,24 @@ export function BackendSetup() {
 function BackendSetupDialog() {
   const { t } = useTranslation();
   const choice = useSyncExternalStore(backendChoiceStore.subscribe, backendChoiceStore.getSnapshot, () => "public" as const);
-  const [option, setOption] = useState<SetupOption>(() => {
-    const saved = backendChoiceStore.getSnapshot();
-    // First run: Tor (built-in, to the mempool.space onion) is preselected; the user can pick another route
-    return saved === "custom" && isElectrumUrl(customApiStore.getSnapshot() ?? "") ? "electrum" : (saved ?? "tor");
-  });
-  const [url, setUrl] = useState(() => {
-    const api = customApiStore.getSnapshot() ?? "";
-    return backendChoiceStore.getSnapshot() === "custom" && !isElectrumUrl(api) ? api : "";
-  });
-  const [electrumUrl, setElectrumUrl] = useState(() => {
-    const api = customApiStore.getSnapshot() ?? "";
-    return isElectrumUrl(api) ? api : "";
-  });
-  const [onionUrl, setOnionUrl] = useState(ONION_API);
-  const [builtin, setBuiltin] = useState(() => {
-    const p = proxyStore.getSnapshot();
-    return p === null || p === BUILTIN_TOR_PROXY;
-  });
-  const [proxy, setProxy] = useState(() => {
-    const p = proxyStore.getSnapshot();
-    return p && p !== BUILTIN_TOR_PROXY ? p : DEFAULT_PROXY;
-  });
-  const [accepted, setAccepted] = useState(false);
+  const [saved] = useState(savedSetup);
+  const [server, setServer] = useState<ServerKind>(saved.server);
+  // One address per kind of server: switching between them keeps what was typed
+  const [urls, setUrls] = useState({ mempool: saved.server === "mempool" ? saved.url : "", electrum: saved.server === "electrum" ? saved.url : "" });
+  const [picked, setPicked] = useState<Route>(saved.route);
+  const [proxy, setProxy] = useState(saved.proxy ?? DEFAULT_PROXY);
   const [test, setTest] = useState<Test>(() => {
     const change = tlsChange;
     tlsChange = null;
     return change ? { state: "tofu", ...change } : { state: "idle" };
   });
   const titleId = useId();
+  const serverId = useId();
+  const routeId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const sheet = useRef<(() => void) | null>(null);
   const reopen = useSyncExternalStore(reopenStore.subscribe, reopenStore.get, () => false);
-  // Testing a Tor backend writes the proxy: Cancel puts the saved one back
+  // Testing writes the proxy (http.rs reads it per request): Cancel puts the saved one back
   const [savedProxy] = useState(() => proxyStore.getSnapshot());
   const open = choice === null || reopen;
   // A backend is already set: this is "Change backend", which can be dismissed
@@ -149,37 +152,101 @@ function BackendSetupDialog() {
   useModal(ref, open, changing ? close : undefined);
   // The certificate question appears under the fields: bring it into view
   const tofuRef = useRef<HTMLDivElement>(null);
+  // A pick that opens fields below (address, SOCKS proxy) brings them into view
+  const serverRef = useRef<HTMLDivElement>(null);
+  const routeRef = useRef<HTMLElement>(null);
+  const reveal = (el: { current: HTMLElement | null }) =>
+    requestAnimationFrame(() => el.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   useEffect(() => {
     if (test.state === "tofu") tofuRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [test.state]);
   if (!open) return null;
 
-  const pick = (o: SetupOption) => {
-    setOption(o);
-    setTest({ state: "idle" });
+  const own = server !== "public";
+  const url = own ? urls[server] : "";
+  const kind = own ? hostKind(url) : "public";
+  const route = own ? effectiveRoute(picked, url) : picked;
+  const tor = route !== "direct";
+  const android = isAndroid();
+  const routeLabel = (r: Route) =>
+    r === "builtin"
+      ? t("native.tor.builtin", { defaultValue: "Built-in Tor" })
+      : r === "external"
+        ? android
+          ? t("native.tor.orbot", { defaultValue: "Orbot" })
+          : t("native.tor.external", { defaultValue: "External Tor" })
+        : t("native.setup.direct", { defaultValue: "Direct" });
+
+  const reset = () => setTest({ state: "idle" });
+  const pickServer = (s: ServerKind) => {
+    setServer(s);
+    reveal(serverRef);
+    reset();
+  };
+  const pickRoute = (r: Route) => {
+    setPicked(r);
+    reveal(routeRef);
+    reset();
   };
 
-  const electrumOnion = /\.onion:\d+$/.test(normalizeElectrumUrl(electrumUrl) ?? "");
+  /** The address the test and save use: mempool.space's onion through Tor (its clearnet API times out over exits). */
+  function target(): string | null {
+    if (server === "electrum") return normalizeElectrumUrl(urls.electrum);
+    return normalizeApiUrl(own ? url : tor ? ONION_API : PUBLIC_API);
+  }
 
-  async function testElectrum(): Promise<void> {
-    const server = normalizeElectrumUrl(electrumUrl);
-    if (!server) {
-      setTest({ state: "error", message: t("native.setup.electrumInvalid", { defaultValue: "Enter an Electrum server as ssl://host:50002 or tcp://host:50001" }) });
+  async function runTest(): Promise<void> {
+    const api = target();
+    if (!api) {
+      setTest({
+        state: "error",
+        message:
+          server === "electrum"
+            ? t("native.setup.electrumInvalid", { defaultValue: "Enter an Electrum server as ssl://host:50002 or tcp://host:50001" })
+            : t("native.setup.invalidUrl", { defaultValue: "Enter a full http:// or https:// API address, e.g. http://umbrel.local:3006/api" }),
+      });
       return;
     }
     let p: string | null = null;
-    if (electrumOnion) {
+    if (route === "external") {
       p = normalizeSocksProxy(proxy);
-      if (!p) {
+      if (!p || p === BUILTIN_TOR_PROXY) {
         setTest({ state: "error", message: t("native.setup.invalidProxy", { defaultValue: "Enter a SOCKS5 proxy such as socks5h://127.0.0.1:9050" }) });
         return;
       }
+    } else if (route === "builtin") {
+      p = BUILTIN_TOR_PROXY;
+      setTest({ state: "checking", tor: 0 });
+      const err = await waitForTor((progress) => setTest({ state: "checking", tor: progress }));
+      if (err) {
+        setTest({
+          state: "error",
+          message:
+            err === "timeout"
+              ? t("native.tor.timeout", { defaultValue: "Tor is taking too long to connect. Check the internet connection, then test again." })
+              : t("native.tor.failed", { detail: err, defaultValue: "Tor could not connect. Check the internet connection, then test again. Details: {{detail}}" }),
+        });
+        return;
+      }
     }
+    // Every request reads the proxy from storage: never a direct request while Tor is chosen
+    if (p) proxyStore.set(p);
+    else proxyStore.remove();
     setTest({ state: "checking" });
-    const backend = createElectrumBackend(nativeTransport(server, p));
     try {
-      const height = await backend.tipHeight();
-      const chain = chainFromGenesis((await backend.chain()).genesis);
+      let height: number;
+      let chain: BackendChain | null;
+      if (server === "electrum") {
+        const backend = createElectrumBackend(nativeTransport(api, p));
+        height = await backend.tipHeight();
+        chain = chainFromGenesis((await backend.chain()).genesis);
+      } else {
+        allowSetupOrigin(api);
+        const res = await fetch(`${api}/blocks/tip/height`, { signal: abortSignalTimeout(tor ? 60_000 : 15_000) });
+        height = parseInt(await res.text(), 10);
+        if (!res.ok || !(height > 0)) throw new Error(`HTTP ${res.status}`);
+        chain = await detectBackendChain(api, { refresh: true });
+      }
       const net = chain && isSupportedChain(chain) ? NETWORK_CONFIG[chain].label : t("native.setup.unknownNetwork", { defaultValue: "unknown network" });
       setTest({
         state: "ok",
@@ -187,125 +254,72 @@ function BackendSetupDialog() {
       });
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
-      const tls = parseTlsError(detail);
-      if (tls) setTest({ state: "tofu", ...tls, server });
-      else setTest({ state: "error", message: t("native.setup.failed", { detail, defaultValue: "Connection failed: {{detail}}" }) });
+      const tls = server === "electrum" ? parseTlsError(detail) : null;
+      if (tls) setTest({ state: "tofu", ...tls, server: api });
+      else
+        setTest({
+          state: "error",
+          message:
+            route === "external" && android
+              ? t("native.setup.orbotDown", { defaultValue: "No answer through Orbot. Check that Orbot is installed and started, then test again." })
+              : t("native.setup.failed", { detail, defaultValue: "Connection failed: {{detail}}" }),
+        });
     }
   }
 
   function trustCertificate(tofu: Tofu): void {
     setElectrumPin(tofu.server, tofu.fingerprint);
-    void testElectrum();
-  }
-
-  async function runTest(): Promise<void> {
-    if (option === "electrum") return testElectrum();
-    const api = normalizeApiUrl(option === "tor" ? onionUrl : url);
-    if (!api) {
-      setTest({ state: "error", message: t("native.setup.invalidUrl", { defaultValue: "Enter a full http:// or https:// API address, e.g. http://umbrel.local:3006/api" }) });
-      return;
-    }
-    if (option === "tor" && builtin) {
-      proxyStore.set(BUILTIN_TOR_PROXY);
-      setTest({ state: "checking", tor: 0 });
-      const err = await waitForTor((tor) => setTest({ state: "checking", tor }));
-      if (err) {
-        setTest({ state: "error", message: err === "timeout" ? t("native.tor.timeout", { defaultValue: "Tor is taking too long to connect. Check the internet connection, then test again." }) : t("native.tor.failed", { detail: err, defaultValue: "Tor could not connect. Check the internet connection, then test again. Details: {{detail}}" }) });
-        return;
-      }
-    } else if (option === "tor") {
-      const p = normalizeSocksProxy(proxy);
-      if (!p || p === BUILTIN_TOR_PROXY) {
-        setTest({ state: "error", message: t("native.setup.invalidProxy", { defaultValue: "Enter a SOCKS5 proxy such as socks5h://127.0.0.1:9050" }) });
-        return;
-      }
-      proxyStore.set(p);
-    } else {
-      proxyStore.remove();
-    }
-    allowSetupOrigin(api);
-    setTest({ state: "checking" });
-    try {
-      const res = await fetch(`${api}/blocks/tip/height`, { signal: abortSignalTimeout(option === "tor" ? 60_000 : 15_000) });
-      const height = parseInt(await res.text(), 10);
-      if (!res.ok || !(height > 0)) throw new Error(`HTTP ${res.status}`);
-      const chain = await detectBackendChain(api, { refresh: true });
-      const net = chain && isSupportedChain(chain) ? NETWORK_CONFIG[chain].label : t("native.setup.unknownNetwork", { defaultValue: "unknown network" });
-      setTest({
-        state: "ok",
-        label: t("native.setup.connected", { network: net, height: height.toLocaleString(), defaultValue: "Connected: {{network}}, block {{height}}" }),
-      });
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
-      setTest({
-        state: "error",
-        message:
-          option === "tor" && !builtin && isAndroid()
-            ? t("native.setup.orbotDown", { defaultValue: "No answer through Orbot. Check that Orbot is installed and started, then test again." })
-            : t("native.setup.failed", { detail, defaultValue: "Connection failed: {{detail}}" }),
-      });
-    }
+    void runTest();
   }
 
   async function save(): Promise<void> {
-    // Built-in Tor runs only while it is the chosen route
-    if (option !== "tor" || !builtin) await torStop().catch(() => {});
-    if (option === "electrum") {
-      const server = normalizeElectrumUrl(electrumUrl);
-      if (!server) return;
-      const p = electrumOnion ? normalizeSocksProxy(proxy) : null;
-      if (p) proxyStore.set(p);
-      else proxyStore.remove();
-      customApiStore.set(server);
-      backendChoiceStore.set("custom");
-      window.location.reload();
-      return;
-    }
-    if (option === "public") {
-      customApiStore.remove();
-      proxyStore.remove();
-    } else {
-      const api = normalizeApiUrl(option === "tor" ? onionUrl : url);
-      if (!api) return;
-      // mempool.space's own onion: no custom URL, so every network uses its onion path
-      if (option === "tor" && api === normalizeApiUrl(ONION_API)) customApiStore.remove();
-      else customApiStore.set(api);
-    }
-    backendChoiceStore.set(option);
+    const api = target();
+    if (!api) return;
+    // Built-in Tor keeps running only when it is the route in use
+    if (route !== "builtin") await torStop().catch(() => {});
+    const w = writeSetup({ server, url: own ? api : "", route, proxy: route === "external" ? normalizeSocksProxy(proxy) : null });
+    if (w.api) customApiStore.set(w.api);
+    else customApiStore.remove();
+    if (w.proxy) proxyStore.set(w.proxy);
+    else proxyStore.remove();
+    backendChoiceStore.set(w.choice);
     window.location.reload();
   }
 
-  const canSave = option === "public" ? accepted : test.state === "ok";
-  const options: { id: SetupOption; icon: typeof Server; title: string; desc: string }[] = [
+  const servers: { id: ServerKind; icon: typeof Server; title: string; desc: string; placeholder?: string; hint?: string }[] = [
     {
-      id: "custom",
+      id: "mempool",
       icon: Server,
-      title: t("native.setup.customTitle", { defaultValue: "My own node (recommended)" }),
-      desc: t("native.setup.customDesc", { defaultValue: "A mempool instance on your node (Umbrel, Start9, a home server). Lookups go only to your node." }),
+      title: t("native.setup.mempoolTitle", { defaultValue: "My own mempool" }),
+      desc: t("native.setup.mempoolDesc", { defaultValue: "Umbrel, Start9 or any mempool instance" }),
+      placeholder: "http://umbrel.local:3006/api",
+      hint: t("native.setup.urlHint", { defaultValue: "Away from home: its Tailscale or .onion address." }),
     },
     {
       id: "electrum",
-      icon: Network,
-      title: t("native.setup.electrumTitle", { defaultValue: "Electrum server" }),
-      desc: t("native.setup.electrumDesc", { defaultValue: "Your node's electrs or Fulcrum, when it has no mempool instance. Lookups go only to that server." }),
-    },
-    {
-      id: "tor",
-      icon: Shield,
-      title: t("native.setup.torTitle", { defaultValue: "Through Tor" }),
-      desc: t("native.setup.torDescBuiltin", {
-        defaultValue: "Tor is built in. Lookups go to the mempool.space onion service, which cannot see your IP address.",
-      }),
+      icon: Zap,
+      title: t("native.setup.electrumTitle", { defaultValue: "My own Electrum server" }),
+      desc: t("native.setup.electrumDesc", { defaultValue: "electrs or Fulcrum" }),
+      placeholder: "ssl://umbrel.local:50002",
+      hint: t("native.setup.electrumHint", { defaultValue: "ssl://host:50002, or tcp://host:50001 on a home network." }),
     },
     {
       id: "public",
       icon: Globe,
-      title: t("native.setup.publicTitle", { defaultValue: "Public mempool.space" }),
-      desc: t("native.setup.publicDesc", { defaultValue: "Works without setup, at a privacy cost." }),
+      title: "mempool.space",
+      desc: t("native.setup.publicDesc", { defaultValue: "Public server, no setup" }),
     },
   ];
   const inputClass =
-    "w-full bg-surface-inset border border-card-border rounded-lg px-3 py-2.5 text-sm text-foreground font-mono placeholder:text-muted/70 focus-visible:border-bitcoin/50";
+    "w-full bg-surface-inset border border-card-border rounded-lg px-3 min-h-[44px] text-sm text-foreground font-mono placeholder:text-muted/70 focus-visible:border-bitcoin/50";
+  const inputProps = { spellCheck: false, autoCapitalize: "off", autoCorrect: "off", inputMode: "url", enterKeyHint: "go" } as const;
+  // A forced route says why, under the switch
+  const forced =
+    kind === "onion"
+      ? t("native.setup.onionForced", { defaultValue: "An .onion address is reached only through Tor." })
+      : kind === "local"
+        ? t("native.setup.localForced", { defaultValue: "A home network or Tailscale address is reached directly: Tor cannot reach it." })
+        : null;
 
   return (
     <div
@@ -323,324 +337,329 @@ function BackendSetupDialog() {
         onDismiss={changing ? cancel : undefined}
         closeRef={sheet}
         header={
-            <div className="shrink-0 px-5 sm:px-6 pt-1 sm:pt-6 pb-3">
-              <div className="flex items-start gap-3">
-                <h2 id={titleId} className="flex-1 text-lg font-semibold text-foreground">
-                  {changing
-                    ? t("native.settings.change", { defaultValue: "Change backend" })
-                    : t("native.setup.title", { defaultValue: "Choose where blockchain data comes from" })}
-                </h2>
-                {changing && (
-                  <button
-                    type="button"
-                    onClick={close}
-                    aria-label={t("common.cancel", { defaultValue: "Cancel" })}
-                    className="-mr-2 -mt-1 shrink-0 h-11 w-11 flex items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-surface-inset"
-                  >
-                    <X size={20} aria-hidden="true" />
-                  </button>
-                )}
-              </div>
+          <div className="shrink-0 px-5 sm:px-6 pt-1 sm:pt-6 pb-3">
+            <div className="flex items-start gap-3">
+              <h2 id={titleId} className="flex-1 text-lg font-semibold text-foreground text-balance">
+                {changing
+                  ? t("native.settings.change", { defaultValue: "Change backend" })
+                  : t("native.setup.title", { defaultValue: "Choose where blockchain data comes from" })}
+              </h2>
+              {changing && (
+                <button
+                  type="button"
+                  onClick={close}
+                  aria-label={t("common.cancel", { defaultValue: "Cancel" })}
+                  className="-mr-2 -mt-1 shrink-0 h-11 w-11 flex items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-surface-inset"
+                >
+                  <X size={20} aria-hidden="true" />
+                </button>
+              )}
             </div>
+          </div>
         }
         className="glass w-full sm:max-w-lg max-h-[90dvh] sm:max-h-[calc(100dvh-2rem)] flex flex-col rounded-t-2xl sm:rounded-2xl border border-card-border shadow-lg"
       >
         <div
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-5 space-y-5"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-5 space-y-6"
           // Enter (or the keyboard's Go key) in an address field tests it
           onKeyDown={(e) => {
             if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type === "text" && test.state !== "checking") void runTest();
           }}
         >
-        {/* Scrolls with the options: on a phone the fixed header stays one line or two */}
-        {!changing && (
-          <p className="text-sm text-muted leading-relaxed">
-            {t("native.setup.intro", {
-              defaultValue:
-                "Analysis runs on this device, but addresses and transactions are looked up on a mempool backend. That backend can see what is looked up. Nothing is requested until a backend is chosen; it can be changed later in Settings.",
-            })}
-          </p>
-        )}
-        <div role="radiogroup" aria-labelledby={titleId} className="space-y-2">
-          {options.map(({ id, icon: Icon, title, desc }) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={option === id}
-              onClick={() => pick(id)}
-              className={`w-full flex items-start gap-3 text-left rounded-xl border p-3 transition-colors cursor-pointer ${
-                option === id ? "border-bitcoin/60 bg-bitcoin/10" : "border-card-border hover:bg-surface-inset"
-              }`}
-            >
-              <Icon size={18} className={`shrink-0 mt-0.5 ${option === id ? "text-bitcoin" : "text-muted"}`} aria-hidden="true" />
-              <span className="space-y-0.5">
-                <span className="block text-sm font-medium text-foreground">{title}</span>
-                <span className="block text-xs text-muted leading-relaxed">{desc}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {option === "custom" && (
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-foreground">{t("native.setup.urlLabel", { defaultValue: "Mempool API URL" })}</span>
-            <input
-              type="text"
-              value={url}
-              onChange={(e) => {
-                setUrl(e.target.value);
-                setTest({ state: "idle" });
-              }}
-              placeholder="http://umbrel.local:3006/api"
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              inputMode="url"
-              enterKeyHint="go"
-              className={inputClass}
-            />
-            <span className="block text-xs text-muted">
-              {t("native.setup.urlHint", {
-                defaultValue: "Umbrel: http://umbrel.local:3006/api. Away from home, use the node's Tailscale address, or its onion address with Tor.",
-              })}
-            </span>
-          </label>
-        )}
-
-        {option === "electrum" && (
-          <div className="space-y-3">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-foreground">{t("native.setup.electrumLabel", { defaultValue: "Electrum server" })}</span>
-              <input
-                type="text"
-                value={electrumUrl}
-                onChange={(e) => {
-                  setElectrumUrl(e.target.value);
-                  setTest({ state: "idle" });
-                }}
-                placeholder="ssl://umbrel.local:50002"
-                spellCheck={false}
-                autoCapitalize="off"
-                autoCorrect="off"
-                inputMode="url"
-                enterKeyHint="go"
-                className={inputClass}
-              />
-              <span className="block text-xs text-muted">
-                {t("native.setup.electrumHint", {
-                  defaultValue:
-                    "ssl://host:50002 (encrypted) or tcp://host:50001 (only on your own network). An .onion address goes through the Tor proxy below. Electrum has no fiat prices, address autocomplete or pre-broadcast check, so those are not available.",
-                })}
-              </span>
-            </label>
-            {electrumOnion && (
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-foreground">{t("native.setup.proxyLabel", { defaultValue: "Tor SOCKS5 proxy" })}</span>
-                <input
-                  type="text"
-                  value={proxy}
-                  onChange={(e) => {
-                    setProxy(e.target.value);
-                    setTest({ state: "idle" });
-                  }}
-                  spellCheck={false}
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  inputMode="url"
-                  enterKeyHint="go"
-                  className={inputClass}
-                />
-              </label>
-            )}
-          </div>
-        )}
-
-        {test.state === "tofu" && (
-          <div ref={tofuRef} role="alert" className="scroll-mb-4 rounded-xl border border-severity-medium/40 bg-severity-medium/10 p-3 space-y-3 text-sm text-foreground">
-            <div className="flex items-start gap-2">
-              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-severity-medium" aria-hidden="true" />
-              <p className="leading-relaxed">
-                {test.kind === "changed"
-                  ? t("native.setup.tofuChanged", {
-                      defaultValue:
-                        "This server's certificate changed since it was trusted. A reinstalled server explains it; otherwise someone may be intercepting the connection. Compare the new fingerprint with the one your server shows before trusting it.",
-                    })
-                  : t("native.setup.tofuNew", {
-                      defaultValue:
-                        "This server's certificate is self-signed, which is normal for a personal electrs or Fulcrum server. Compare its fingerprint with the one your server shows, then trust it. It is remembered, and the app asks again if it ever changes.",
-                    })}
-              </p>
-            </div>
-            <p className="text-xs text-muted">
-              {t("native.setup.tofuFingerprint", { defaultValue: "SHA-256 fingerprint" })}
-              {/* Four lines of eight bytes: easy to compare with the server's own display */}
-              <span className="selectable block font-mono text-foreground">
-                {test.fingerprint.match(/.{1,16}/g)?.map((line, i) => (
-                  <span key={i} className="block">{line.match(/.{2}/g)?.join(":")}</span>
-                ))}
-              </span>
-            </p>
-            <button
-              type="button"
-              onClick={() => trustCertificate(test)}
-              className="w-full text-sm font-medium rounded-lg px-4 py-3 border border-severity-medium/50 hover:bg-severity-medium/10 text-foreground transition-colors cursor-pointer"
-            >
-              {t("native.setup.tofuTrust", { defaultValue: "Trust this certificate" })}
-            </button>
-          </div>
-        )}
-
-        {option === "tor" && (
-          <div className="space-y-3">
-            <div role="radiogroup" aria-label={t("native.tor.mode", { defaultValue: "Tor connection" })} className="grid grid-cols-2 gap-2">
-              {[
-                { on: true, label: t("native.tor.builtin", { defaultValue: "Built-in Tor" }) },
-                { on: false, label: isAndroid() ? t("native.tor.externalOrbot", { defaultValue: "External Tor (Orbot)" }) : t("native.tor.external", { defaultValue: "External Tor" }) },
-              ].map((m) => (
-                <button
-                  key={String(m.on)}
-                  type="button"
-                  role="radio"
-                  aria-checked={builtin === m.on}
-                  onClick={() => {
-                    setBuiltin(m.on);
-                    setTest({ state: "idle" });
-                  }}
-                  className={`min-h-[44px] rounded-lg border px-2 text-xs font-medium cursor-pointer ${builtin === m.on ? "border-bitcoin/60 bg-bitcoin/10 text-foreground" : "border-card-border text-muted hover:bg-surface-inset"}`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-            {builtin && (
-              <p className="text-xs text-muted leading-relaxed">
-                {t("native.tor.builtinDesc", {
-                  defaultValue: "Tor runs inside the app: nothing else to install. The first connection takes up to a minute. Every request goes through Tor; while Tor is connecting, requests wait and fail rather than go out directly.",
-                })}
-              </p>
-            )}
-            <p className="text-xs text-muted leading-relaxed border-l-2 border-severity-medium/60 pl-2">
-              {t("native.tor.correlation", {
-                defaultValue:
-                  "Tor hides your IP address, not your lookups: mempool.space still sees every address and transaction you check and can link the lookups of one session to each other. Only your own node keeps them private.",
+          {!changing && (
+            <p className="text-sm text-muted leading-relaxed">
+              {t("native.setup.intro", {
+                defaultValue: "Analysis runs on this device; addresses and transactions are looked up on a server. Nothing is requested until it is set up here.",
               })}
             </p>
-            {!builtin && isAndroid() && <OrbotGuide />}
-            {!builtin && (
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-foreground">{t("native.setup.proxyLabel", { defaultValue: "Tor SOCKS5 proxy" })}</span>
-              <input
-                type="text"
-                value={proxy}
-                onChange={(e) => {
-                  setProxy(e.target.value);
-                  setTest({ state: "idle" });
-                }}
-                spellCheck={false}
-                autoCapitalize="off"
-                autoCorrect="off"
-                inputMode="url"
-                enterKeyHint="go"
-                className={inputClass}
-              />
-              {!isAndroid() && (
-                <span className="block text-xs text-muted">
-                  {t("native.setup.proxyHint", { defaultValue: "Tor service: port 9050. Tor Browser running: port 9150. Android: Orbot." })}
+          )}
+
+          <RouteLine
+            device={IS_MOBILE_APP || android ? Smartphone : Laptop}
+            deviceLabel={t("native.setup.thisDevice", { defaultValue: "This device" })}
+            hop={tor ? routeLabel(route) : null}
+            serverIcon={server === "electrum" ? Zap : own ? Server : Globe}
+            serverLabel={
+              own
+                ? shortHost(hostOf(url)) || t("native.setup.yourServer", { defaultValue: "Your server" })
+                : tor
+                  ? t("native.setup.publicOnion", { defaultValue: "mempool.space onion" })
+                  : "mempool.space"
+            }
+            tone={own ? "good" : tor ? "muted" : "warn"}
+            mono={own && hostOf(url) !== ""}
+            note={
+              own
+                ? t("native.setup.private", { defaultValue: "Lookups go only to your server." })
+                : `${
+                    tor
+                      ? t("native.setup.seesLookups", {
+                          defaultValue: "Tor hides the IP address, not the lookups: mempool.space still sees what is looked up and can link a session.",
+                        })
+                      : t("native.setup.seesAll", { defaultValue: "mempool.space sees this device's IP address together with every lookup." })
+                  } ${t("native.setup.onlyOwn", { defaultValue: "Only your own server keeps lookups private." })}`
+            }
+          />
+
+          <section className="space-y-2.5">
+            <h3 id={serverId} className="text-sm font-medium text-foreground">
+              {t("native.setup.serverHeading", { defaultValue: "Server" })}
+            </h3>
+            <div role="radiogroup" aria-labelledby={serverId} className="space-y-2">
+              {servers.map(({ id, icon: Icon, title, desc, placeholder, hint }) => {
+                const on = server === id;
+                return (
+                  <div key={id} ref={on ? serverRef : undefined} className={`scroll-my-3 rounded-xl border transition-colors ${on ? "border-bitcoin/60 bg-bitcoin/[0.07]" : "border-card-border"}`}>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => pickServer(id)}
+                      className={`w-full flex items-center gap-3 text-left rounded-xl px-3 py-2.5 min-h-[56px] cursor-pointer ${on ? "" : "hover:bg-surface-inset"}`}
+                    >
+                      <Icon size={18} className={`shrink-0 ${on ? "text-bitcoin" : "text-muted"}`} aria-hidden="true" />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-medium text-foreground">{title}</span>
+                        <span className="block text-xs text-muted">{desc}</span>
+                      </span>
+                    </button>
+                    {on && placeholder && (
+                      <div className="px-3 pb-3 space-y-1.5">
+                        <input
+                          type="text"
+                          value={urls[id as "mempool" | "electrum"]}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setUrls((u) => ({ ...u, [id]: v }));
+                            reset();
+                          }}
+                          aria-label={
+                            id === "electrum"
+                              ? t("native.setup.electrumLabel", { defaultValue: "Electrum server" })
+                              : t("native.setup.urlLabel", { defaultValue: "Mempool API URL" })
+                          }
+                          placeholder={placeholder}
+                          className={inputClass}
+                          {...inputProps}
+                        />
+                        <p className="text-xs text-muted leading-relaxed">{hint}</p>
+                        {id === "electrum" && (
+                          <p className="text-xs text-muted leading-relaxed">
+                            {t("native.setup.electrumGaps", { defaultValue: "Without mempool: no fiat prices, address autocomplete or pre-broadcast check." })}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {test.state === "tofu" && (
+            <div ref={tofuRef} role="alert" className="scroll-mb-4 rounded-xl border border-severity-medium/40 bg-severity-medium/10 p-3 space-y-3 text-sm text-foreground">
+              <div className="flex items-start gap-2">
+                <AlertTriangle size={16} className="shrink-0 mt-0.5 text-severity-medium" aria-hidden="true" />
+                <p className="leading-relaxed">
+                  {test.kind === "changed"
+                    ? t("native.setup.tofuChanged", {
+                        defaultValue:
+                          "This server's certificate changed since it was trusted. A reinstalled server explains it; otherwise someone may be intercepting the connection. Compare the new fingerprint with the one your server shows before trusting it.",
+                      })
+                    : t("native.setup.tofuNew", {
+                        defaultValue:
+                          "This server's certificate is self-signed, which is normal for a personal electrs or Fulcrum server. Compare its fingerprint with the one your server shows, then trust it. It is remembered, and the app asks again if it ever changes.",
+                      })}
+                </p>
+              </div>
+              <p className="text-xs text-muted">
+                {t("native.setup.tofuFingerprint", { defaultValue: "SHA-256 fingerprint" })}
+                {/* Four lines of eight bytes: easy to compare with the server's own display */}
+                <span className="selectable block font-mono text-foreground">
+                  {test.fingerprint.match(/.{1,16}/g)?.map((line, i) => (
+                    <span key={i} className="block">{line.match(/.{2}/g)?.join(":")}</span>
+                  ))}
                 </span>
-              )}
-            </label>
-            )}
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-foreground">{t("native.setup.onionLabel", { defaultValue: "Onion API URL" })}</span>
-              <input
-                type="text"
-                value={onionUrl}
-                onChange={(e) => {
-                  setOnionUrl(e.target.value);
-                  setTest({ state: "idle" });
-                }}
-                spellCheck={false}
-                autoCapitalize="off"
-                autoCorrect="off"
-                inputMode="url"
-                enterKeyHint="go"
-                className={inputClass}
-              />
-              <span className="block text-xs text-muted">
-                {t("native.setup.onionHint", { defaultValue: "Prefilled with the mempool.space onion service. Your own node's onion address works too, also away from home." })}
-              </span>
-            </label>
-          </div>
-        )}
-
-        {option === "public" && (
-          <div className="rounded-xl border border-severity-medium/40 bg-severity-medium/10 p-3 space-y-3">
-            <div className="flex items-start gap-2 text-sm text-foreground">
-              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-severity-medium" aria-hidden="true" />
-              <p className="leading-relaxed">
-                {t("native.setup.publicRisk", {
-                  defaultValue:
-                    "mempool.space receives your IP address together with every address and transaction looked up, and can link them into a profile of your wallet. Your own node or Tor avoids this.",
-                })}
               </p>
+              <button
+                type="button"
+                onClick={() => trustCertificate(test)}
+                className="w-full text-sm font-medium rounded-lg px-4 py-3 border border-severity-medium/50 hover:bg-severity-medium/10 text-foreground transition-colors cursor-pointer"
+              >
+                {t("native.setup.tofuTrust", { defaultValue: "Trust this certificate" })}
+              </button>
             </div>
-            <label className="flex items-center gap-3 min-h-[48px] text-sm text-foreground cursor-pointer">
-              <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="size-5 shrink-0 accent-bitcoin" />
-              <span>{t("native.setup.publicAccept", { defaultValue: "I understand, use mempool.space anyway" })}</span>
-            </label>
-          </div>
-        )}
+          )}
 
+          <section ref={routeRef} className="scroll-my-3 space-y-2.5">
+            <h3 id={routeId} className="text-sm font-medium text-foreground">
+              {t("native.setup.routeHeading", { defaultValue: "Connection" })}
+            </h3>
+            <div role="radiogroup" aria-labelledby={routeId} className="grid grid-cols-3 gap-1 rounded-xl bg-surface-inset border border-card-border p-1">
+              {(["builtin", "external", "direct"] as const).map((r) => {
+                const on = route === r;
+                // .onion: Tor only; home network: direct only
+                const off = (kind === "onion" && r === "direct") || (kind === "local" && r !== "direct");
+                return (
+                  <button
+                    key={r}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    disabled={off}
+                    onClick={() => pickRoute(r)}
+                    className={`min-h-[44px] rounded-lg px-1.5 py-1 text-[13px] leading-tight font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-35 ${
+                      on ? "bg-surface-1 text-foreground shadow-(--shadow-sm) ring-1 ring-bitcoin/50" : "text-muted enabled:hover:text-foreground"
+                    }`}
+                  >
+                    {routeLabel(r)}
+                  </button>
+                );
+              })}
+            </div>
+            {(forced || route === "builtin") && (
+              <p className="text-xs text-muted leading-relaxed">
+                {[forced, route === "builtin" && t("native.tor.builtinDesc", { defaultValue: "Tor runs inside the app. The first connection can take a minute." })]
+                  .filter(Boolean)
+                  .join(" ")}
+              </p>
+            )}
+            {route === "external" && (
+              <div className="space-y-3">
+                {android && <OrbotGuide />}
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-foreground">{t("native.setup.proxyLabel", { defaultValue: "Tor SOCKS5 proxy" })}</span>
+                  <input
+                    type="text"
+                    value={proxy}
+                    onChange={(e) => {
+                      setProxy(e.target.value);
+                      reset();
+                    }}
+                    className={inputClass}
+                    {...inputProps}
+                  />
+                  {!android && (
+                    <span className="block text-xs text-muted">
+                      {t("native.setup.proxyHint", { defaultValue: "Tor service: port 9050. Tor Browser running: port 9150." })}
+                    </span>
+                  )}
+                </label>
+              </div>
+            )}
+          </section>
         </div>
+
         {/* Always in view: the result of the test and the actions */}
         <div className="shrink-0 border-t border-hairline px-5 sm:px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-2.5">
-        {test.state === "ok" && (
-          <p role="status" className="flex items-center gap-1.5 text-xs text-severity-good">
-            <Check size={14} aria-hidden="true" />
-            {test.label}
-          </p>
-        )}
-        {test.state === "error" && (
-          <p role="alert" className="flex items-start gap-1.5 text-xs text-severity-high max-h-24 overflow-y-auto">
-            <X size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
-            <span className="break-words">{test.message}</span>
-          </p>
-        )}
-
-        <div className="flex gap-2">
-          {option !== "public" && (
+          {test.state === "ok" && (
+            <p role="status" className="flex items-center gap-1.5 text-xs text-severity-good">
+              <Check size={14} aria-hidden="true" />
+              {test.label}
+            </p>
+          )}
+          {test.state === "error" && (
+            <p role="alert" className="flex items-start gap-1.5 text-xs text-severity-high max-h-24 overflow-y-auto">
+              <X size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="break-words">{test.message}</span>
+            </p>
+          )}
+          <div className="flex gap-2">
             <button
               type="button"
               onClick={() => void runTest()}
               disabled={test.state === "checking"}
-              className="flex-1 inline-flex items-center justify-center gap-2 text-sm font-medium rounded-lg px-4 min-h-[44px] border border-hairline-strong bg-surface-1 shadow-(--shadow-sm) hover:border-bitcoin/40 text-foreground disabled:opacity-40 transition-colors cursor-pointer"
+              className="flex-1 inline-flex items-center justify-center gap-2 text-sm font-medium rounded-lg px-4 min-h-[44px] border border-hairline-strong bg-surface-1 shadow-(--shadow-sm) hover:border-bitcoin/40 text-foreground disabled:opacity-60 transition-colors cursor-pointer"
             >
               {test.state === "checking" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
               {test.state === "checking" && test.tor !== undefined
                 ? t("native.tor.connecting", { progress: test.tor, defaultValue: "Connecting to Tor: {{progress}}%" })
                 : t("native.setup.test", { defaultValue: "Test connection" })}
             </button>
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={test.state !== "ok"}
+              className="flex-1 text-sm font-semibold rounded-lg px-4 min-h-[44px] bg-bitcoin hover:bg-bitcoin/90 text-black disabled:opacity-40 disabled:hover:bg-bitcoin disabled:cursor-not-allowed transition-colors cursor-pointer"
+            >
+              {changing ? t("native.setup.saveChange", { defaultValue: "Save" }) : t("native.setup.save", { defaultValue: "Save and continue" })}
+            </button>
+          </div>
+          {test.state !== "ok" && test.state !== "checking" && (
+            <p className="text-center text-xs text-muted">{t("native.setup.saveNeedsTest", { defaultValue: "Test the connection to continue." })}</p>
           )}
-          <button
-            type="button"
-            onClick={() => void save()}
-            disabled={!canSave}
-            className="flex-1 text-sm font-semibold rounded-lg px-4 min-h-[44px] bg-bitcoin hover:bg-bitcoin/90 text-black disabled:opacity-40 disabled:hover:bg-bitcoin disabled:cursor-not-allowed transition-colors cursor-pointer"
-          >
-            {changing ? t("native.setup.saveChange", { defaultValue: "Save" }) : t("native.setup.save", { defaultValue: "Save and continue" })}
-          </button>
-        </div>
-        {!canSave && (
-          <p className="text-center text-xs text-muted">
-            {option === "public"
-              ? t("native.setup.saveNeedsAccept", { defaultValue: "Tick the box above to continue." })
-              : t("native.setup.saveNeedsTest", { defaultValue: "Test the connection to continue." })}
-          </p>
-        )}
         </div>
       </SheetPanel>
     </div>
+  );
+}
+
+/** Long onion hosts shortened to stay on one line: "mempoolhqx...onion". */
+function shortHost(host: string): string {
+  return host.length > 22 && host.endsWith(".onion") ? `${host.slice(0, 10)}\u2026onion` : host;
+}
+
+/**
+ * The answer to both questions as one picture: this device, the Tor hop when there
+ * is one, the server, and what the server learns. Updates as the choices change.
+ */
+function RouteLine({
+  device: Device,
+  deviceLabel,
+  hop,
+  serverIcon: ServerIcon,
+  serverLabel,
+  tone,
+  note,
+  mono,
+}: {
+  device: typeof Server;
+  deviceLabel: string;
+  hop: string | null;
+  serverIcon: typeof Server;
+  serverLabel: string;
+  tone: "good" | "muted" | "warn";
+  note: string;
+  /** The server label is a host name */
+  mono: boolean;
+}) {
+  // Through Tor: a dashed line (wrapped in Tor); direct: solid, amber when the server sees the IP address
+  const line = `mt-5 flex-1 min-w-2 border-t ${hop ? "border-dashed border-bitcoin/60" : tone === "warn" ? "border-severity-medium/70" : "border-hairline-strong"}`;
+  const NoteIcon = tone === "good" ? Check : tone === "warn" ? AlertTriangle : Eye;
+  return (
+    <div className="rounded-xl border border-hairline bg-surface-inset/60 px-3 sm:px-4 pt-4 pb-3.5 space-y-3" data-testid="route-line">
+      <div className="flex items-start" aria-hidden="true">
+        <Hop icon={Device} label={deviceLabel} />
+        <span className={line} />
+        {hop && <Hop key="tor" icon={Shield} label={hop} accent appear />}
+        {hop && <span className={line} />}
+        <Hop icon={ServerIcon} label={serverLabel} mono={mono} />
+      </div>
+      <p className={`flex items-start gap-2 text-xs leading-relaxed ${tone === "good" ? "text-severity-good" : tone === "warn" ? "text-foreground" : "text-muted"}`}>
+        <NoteIcon size={14} className={`shrink-0 mt-px ${tone === "warn" ? "text-severity-medium" : ""}`} aria-hidden="true" />
+        <span>{note}</span>
+      </p>
+    </div>
+  );
+}
+
+function Hop({ icon: Icon, label, accent, mono, appear }: { icon: typeof Server; label: ReactNode; accent?: boolean; mono?: boolean; appear?: boolean }) {
+  return (
+    <motion.span
+      initial={appear ? { opacity: 0, scale: 0.85 } : false}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.18, ease: "easeOut" }}
+      className="flex flex-col items-center gap-1.5 w-[28%] max-w-28 shrink-0"
+    >
+      <span
+        className={`grid place-items-center size-10 rounded-full border ${
+          accent ? "border-bitcoin/60 bg-bitcoin/10 text-bitcoin" : "border-hairline-strong bg-surface-1 text-foreground"
+        }`}
+      >
+        <Icon size={18} />
+      </span>
+      <span className={`max-w-full line-clamp-2 text-center text-[11px] leading-snug text-muted text-balance ${mono ? "font-mono break-all" : ""}`}>{label}</span>
+    </motion.span>
   );
 }
 
@@ -650,32 +669,36 @@ function BackendSetupDialog() {
  */
 export function NativeBackendSettings() {
   const { t } = useTranslation();
-  const choice = useSyncExternalStore(backendChoiceStore.subscribe, backendChoiceStore.getSnapshot, () => null);
-  const api = useSyncExternalStore(customApiStore.subscribe, customApiStore.getSnapshot, () => null);
-  const proxy = useSyncExternalStore(proxyStore.subscribe, proxyStore.getSnapshot, () => null);
-  const electrum = choice === "custom" && isElectrumUrl(api ?? "");
-  const label = electrum
-    ? t("native.setup.electrumTitle", { defaultValue: "Electrum server" })
-    : choice === "custom"
-      ? t("native.setup.customTitle", { defaultValue: "My own node (recommended)" })
-      : choice === "tor"
-        ? t("native.setup.torTitle", { defaultValue: "Through Tor" })
-        : t("native.setup.publicTitle", { defaultValue: "Public mempool.space" });
-  const via = proxy === BUILTIN_TOR_PROXY ? t("native.tor.builtin", { defaultValue: "Built-in Tor" }) : proxy;
-  const detail =
-    choice === "tor" || electrum ? (api ?? "mempool.space onion") + (via ? ` via ${via}` : "") : choice === "custom" ? api : null;
-  const Icon = electrum ? Network : choice === "custom" ? Server : choice === "tor" ? Shield : Globe;
+  const setup = useSavedSetup();
+  const server = setup?.server ?? "public";
+  const route = setup?.route ?? "direct";
+  const label =
+    server === "mempool"
+      ? t("native.setup.mempoolTitle", { defaultValue: "My own mempool" })
+      : server === "electrum"
+        ? t("native.setup.electrumTitle", { defaultValue: "My own Electrum server" })
+        : "mempool.space";
+  const via =
+    route === "builtin"
+      ? t("native.tor.builtin", { defaultValue: "Built-in Tor" })
+      : route === "external"
+        ? (setup?.proxy ?? "")
+        : t("native.setup.direct", { defaultValue: "Direct" });
+  const host = server === "public" ? (route === "direct" ? "mempool.space" : t("native.setup.publicOnion", { defaultValue: "mempool.space onion" })) : (setup?.url ?? "");
+  const Icon = server === "public" ? Globe : server === "electrum" ? Zap : Server;
   return (
     <button
       type="button"
       onClick={reopenBackendSetup}
       className="w-full flex items-center gap-3 rounded-xl border border-card-border bg-surface-inset/60 px-4 py-3 min-h-[56px] text-left hover:border-bitcoin/40 transition-colors cursor-pointer"
     >
-      <Icon size={18} className={`shrink-0 ${choice === "public" ? "text-severity-medium" : "text-severity-good"}`} aria-hidden="true" />
+      <Icon size={18} className={`shrink-0 ${server === "public" && route === "direct" ? "text-severity-medium" : "text-severity-good"}`} aria-hidden="true" />
       <span className="flex-1 min-w-0">
         <span className="block text-[11px] font-medium uppercase tracking-wider text-muted">{t("native.settings.backend", { defaultValue: "Backend" })}</span>
         <span className="block text-sm text-foreground">{label}</span>
-        {detail && <span className="block text-xs text-muted font-mono truncate">{detail}</span>}
+        <span className="block text-xs text-muted truncate">
+          <span className="font-mono">{host}</span>, {via}
+        </span>
       </span>
       <span className="shrink-0 text-xs font-medium text-bitcoin">{t("native.settings.changeShort", { defaultValue: "Change" })}</span>
     </button>
@@ -742,7 +765,7 @@ const ORBOT_LINKS = [
   { key: "native.setup.orbotGithub", label: "GitHub releases", url: "https://github.com/guardianproject/orbot-android/releases" },
 ] as const;
 
-/** Android: Tor comes from Orbot until built-in Tor ships (roadmap 6.5b). */
+/** Android, External Tor: Orbot's SOCKS proxy (roadmap 6.5b). */
 function OrbotGuide() {
   const { t } = useTranslation();
   return (
