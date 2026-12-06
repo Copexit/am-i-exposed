@@ -199,7 +199,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -207,8 +207,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # One universal APK (all ABIs); release build, signed below
-      - run: pnpm tauri android build --apk
+      # One APK for real phones (64- and 32-bit ARM; x86 is emulators only); signed below
+      - run: pnpm tauri android build --apk --target aarch64 armv7
 
       # Release keystore from secrets (base64 .jks + passwords). Without it the
       # APK stays unsigned: kept as a workflow artifact, never attached to a release.
