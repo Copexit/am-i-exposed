@@ -2,6 +2,7 @@
 use tauri::Manager;
 
 mod boltzmann;
+mod electrum;
 mod entity;
 mod http;
 mod integrations;
@@ -71,6 +72,8 @@ pub fn run() {
         // External requests (the user's backend, Observatory APIs) go through Rust:
         // no CORS or mixed-content limits, optional SOCKS5 proxy for Tor.
         .manage(http::Http::default())
+        // Electrum servers (roadmap 6.8): pooled TCP/TLS connections, same proxy rule
+        .manage(electrum::Electrum::default())
         // Encrypted store (SQLCipher) for saved wallets, bookmarks, history, cache
         .manage(store::Store::default())
         // Entity data memory-mapped in Rust; the matching logic stays in TypeScript
@@ -86,6 +89,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             http::http_fetch,
             http::http_cancel,
+            electrum::electrum_call,
             boltzmann::boltzmann_compute,
             boltzmann::boltzmann_cancel,
             integrations::startup_link,

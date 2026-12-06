@@ -41,6 +41,7 @@ dependencies = [
  "reqwest 0.12.28",
  "reqwest 0.13.5",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -57,6 +58,8 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "tokio",
+ "tokio-rustls",
+ "webpki-roots",
  "windows-registry",
 ]
 

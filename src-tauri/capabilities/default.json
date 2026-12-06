@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: HTTP to the backend the user configures (http_fetch), external links, menu, window control, save dialogs (fs writes only to the picked path)",
+  "description": "Main window: HTTP to the backend the user configures (http_fetch) or Electrum server (electrum_call), external links, menu, window control, save dialogs (fs writes only to the picked path)",
   "windows": [
     "main"
   ],
@@ -9,6 +9,7 @@
     "core:default",
     "allow-http-fetch",
     "allow-http-cancel",
+    "allow-electrum-call",
     "core:app:allow-exit",
     "core:window:allow-show",
     "core:window:allow-set-focus",

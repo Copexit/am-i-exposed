@@ -135,6 +135,12 @@ export function installNativeFetch(): void {
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const configured = parseBackendChoice(readStorage(BACKEND_CHOICE_KEY)) !== null;
+    // Electrum server backend (ssl:// or tcp://): mempool-style answers built from Electrum calls
+    if (/^(ssl|tcp):\/\//i.test(url)) {
+      if (!configured) throw new TypeError("No backend configured yet: choose one in the first-run window");
+      const { electrumFetch } = await import("@/lib/api/electrum");
+      return electrumFetch(url, init, normalizeSocksProxy(readStorage(SOCKS_PROXY_KEY)));
+    }
     const route = routeFetch(url, window.location.origin, configured, setupOrigins);
     if (route === "web") return webFetch(input, init);
     if (route === "block") {

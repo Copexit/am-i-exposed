@@ -143,7 +143,7 @@ export function Results(props: ResultsProps) {
   }, []);
 
   const explorerUrl = `${config.explorerUrl}/${inputType === "txid" ? "tx" : "address"}/${encodeURIComponent(query)}`;
-  const explorerLabel = customApiUrl
+  const explorerLabel = customApiUrl && config.explorerUrl
     ? t("results.viewOnCustom", { hostname: new URL(config.explorerUrl).hostname, defaultValue: "View on {{hostname}}" })
     : isUmbrel
       ? t("results.viewOnLocal", { defaultValue: "View on local mempool" })
@@ -258,7 +258,7 @@ export function Results(props: ResultsProps) {
           result={result}
           txBreakdown={txBreakdown}
           durationMs={durationMs}
-          explorerUrl={local ? null : explorerUrl}
+          explorerUrl={local || (customApiUrl && !config.explorerUrl) ? null : explorerUrl}
           explorerLabel={explorerLabel}
           mempoolBaseUrl={config.mempoolBaseUrl}
           findingCount={vm.visible.length}

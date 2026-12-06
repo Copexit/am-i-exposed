@@ -2,11 +2,13 @@
 
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, Check, Globe, Loader2, Server, Shield, X } from "lucide-react";
+import { AlertTriangle, Check, Globe, Loader2, Network, Server, Shield, X } from "lucide-react";
 import { SheetPanel } from "./SheetPanel";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
-import { normalizeApiUrl } from "@/lib/api/normalize-api-url";
+import { isElectrumUrl, normalizeApiUrl, normalizeBackendUrl, normalizeElectrumUrl } from "@/lib/api/normalize-api-url";
+import { ELECTRUM_TLS_EVENT, createElectrumBackend, nativeTransport, parseTlsError, setElectrumPin } from "@/lib/api/electrum";
+import { chainFromGenesis } from "@/lib/api/backend-network";
 import { abortSignalTimeout } from "@/lib/abort-signal";
 import { detectBackendChain, isSupportedChain } from "@/lib/api/backend-network";
 import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
@@ -35,7 +37,7 @@ export const backendChoiceStore = createLocalStorageStore<BackendChoice | null>(
   (v) => v ?? "",
 );
 export const proxyStore = createLocalStorageStore<string | null>(SOCKS_PROXY_KEY, null, normalizeSocksProxy, (v) => v ?? "");
-export const customApiStore = createLocalStorageStore<string | null>(CUSTOM_API_KEY, null, normalizeApiUrl, (v) => v ?? "");
+export const customApiStore = createLocalStorageStore<string | null>(CUSTOM_API_KEY, null, normalizeBackendUrl, (v) => v ?? "");
 
 // "Change backend": the window opens over the running app; the current choice stays until a new one is saved
 let reopened = false;
@@ -57,7 +59,26 @@ export function reopenBackendSetup(): void {
   setReopened(true);
 }
 
-type Test = { state: "idle" } | { state: "checking" } | { state: "ok"; label: string } | { state: "error"; message: string };
+type Tofu = { kind: "untrusted" | "changed"; fingerprint: string; server: string };
+type Test =
+  | { state: "idle" }
+  | { state: "checking" }
+  | { state: "ok"; label: string }
+  | { state: "error"; message: string }
+  | ({ state: "tofu" } & Tofu);
+/** The window's options: an Electrum server is saved as a "custom" backend with an ssl:// or tcp:// URL. */
+type SetupOption = BackendChoice | "electrum";
+
+// A pinned Electrum server presented another certificate: reopen the window with the new fingerprint
+let tlsChange: Tofu | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener(ELECTRUM_TLS_EVENT, (e) => {
+    const detail = (e as CustomEvent<Tofu | undefined>).detail;
+    if (!detail || reopened || backendChoiceStore.getSnapshot() === null) return;
+    tlsChange = detail;
+    setReopened(true);
+  });
+}
 
 /**
  * First-run window of the native apps. Nothing external is requested until a
@@ -73,12 +94,26 @@ export function BackendSetup() {
 function BackendSetupDialog() {
   const { t } = useTranslation();
   const choice = useSyncExternalStore(backendChoiceStore.subscribe, backendChoiceStore.getSnapshot, () => "public" as const);
-  const [option, setOption] = useState<BackendChoice>(() => backendChoiceStore.getSnapshot() ?? "custom");
-  const [url, setUrl] = useState(() => (backendChoiceStore.getSnapshot() === "custom" ? (customApiStore.getSnapshot() ?? "") : ""));
+  const [option, setOption] = useState<SetupOption>(() => {
+    const saved = backendChoiceStore.getSnapshot();
+    return saved === "custom" && isElectrumUrl(customApiStore.getSnapshot() ?? "") ? "electrum" : (saved ?? "custom");
+  });
+  const [url, setUrl] = useState(() => {
+    const api = customApiStore.getSnapshot() ?? "";
+    return backendChoiceStore.getSnapshot() === "custom" && !isElectrumUrl(api) ? api : "";
+  });
+  const [electrumUrl, setElectrumUrl] = useState(() => {
+    const api = customApiStore.getSnapshot() ?? "";
+    return isElectrumUrl(api) ? api : "";
+  });
   const [onionUrl, setOnionUrl] = useState(ONION_API);
   const [proxy, setProxy] = useState(() => proxyStore.getSnapshot() ?? DEFAULT_PROXY);
   const [accepted, setAccepted] = useState(false);
-  const [test, setTest] = useState<Test>({ state: "idle" });
+  const [test, setTest] = useState<Test>(() => {
+    const change = tlsChange;
+    tlsChange = null;
+    return change ? { state: "tofu", ...change } : { state: "idle" };
+  });
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const sheet = useRef<(() => void) | null>(null);
@@ -99,12 +134,52 @@ function BackendSetupDialog() {
   useFocusTrap(ref, open);
   if (!open) return null;
 
-  const pick = (o: BackendChoice) => {
+  const pick = (o: SetupOption) => {
     setOption(o);
     setTest({ state: "idle" });
   };
 
+  const electrumOnion = /\.onion:\d+$/.test(normalizeElectrumUrl(electrumUrl) ?? "");
+
+  async function testElectrum(): Promise<void> {
+    const server = normalizeElectrumUrl(electrumUrl);
+    if (!server) {
+      setTest({ state: "error", message: t("native.setup.electrumInvalid", { defaultValue: "Enter an Electrum server as ssl://host:50002 or tcp://host:50001" }) });
+      return;
+    }
+    let p: string | null = null;
+    if (electrumOnion) {
+      p = normalizeSocksProxy(proxy);
+      if (!p) {
+        setTest({ state: "error", message: t("native.setup.invalidProxy", { defaultValue: "Enter a SOCKS5 proxy such as socks5h://127.0.0.1:9050" }) });
+        return;
+      }
+    }
+    setTest({ state: "checking" });
+    const backend = createElectrumBackend(nativeTransport(server, p));
+    try {
+      const height = await backend.tipHeight();
+      const chain = chainFromGenesis((await backend.chain()).genesis);
+      const net = chain && isSupportedChain(chain) ? NETWORK_CONFIG[chain].label : t("native.setup.unknownNetwork", { defaultValue: "unknown network" });
+      setTest({
+        state: "ok",
+        label: t("native.setup.connected", { network: net, height: height.toLocaleString(), defaultValue: "Connected: {{network}}, block {{height}}" }),
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      const tls = parseTlsError(detail);
+      if (tls) setTest({ state: "tofu", ...tls, server });
+      else setTest({ state: "error", message: t("native.setup.failed", { detail, defaultValue: "Connection failed: {{detail}}" }) });
+    }
+  }
+
+  function trustCertificate(tofu: Tofu): void {
+    setElectrumPin(tofu.server, tofu.fingerprint);
+    void testElectrum();
+  }
+
   async function runTest(): Promise<void> {
+    if (option === "electrum") return testElectrum();
     const api = normalizeApiUrl(option === "tor" ? onionUrl : url);
     if (!api) {
       setTest({ state: "error", message: t("native.setup.invalidUrl", { defaultValue: "Enter a full http:// or https:// API address, e.g. http://umbrel.local:3006/api" }) });
@@ -145,6 +220,17 @@ function BackendSetupDialog() {
   }
 
   function save(): void {
+    if (option === "electrum") {
+      const server = normalizeElectrumUrl(electrumUrl);
+      if (!server) return;
+      const p = electrumOnion ? normalizeSocksProxy(proxy) : null;
+      if (p) proxyStore.set(p);
+      else proxyStore.remove();
+      customApiStore.set(server);
+      backendChoiceStore.set("custom");
+      window.location.reload();
+      return;
+    }
     if (option === "public") {
       customApiStore.remove();
       proxyStore.remove();
@@ -160,12 +246,18 @@ function BackendSetupDialog() {
   }
 
   const canSave = option === "public" ? accepted : test.state === "ok";
-  const options: { id: BackendChoice; icon: typeof Server; title: string; desc: string }[] = [
+  const options: { id: SetupOption; icon: typeof Server; title: string; desc: string }[] = [
     {
       id: "custom",
       icon: Server,
       title: t("native.setup.customTitle", { defaultValue: "My own node (recommended)" }),
       desc: t("native.setup.customDesc", { defaultValue: "A mempool instance on your node (Umbrel, Start9, a home server). Lookups go only to your node." }),
+    },
+    {
+      id: "electrum",
+      icon: Network,
+      title: t("native.setup.electrumTitle", { defaultValue: "Electrum server" }),
+      desc: t("native.setup.electrumDesc", { defaultValue: "Your node's electrs or Fulcrum, when it has no mempool instance. Lookups go only to that server." }),
     },
     {
       id: "tor",
@@ -274,6 +366,78 @@ function BackendSetupDialog() {
               })}
             </span>
           </label>
+        )}
+
+        {option === "electrum" && (
+          <div className="space-y-3">
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-foreground">{t("native.setup.electrumLabel", { defaultValue: "Electrum server" })}</span>
+              <input
+                type="text"
+                value={electrumUrl}
+                onChange={(e) => {
+                  setElectrumUrl(e.target.value);
+                  setTest({ state: "idle" });
+                }}
+                placeholder="ssl://umbrel.local:50002"
+                spellCheck={false}
+                autoCapitalize="off"
+                className={inputClass}
+              />
+              <span className="block text-xs text-muted">
+                {t("native.setup.electrumHint", {
+                  defaultValue:
+                    "ssl://host:50002 (encrypted) or tcp://host:50001 (only on your own network). An .onion address goes through the Tor proxy below. Electrum has no fiat prices, address autocomplete or pre-broadcast check, so those are not available.",
+                })}
+              </span>
+            </label>
+            {electrumOnion && (
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-foreground">{t("native.setup.proxyLabel", { defaultValue: "Tor SOCKS5 proxy" })}</span>
+                <input
+                  type="text"
+                  value={proxy}
+                  onChange={(e) => {
+                    setProxy(e.target.value);
+                    setTest({ state: "idle" });
+                  }}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  className={inputClass}
+                />
+              </label>
+            )}
+          </div>
+        )}
+
+        {test.state === "tofu" && (
+          <div role="alert" className="rounded-xl border border-severity-medium/40 bg-severity-medium/10 p-3 space-y-3 text-sm text-foreground">
+            <div className="flex items-start gap-2">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-severity-medium" aria-hidden="true" />
+              <p className="leading-relaxed">
+                {test.kind === "changed"
+                  ? t("native.setup.tofuChanged", {
+                      defaultValue:
+                        "This server's certificate changed since it was trusted. A reinstalled server explains it; otherwise someone may be intercepting the connection. Compare the new fingerprint with the one your server shows before trusting it.",
+                    })
+                  : t("native.setup.tofuNew", {
+                      defaultValue:
+                        "This server's certificate is self-signed, which is normal for a personal electrs or Fulcrum server. Compare its fingerprint with the one your server shows, then trust it. It is remembered, and the app asks again if it ever changes.",
+                    })}
+              </p>
+            </div>
+            <p className="text-xs text-muted">
+              {t("native.setup.tofuFingerprint", { defaultValue: "SHA-256 fingerprint" })}
+              <span className="block font-mono text-foreground break-all">{test.fingerprint.match(/.{2}/g)?.join(":")}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => trustCertificate(test)}
+              className="w-full text-sm font-medium rounded-lg px-4 py-3 border border-severity-medium/50 hover:bg-severity-medium/10 text-foreground transition-colors cursor-pointer"
+            >
+              {t("native.setup.tofuTrust", { defaultValue: "Trust this certificate" })}
+            </button>
+          </div>
         )}
 
         {option === "tor" && (
@@ -392,14 +556,17 @@ export function NativeBackendSettings() {
   const choice = useSyncExternalStore(backendChoiceStore.subscribe, backendChoiceStore.getSnapshot, () => null);
   const api = useSyncExternalStore(customApiStore.subscribe, customApiStore.getSnapshot, () => null);
   const proxy = useSyncExternalStore(proxyStore.subscribe, proxyStore.getSnapshot, () => null);
-  const label =
-    choice === "custom"
+  const electrum = choice === "custom" && isElectrumUrl(api ?? "");
+  const label = electrum
+    ? t("native.setup.electrumTitle", { defaultValue: "Electrum server" })
+    : choice === "custom"
       ? t("native.setup.customTitle", { defaultValue: "My own node (recommended)" })
       : choice === "tor"
         ? t("native.setup.torTitle", { defaultValue: "Through Tor" })
         : t("native.setup.publicTitle", { defaultValue: "Public mempool.space" });
-  const detail = choice === "tor" ? (api ?? "mempool.space onion") + (proxy ? ` via ${proxy}` : "") : choice === "custom" ? api : null;
-  const Icon = choice === "custom" ? Server : choice === "tor" ? Shield : Globe;
+  const detail =
+    choice === "tor" || electrum ? (api ?? "mempool.space onion") + (proxy ? ` via ${proxy}` : "") : choice === "custom" ? api : null;
+  const Icon = electrum ? Network : choice === "custom" ? Server : choice === "tor" ? Shield : Globe;
   return (
     <button
       type="button"

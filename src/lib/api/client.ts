@@ -1,5 +1,6 @@
 import { createCachedMempoolClient } from "./cached-client";
 import { createMempoolClient } from "./mempool";
+import { isElectrumUrl } from "./normalize-api-url";
 import type { NetworkConfig } from "@/lib/bitcoin/networks";
 import { IS_NATIVE } from "@/lib/platform";
 import { withEntityPrefetch } from "@/lib/analysis/entity-filter/native-entity";
@@ -46,7 +47,8 @@ export function isLocalApi(url: string): boolean {
  * on large addresses). Hosted mempool.space keeps the default 15s timeout.
  */
 export function createApiClient(config: NetworkConfig, signal?: AbortSignal, { fresh = false } = {}) {
-  const local = isLocalApi(config.mempoolBaseUrl);
+  // Electrum servers build each answer from several calls (parent txs, headers): local timeouts
+  const local = isLocalApi(config.mempoolBaseUrl) || isElectrumUrl(config.mempoolBaseUrl);
   const timeoutMs = local ? LOCAL_TIMEOUT_MS : HOSTED_TIMEOUT_MS;
   const retryTimeouts = !local;
   // `fresh`: bypass the response cache (a saved wallet's quick refresh needs current data)

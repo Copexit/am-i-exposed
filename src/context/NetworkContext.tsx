@@ -30,6 +30,7 @@ import {
 } from "@/lib/api/backend-network";
 import { idbChainStore } from "@/lib/api/idb-cache";
 import { IS_NATIVE, nativeOnionDefault } from "@/lib/platform";
+import { isElectrumUrl } from "@/lib/api/normalize-api-url";
 
 /**
  * Which network the app runs on. A self-hosted backend (Umbrel / StartOS, or a
@@ -169,7 +170,8 @@ export function resolveNetworkConfig(
     return {
       ...baseConfig,
       mempoolBaseUrl: customUrl,
-      explorerUrl: customUrl.replace(/\/api\/?$/, ""),
+      // An Electrum server has no explorer pages: links fall back to mempool.space (with the leave prompt)
+      explorerUrl: isElectrumUrl(customUrl) ? "" : customUrl.replace(/\/api\/?$/, ""),
     };
   }
   // Priority 2: Umbrel detected - always route through /api

@@ -1,3 +1,5 @@
+import { IS_NATIVE } from "@/lib/platform";
+
 /**
  * Validate and normalize a user-entered custom mempool API URL.
  *
@@ -17,4 +19,21 @@ export function normalizeApiUrl(input: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** A stored backend URL: mempool API, or in the native apps also an Electrum server (ssl:// / tcp://). */
+export function normalizeBackendUrl(input: string): string | null {
+  return normalizeApiUrl(input) ?? (IS_NATIVE ? normalizeElectrumUrl(input) : null);
+}
+
+export function isElectrumUrl(url: string): boolean {
+  return /^(ssl|tcp):\/\//i.test(url);
+}
+
+/** Electrum server: `ssl://host:port` / `tcp://host:port` (port required), lowercased, or null. */
+export function normalizeElectrumUrl(input: string): string | null {
+  const m = /^(ssl|tcp):\/\/([a-z0-9.-]+|\[[0-9a-f:]+\]):(\d{1,5})\/?$/i.exec(input.trim());
+  const [, scheme, host, port] = m ?? [];
+  if (!scheme || !host || !port || +port < 1 || +port > 65535) return null;
+  return `${scheme.toLowerCase()}://${host.toLowerCase()}:${+port}`;
 }
