@@ -140,6 +140,25 @@ jobs:
           # latest.json is built by the publish job, after every file exists (Android included)
           includeUpdaterJson: false
 
+      # tauri-action uploads no .sig without its own latest.json: upload them here, each named
+      # after its release asset (publish verifies them and builds latest.json from them)
+      - name: Upload updater signatures
+        if: startsWith(github.ref, 'refs/tags/v') && env.TAURI_CONFIG != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p sigs
+          for f in src-tauri/target/release/bundle/appimage/*.AppImage.sig src-tauri/target/release/bundle/nsis/*-setup.exe.sig src-tauri/target/release/bundle/msi/*.msi.sig; do
+            if [ -f "$f" ]; then cp "$f" sigs/; fi
+          done
+          # The macOS updater bundle is uploaded as <name>_universal.app.tar.gz
+          for f in src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig; do
+            if [ -f "$f" ]; then cp "$f" "sigs/$(basename "$f" .app.tar.gz.sig)_universal.app.tar.gz.sig"; fi
+          done
+          ls sigs
+          gh release upload "$GITHUB_REF_NAME" sigs/* --clobber --repo "$GITHUB_REPOSITORY"
+
       # Manual runs: build only, keep the bundles as workflow artifacts
       - name: Build
         if: "!startsWith(github.ref, 'refs/tags/v')"
