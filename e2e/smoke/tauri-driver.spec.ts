@@ -117,6 +117,9 @@ async function waitFor<T>(what: string, fn: () => Promise<T | null | undefined |
   }
 }
 
+/** The first displayed match, waited for (sheets animate in); the error names the selector. */
+const one = (selector: string, ms = 15_000) => waitFor(selector, async () => (await find(selector))[0], ms);
+
 const click = (id: string) => wd("POST", `/session/${session}/element/${id}/click`, {});
 const type = async (id: string, text: string) => {
   await wd("POST", `/session/${session}/element/${id}/clear`, {});
@@ -157,9 +160,9 @@ test("launch, first-run backend window, one scan", async () => {
     sawBackend = true;
     console.log(`step ${step}: backend window`);
     // Tor is preselected on first run: pick the own node
-    await click((await find("//*[@role='radio'][contains(normalize-space(), 'My own node')]"))[0]!);
-    await type((await find("input[placeholder='http://umbrel.local:3006/api']"))[0]!, backend);
-    await click((await find(button("Test connection")))[0]!);
+    await click(await one("//*[@role='radio'][contains(normalize-space(), 'My own node')]"));
+    await type((await one("input[placeholder='http://umbrel.local:3006/api']")), backend);
+    await click((await one(button("Test connection"))));
     // The first status line with text: the result (or the error, shown in the failure)
     const result = await waitFor("connection test", async () => {
       for (const id of await find("[role='status'], [role='alert']")) {
@@ -170,13 +173,13 @@ test("launch, first-run backend window, one scan", async () => {
     });
     console.log(`step ${step}: test result: ${result}`);
     expect(result).toContain("block 880,000");
-    await click((await find(button("Save and continue")))[0]!);
+    await click((await one(button("Save and continue"))));
     await new Promise((r) => setTimeout(r, 1500));
   }
   expect(sawBackend).toBe(true);
 
-  await type((await find("[data-testid='address-input']"))[0]!, LEGACY_TX);
-  await click((await find("[data-testid='scan-button']"))[0]!);
+  await type((await one("[data-testid='address-input']")), LEGACY_TX);
+  await click((await one("[data-testid='scan-button']")));
   const score = await waitFor("score", async () => (await find("[data-testid='score-display'][data-grade]"))[0], 90_000);
   const grade = await wd<string>("GET", `/session/${session}/element/${score}/attribute/data-grade`);
   console.log(`grade ${grade}`);
