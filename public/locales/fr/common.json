@@ -4019,7 +4019,6 @@
   "native.torScreen.stageContact": "Contact du réseau Tor",
   "native.torScreen.stageDirectory": "Téléchargement de l'annuaire du réseau",
   "native.torScreen.stageCircuit": "Création d'un circuit privé",
-  "native.torScreen.failed": "Tor n'a pas pu se connecter",
   "native.torScreen.retry": "Réessayer maintenant",
   "native.torScreen.useWithoutTor": "Utiliser sans Tor",
   "native.torScreen.otherBackend": "Choisir un autre backend",
@@ -4047,5 +4046,14 @@
   "native.watch.tray.desc": "Fermer la fenêtre la masque ; l'icône de la zone de notification la rouvre ou quitte l'app. Désactivé : fermer la fenêtre quitte l'app.",
   "native.watch.autostart.title": "Démarrer à l'ouverture de session (masqué dans la zone de notification)",
   "native.watch.autostart.desc": "Les portefeuilles surveillés sont vérifiés dès l'ouverture de session. La fenêtre s'ouvre depuis l'icône de la zone de notification.",
-  "native.watch.keyNote": "La surveillance garde la clé publique de ce portefeuille (xpub) dans le stockage chiffré de l'app, pour pouvoir le vérifier à nouveau. Arrête la surveillance pour la supprimer."
+  "native.watch.keyNote": "La surveillance garde la clé publique de ce portefeuille (xpub) dans le stockage chiffré de l'app, pour pouvoir le vérifier à nouveau. Arrête la surveillance pour la supprimer.",
+  "native.settings.groupConnection": "Connexion",
+  "native.settings.groupPrivacy": "Confidentialité et sécurité",
+  "native.settings.groupSystem": "Système",
+  "native.settings.groupGeneral": "Général",
+  "native.settings.groupData": "Données sur cet appareil",
+  "native.lock.mismatch": "Les phrases secrètes ne correspondent pas",
+  "native.lock.createButton": "Définir la phrase secrète",
+  "native.setup.saveChange": "Enregistrer",
+  "native.lock.hintMobile": "Utilisez l'empreinte, le visage ou le verrouillage de l'écran."
 }

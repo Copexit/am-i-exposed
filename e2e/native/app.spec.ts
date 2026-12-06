@@ -1,5 +1,5 @@
 import { test as base, expect, type Page } from "@playwright/test";
-import { CUSTOM_BACKEND, mockTauri } from "./tauri-mock";
+import { CUSTOM_BACKEND, TOR_READY, mockTauri, torAt, torFailed } from "./tauri-mock";
 
 // Native build (out-native/): see playwright.config.ts and tauri-mock.ts
 const LEGACY_TX = "0b6461de422c46a221db99608fcbe0326e4f2325ebf2a47c9faf660ed61ee6a4";
@@ -41,9 +41,11 @@ test("first run: backend window, nothing requested before a backend is tested", 
   expect(await ipcLog(page)).not.toContain("http_fetch");
 
   await dialog.getByRole("radio", { name: /My own node/ }).click();
-  await dialog.getByPlaceholder("http://umbrel.local:3006/api").fill("http://node.test:3006/api");
+  const url = dialog.getByPlaceholder("http://umbrel.local:3006/api");
+  await url.fill("http://node.test:3006/api");
   await expect(dialog.getByRole("button", { name: "Save and continue" })).toBeDisabled();
-  await dialog.getByRole("button", { name: "Test connection" }).click();
+  // Enter in the address field tests it
+  await url.press("Enter");
   await expect(dialog.getByRole("status")).toContainText("block 880,000");
   await dialog.getByRole("button", { name: "Save and continue" }).click();
 
@@ -109,6 +111,100 @@ test("app lock: the gate opens only with the passphrase", async ({ page }) => {
   await expect(page.locator("[data-testid='address-input']")).toBeVisible();
 });
 
+test.describe("built-in Tor screen", () => {
+  const TOR = { "ami-backend-choice": "tor", "ami-socks-proxy": "builtin-tor" };
+
+  test("shows the connection progress, then gets out of the way once Tor is ready", async ({ page }) => {
+    await mockTauri(page, { local: TOR, tor: [torAt(30), torAt(30), torAt(85), TOR_READY] });
+    await page.goto("/");
+    const screen = page.getByRole("dialog", { name: "Connecting to Tor" });
+    await expect(screen).toBeVisible();
+    await expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", /30|85/);
+    // Focus is inside the screen, not on the app waiting behind it
+    expect(await screen.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await expect(screen).toBeHidden({ timeout: 10_000 });
+    await expect(page.locator("[data-testid='address-input']")).toBeVisible();
+  });
+
+  test("Use without Tor asks first, then switches to the public backend", async ({ page }) => {
+    await mockTauri(page, { local: TOR, tor: [torAt(40)] });
+    await page.goto("/");
+    const screen = page.getByRole("dialog", { name: "Connecting to Tor" });
+    await screen.getByRole("button", { name: "Use without Tor" }).click();
+    await expect(screen.getByText(/mempool.space sees your IP address/)).toBeVisible();
+    // Keep waiting backs out of the question
+    await screen.getByRole("button", { name: "Keep waiting" }).click();
+    await expect(screen.getByRole("button", { name: "Connect directly" })).toHaveCount(0);
+    await screen.getByRole("button", { name: "Use without Tor" }).click();
+    await screen.getByRole("button", { name: "Connect directly" }).click();
+
+    await expect(page.locator("[data-testid='address-input']")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Connecting to Tor" })).toHaveCount(0);
+    expect(await page.evaluate(() => [localStorage.getItem("ami-backend-choice"), localStorage.getItem("ami-socks-proxy")])).toEqual(["public", null]);
+    expect(await ipcLog(page)).toContain("http_fetch");
+  });
+
+  test("failure: the error, Retry now, and Choose another backend", async ({ page }) => {
+    await mockTauri(page, { local: TOR, tor: [torFailed("network unreachable")] });
+    await page.goto("/");
+    const screen = page.getByRole("dialog", { name: "Tor is not connected" });
+    await expect(screen).toBeVisible();
+    await expect(screen.getByText("network unreachable")).toBeVisible();
+    const before = (await ipcLog(page)).filter((c) => c === "tor_start").length;
+    await screen.getByRole("button", { name: "Retry now" }).click();
+    await expect.poll(async () => (await ipcLog(page)).filter((c) => c === "tor_start").length).toBeGreaterThan(before);
+
+    await screen.getByRole("button", { name: "Choose another backend" }).click();
+    const setup = page.getByRole("dialog", { name: "Change backend" });
+    await expect(setup).toBeVisible();
+    await expect(setup.getByRole("radio", { name: /Through Tor/ })).toHaveAttribute("aria-checked", "true");
+    // Cancel goes back to the Tor screen, the backend unchanged
+    await page.keyboard.press("Escape");
+    await expect(setup).toBeHidden();
+    await expect(screen).toBeVisible();
+  });
+});
+
+test("first run: Electrum certificate question shows the fingerprint to compare", async ({ page }) => {
+  await mockTauri(page, { electrumError: `TLS_UNTRUSTED:${"ab".repeat(32)}` });
+  await page.goto("/");
+  const dialog = page.getByRole("dialog", { name: "Choose where blockchain data comes from" });
+  await dialog.getByRole("radio", { name: /Electrum server/ }).click();
+  await dialog.getByPlaceholder("ssl://umbrel.local:50002").fill("ssl://umbrel.local:50002");
+  await dialog.getByRole("button", { name: "Test connection" }).click();
+  const prompt = dialog.getByRole("alert");
+  await expect(prompt).toContainText("self-signed");
+  // Four lines of eight bytes
+  await expect(prompt.getByText(Array(8).fill("ab").join(":"), { exact: true })).toHaveCount(4);
+  await expect(prompt.getByRole("button", { name: "Trust this certificate" })).toBeInViewport();
+  await expect(dialog.getByRole("button", { name: "Save and continue" })).toBeDisabled();
+});
+
+test("no system keychain: the passphrase is created, with the mismatch explained", async ({ page }) => {
+  await mockTauri(page, { local: CUSTOM_BACKEND, storeOpenError: "no-keyring" });
+  await page.goto("/");
+  const lock = page.getByRole("dialog", { name: "Set a passphrase" });
+  await lock.getByLabel("Passphrase", { exact: true }).fill("correct horse battery");
+  await lock.getByLabel("Repeat the passphrase").fill("correct horse batter");
+  await expect(lock.getByText("The passphrases do not match")).toBeVisible();
+  await expect(lock.getByRole("button", { name: "Set the passphrase" })).toBeDisabled();
+});
+
+test("Settings: grouped, Escape closes it and focus returns", async ({ page }) => {
+  await mockTauri(page, { local: CUSTOM_BACKEND });
+  await page.goto("/");
+  const sidebar = page.getByRole("navigation", { name: "Main navigation" }).first();
+  await sidebar.getByRole("button", { name: "Settings" }).click();
+  const pane = page.getByRole("dialog", { name: "Settings" });
+  for (const group of ["Connection", "Privacy and security", "General", "Data on this device"]) {
+    await expect(pane.getByRole("heading", { name: group })).toBeVisible();
+  }
+  expect(await pane.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(pane).toBeHidden();
+  await expect(sidebar.getByRole("button", { name: "Settings" })).toBeFocused();
+});
+
 test.describe("phone width", () => {
   test.use({ viewport: { width: 390, height: 844 }, userAgent: ANDROID_UA, hasTouch: true, isMobile: true });
 
@@ -122,6 +218,20 @@ test.describe("phone width", () => {
     await expect(page.locator("nav[aria-label='Main navigation']:not(.native-tabbar)")).toBeHidden();
     await tabs.getByRole("button", { name: "Settings" }).click();
     await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  });
+
+  test("Settings reaches About (no sidebar on phones); Up is a 44px target", async ({ page }) => {
+    await mockTauri(page, { local: CUSTOM_BACKEND });
+    await page.goto("/");
+    await page.locator("nav.native-tabbar").getByRole("button", { name: "Settings" }).click();
+    const pane = page.getByRole("dialog", { name: "Settings" });
+    await pane.getByRole("button", { name: /About am-i.exposed/ }).click();
+    await expect(page.getByRole("dialog", { name: "am-i.exposed" })).toBeVisible();
+    await page.getByRole("button", { name: "Close" }).filter({ visible: true }).last().click();
+    const up = page.getByRole("button", { name: "Up", exact: true });
+    expect((await up.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await up.click();
+    await expect(pane).toBeHidden();
   });
 });
 

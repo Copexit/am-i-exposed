@@ -78,15 +78,30 @@ export function SwitchRow({ icon, title, desc, on, busy, onToggle, children }: {
   );
 }
 
-/** Settings rows of the apps: clear the clipboard after a copy, and the opt-in bitcoin: handler. */
-export function IntegrationsSettings() {
+/** Settings row of the apps: clear the clipboard after a copy. */
+export function ClipboardClearSetting() {
   const { t } = useTranslation();
   const clearOn = useSyncExternalStore(clipboardClearStore.subscribe, clipboardClearStore.getSnapshot, () => false);
+  if (!IS_NATIVE) return null;
+  return (
+    <SwitchRow
+      icon={<ClipboardX size={18} />}
+      title={t("native.clipboardClear.title", { defaultValue: "Clear the clipboard after copying" })}
+      desc={t("native.clipboardClear.desc", { defaultValue: "60 s after copying an address, txid or xpub, the clipboard is emptied, unless something else was copied since." })}
+      on={clearOn}
+      onToggle={() => clipboardClearStore.set(!clearOn)}
+    />
+  );
+}
+
+/** Settings row of the apps: the opt-in bitcoin: handler, where the system allows it. */
+export function BitcoinHandlerSetting() {
+  const { t } = useTranslation();
   const handlerOn = useSyncExternalStore(bitcoinHandlerStore.subscribe, bitcoinHandlerStore.getSnapshot, () => false);
   const handlerAvailable = useSyncExternalStore(noSubscribe, canHandleBitcoinLinks, () => false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (!IS_NATIVE) return null;
+  if (!IS_NATIVE || !handlerAvailable) return null;
 
   const toggleHandler = async () => {
     const next = !handlerOn;
@@ -104,30 +119,19 @@ export function IntegrationsSettings() {
   };
 
   return (
-    <>
-      <SwitchRow
-        icon={<ClipboardX size={18} />}
-        title={t("native.clipboardClear.title", { defaultValue: "Clear the clipboard after copying" })}
-        desc={t("native.clipboardClear.desc", { defaultValue: "60 s after copying an address, txid or xpub, the clipboard is emptied, unless something else was copied since." })}
-        on={clearOn}
-        onToggle={() => clipboardClearStore.set(!clearOn)}
-      />
-      {handlerAvailable && (
-        <SwitchRow
-          icon={<Link2 size={18} />}
-          title={t("native.bitcoinHandler.title", { defaultValue: "Open bitcoin: payment links" })}
-          desc={t("native.bitcoinHandler.desc", { defaultValue: "Payment links open here first, to check the address before paying. While on, they no longer open in your wallet directly; switch off to give them back (you may need to pick your wallet again as the default)." })}
-          on={handlerOn}
-          busy={busy}
-          onToggle={() => void toggleHandler()}
-        >
-          {failed && (
-            <p role="alert" className="px-4 pb-3 text-xs text-severity-high">
-              {t("native.bitcoinHandler.failed", { defaultValue: "The system did not accept the change. Nothing was changed." })}
-            </p>
-          )}
-        </SwitchRow>
+    <SwitchRow
+      icon={<Link2 size={18} />}
+      title={t("native.bitcoinHandler.title", { defaultValue: "Open bitcoin: payment links" })}
+      desc={t("native.bitcoinHandler.desc", { defaultValue: "Payment links open here first, to check the address before paying. While on, they no longer open in your wallet directly; switch off to give them back (you may need to pick your wallet again as the default)." })}
+      on={handlerOn}
+      busy={busy}
+      onToggle={() => void toggleHandler()}
+    >
+      {failed && (
+        <p role="alert" className="px-4 pb-3 text-xs text-severity-high">
+          {t("native.bitcoinHandler.failed", { defaultValue: "The system did not accept the change. Nothing was changed." })}
+        </p>
       )}
-    </>
+    </SwitchRow>
   );
 }

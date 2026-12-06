@@ -4019,7 +4019,6 @@
   "native.torScreen.stageContact": "Contactando con la red Tor",
   "native.torScreen.stageDirectory": "Descargando el directorio de la red",
   "native.torScreen.stageCircuit": "Creando un circuito privado",
-  "native.torScreen.failed": "Tor no pudo conectarse",
   "native.torScreen.retry": "Reintentar ahora",
   "native.torScreen.useWithoutTor": "Usar sin Tor",
   "native.torScreen.otherBackend": "Elegir otro backend",
@@ -4047,5 +4046,14 @@
   "native.watch.tray.desc": "Al cerrar la ventana, se oculta; el icono de la bandeja la vuelve a abrir o sale. Desactivado: cerrar la ventana cierra la app.",
   "native.watch.autostart.title": "Iniciar al iniciar sesión (oculta en la bandeja)",
   "native.watch.autostart.desc": "Las carteras vigiladas se comprueban desde que inicias sesión. La ventana se abre desde el icono de la bandeja.",
-  "native.watch.keyNote": "Vigilar guarda la clave pública de esta cartera (xpub) en el almacenamiento cifrado de la app, para poder comprobarla de nuevo. Deja de vigilarla para borrarla."
+  "native.watch.keyNote": "Vigilar guarda la clave pública de esta cartera (xpub) en el almacenamiento cifrado de la app, para poder comprobarla de nuevo. Deja de vigilarla para borrarla.",
+  "native.settings.groupConnection": "Conexión",
+  "native.settings.groupPrivacy": "Privacidad y seguridad",
+  "native.settings.groupSystem": "Sistema",
+  "native.settings.groupGeneral": "General",
+  "native.settings.groupData": "Datos en este dispositivo",
+  "native.lock.mismatch": "Las frases de contraseña no coinciden",
+  "native.lock.createButton": "Establecer la frase de contraseña",
+  "native.setup.saveChange": "Guardar",
+  "native.lock.hintMobile": "Usa la huella, la cara o el bloqueo de pantalla."
 }
