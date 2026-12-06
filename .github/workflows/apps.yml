@@ -145,12 +145,15 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
-
+      # The runner image ships the Android SDK (ANDROID_HOME); setup-android's
+      # license step failed with the image's cmdline-tools, so use them directly
       - name: Android NDK
         run: |
-          sdkmanager --install "ndk;$NDK_VERSION"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;$NDK_VERSION" > /dev/null
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          ls "$ANDROID_HOME/ndk/$NDK_VERSION" > /dev/null
 
       - uses: pnpm/action-setup@v4
 
