@@ -81,7 +81,7 @@
       "mobile": [{ "scheme": ["am-i-exposed"], "appLink": false }]
     },
     "updater": {
-      "pubkey": "TODO-UPDATER-PUBKEY: replace with the public key of TAURI_SIGNING_PRIVATE_KEY (docs/desktop.md, Updates). While this placeholder is here the app offers no update check.",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA5NjRBRDBFMjczQTkzQzkKUldUSmt6b25EcTFrQ2Q1VFpZbGxEUEhaRDZMaW5tR3FxbFpGaEk1dWs5UUlFbEZ2TUlqU3dpNGkK",
       "endpoints": ["https://github.com/Copexit/am-i-exposed/releases/latest/download/latest.json"]
     }
   }
