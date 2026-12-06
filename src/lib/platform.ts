@@ -189,8 +189,10 @@ export async function openExternal(url: string): Promise<void> {
 }
 
 /** Show the main window once the app has painted (it starts hidden to avoid a white flash). */
-export async function showNativeWindow(): Promise<void> {
+export async function showNativeWindow({ force = false }: { force?: boolean } = {}): Promise<void> {
   if (!IS_NATIVE) return;
+  // A login start with the tray watch on stays in the tray (force: the lock screen needs the window)
+  if (!force && (await startsHidden())) return;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
   const w = getCurrentWindow();
   await w.show();
@@ -644,4 +646,124 @@ export function deleteIdb(name: string): Promise<void> {
 export function _resetStoreForTest(entries?: [string, string][]): void {
   mirror = entries ? new Map(entries) : null;
   writeChain = Promise.resolve();
+}
+
+// ---------- Wallet watch: notifications, tray, autostart (roadmap 6.7, 4.13, 4.14, 4.19) ----------
+
+/** Apps: notification permission, asked only when the user turns a wallet watch on. */
+export async function requestNotificationPermission(): Promise<boolean> {
+  if (!IS_NATIVE) return false;
+  try {
+    const { isPermissionGranted, requestPermission } = await import("@tauri-apps/plugin-notification");
+    return (await isPermissionGranted()) || (await requestPermission()) === "granted";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Apps: an OS notification. Callers pass generic text only (notificationText in
+ * wallet/watch-store): it shows on lock screens. Nothing happens without permission.
+ */
+export async function notifyNative(title: string, body: string): Promise<void> {
+  if (!IS_NATIVE) return;
+  try {
+    const { isPermissionGranted, sendNotification } = await import("@tauri-apps/plugin-notification");
+    if (await isPermissionGranted()) sendNotification({ title, body });
+  } catch {
+    /* unavailable: alerts stay in the app */
+  }
+}
+
+/** Show, unminimize and focus the main window (tray "Open"). */
+export async function revealNativeWindow(): Promise<void> {
+  if (!IS_NATIVE) return;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const w = getCurrentWindow();
+  await w.unminimize().catch(() => {});
+  await w.show();
+  await w.setFocus();
+}
+
+type TrayHandle = { icon: import("@tauri-apps/api/tray").TrayIcon; status: import("@tauri-apps/api/menu").MenuItem };
+let tray: TrayHandle | null = null;
+let trayQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Desktop: the wallet watch tray icon (status line, Open, Quit), or none (null).
+ * Calls run in order; a repeat call only updates the status text.
+ */
+export function setWatchTray(spec: { status: string; open: string; quit: string; onOpen: () => void } | null): Promise<void> {
+  if (!IS_NATIVE || IS_MOBILE_APP) return Promise.resolve();
+  trayQueue = trayQueue.then(async () => {
+    if (!spec) {
+      await tray?.icon.close();
+      tray = null;
+      return;
+    }
+    if (tray) return tray.status.setText(spec.status);
+    const [{ TrayIcon }, { Menu, MenuItem }, { defaultWindowIcon, exit }] = await Promise.all([
+      import("@tauri-apps/api/tray"), import("@tauri-apps/api/menu"), import("@tauri-apps/api/app"),
+    ]);
+    const status = await MenuItem.new({ id: "watch-status", text: spec.status, enabled: false });
+    const menu = await Menu.new({
+      items: [
+        status,
+        { id: "watch-open", text: spec.open, action: spec.onOpen },
+        { id: "watch-quit", text: spec.quit, action: () => void exit(0) },
+      ],
+    });
+    const icon = await TrayIcon.new({ id: "wallet-watch", icon: (await defaultWindowIcon()) ?? undefined, tooltip: "am-i.exposed", menu, showMenuOnLeftClick: true });
+    tray = { icon, status };
+  }).catch(() => {});
+  return trayQueue;
+}
+
+let closeToTray: Promise<() => void> | null = null;
+
+/** Desktop: while on, closing the window hides it (the tray keeps the app running); off, closing quits as before. */
+export async function setCloseToTray(on: boolean): Promise<void> {
+  if (!IS_NATIVE || IS_MOBILE_APP || on === (closeToTray !== null)) return;
+  if (!on) {
+    const off = closeToTray;
+    closeToTray = null;
+    (await off?.catch(() => null))?.();
+    return;
+  }
+  closeToTray = import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
+    const w = getCurrentWindow();
+    return w.onCloseRequested(async (e) => {
+      e.preventDefault();
+      await w.hide();
+    });
+  });
+  await closeToTray.catch(() => { closeToTray = null; });
+}
+
+/** Desktop: start at login, hidden in the tray (tauri-plugin-autostart adds the "--hidden" argument). */
+export async function setAutostart(on: boolean): Promise<void> {
+  const { enable, disable } = await import("@tauri-apps/plugin-autostart");
+  await (on ? enable() : disable());
+}
+
+export async function isAutostartOn(): Promise<boolean> {
+  if (!IS_NATIVE || IS_MOBILE_APP) return false;
+  try {
+    const { isEnabled } = await import("@tauri-apps/plugin-autostart");
+    return await isEnabled();
+  } catch {
+    return false;
+  }
+}
+
+/** Setting (desktop, off by default): keep watching in the tray when the window is closed. */
+export const WATCH_TRAY_KEY = "ami-watch-tray";
+let hiddenStart: Promise<boolean> | null = null;
+
+/** Desktop: started at login with the tray watch on, so the window stays hidden until opened from the tray. */
+export function startsHidden(): Promise<boolean> {
+  hiddenStart ??= IS_NATIVE && !IS_MOBILE_APP && readStorage(WATCH_TRAY_KEY) === "1"
+    ? storeInvoke<boolean>("launched_hidden").catch(() => false)
+    : Promise.resolve(false);
+  return hiddenStart;
 }

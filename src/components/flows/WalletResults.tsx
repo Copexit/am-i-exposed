@@ -8,6 +8,8 @@ import type { DescriptorParseResult, ScriptType } from "@/lib/bitcoin/descriptor
 import { RESCAN_GAP_LIMITS, type UtxoTraceResult, type SavedStatus } from "@/hooks/useWalletAnalysis";
 import { SavedScanBar } from "@/components/wallet/SavedScanBar";
 import { WalletBookmarkButton } from "@/components/wallet/WalletBookmarkButton";
+import { WalletWatchPanel } from "@/components/native/WalletWatch";
+import { IS_NATIVE } from "@/lib/platform";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { GRADE_COLORS, GRADE_VAR, P2PKH_DUST_LIMIT } from "@/lib/constants";
 import { fmtN } from "@/lib/format";
@@ -129,6 +131,15 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
           )}
         </div>
       </div>
+      {IS_NATIVE && saved && snapshotKey && query && (
+        <WalletWatchPanel
+          id={snapshotKey}
+          input={query}
+          scriptType={descriptor.scriptType}
+          network={network}
+          txids={() => [...new Set(addressInfos.flatMap((i) => i.txs.map((tx) => tx.txid)))]}
+        />
+      )}
 
       {/* Verdict band */}
       <section

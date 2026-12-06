@@ -18,12 +18,14 @@ tauri-build = { version = "2", features = [] }
 # Default features minus "compression": embedded assets are served as borrowed
 # slices instead of being brotli-decompressed on every request (the core entity
 # index alone took 45-95 ms per launch). Bundles compress the binary anyway.
-tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6", "dynamic-acl", "x11", "dbus"] }
+tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6", "dynamic-acl", "x11", "dbus", "tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-opener = "2"
 # am-i-exposed:// links, and the opt-in bitcoin: handler (registered only when switched on)
 tauri-plugin-deep-link = "2"
+# Wallet watch alerts (roadmap 4.13, 6.7): generic text only, never amounts or addresses
+tauri-plugin-notification = "2"
 boltzmann-rs = { path = "../boltzmann-rs", features = ["parallel"] }
 # External requests (src/http.rs), gzip on the wire. 0.12 with bundled webpki roots on
 # purpose: 0.13's "rustls" verifies through the OS, which on Android needs a JNI init
@@ -80,6 +82,8 @@ tauri-plugin-updater = "2"
 # SOCKS for the updater's own reqwest 0.13 (desktop only), so updates use the configured proxy
 reqwest-updater = { package = "reqwest", version = "0.13", default-features = false, features = ["socks"] }
 tauri-plugin-window-state = "2"
+# Opt-in start at login, hidden in the tray (roadmap 4.19, only with the tray watch)
+tauri-plugin-autostart = "2"
 
 [target.'cfg(windows)'.dependencies]
 # Turning the bitcoin: handler off removes only the per-user key it wrote

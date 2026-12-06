@@ -7,6 +7,7 @@ mod entity;
 mod http;
 mod integrations;
 mod store;
+mod watch;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -46,8 +47,9 @@ pub fn run() {
         .setup(|app| {
             // The frontend shows the window once rendered; if it never does (a script
             // error), show it anyway so the app cannot stay invisible.
+            // A login start with the tray watch on (--hidden) stays in the tray.
             #[cfg(desktop)]
-            if let Some(w) = app.get_webview_window("main") {
+            if let (false, Some(w)) = (watch::hidden_start(), app.get_webview_window("main")) {
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(3));
                     if !w.is_visible().unwrap_or(true) {
@@ -85,6 +87,8 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         // am-i-exposed://tx/<txid> and ://address/<addr> open a scan
         .plugin(tauri_plugin_deep_link::init())
+        // Wallet watch alerts (generic text only)
+        .plugin(tauri_plugin_notification::init())
         // Boltzmann LPM in Rust on all cores (the website runs it in WASM workers)
         .invoke_handler(tauri::generate_handler![
             http::http_fetch,
@@ -109,7 +113,8 @@ pub fn run() {
             entity::entity_lookup,
             entity::entity_full_open,
             entity::entity_full_check,
-            entity::entity_full_download
+            entity::entity_full_download,
+            watch::launched_hidden
         ]);
     #[cfg(target_os = "android")]
     let builder = builder
@@ -119,7 +124,12 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init());
+        .plugin(tauri_plugin_process::init())
+        // Opt-in start at login, hidden in the tray (only offered with the tray watch)
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![watch::HIDDEN_ARG]),
+        ));
     builder
         .run(tauri::generate_context!())
         .expect("error while running am-i-exposed");
