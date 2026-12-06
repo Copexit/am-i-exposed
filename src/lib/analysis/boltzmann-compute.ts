@@ -26,7 +26,8 @@ import {
 
 import { expandMatrixToTx, isExactFeasible, isSingleInterpretation, singleInterpretationResult } from "./boltzmann-detection";
 import { computeNative, type NativeMode } from "./boltzmann-native";
-import { IS_NATIVE } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 export { isAutoComputable, extractTxValues };
 

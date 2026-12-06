@@ -9,9 +9,12 @@ import { ShareButtons } from "@/components/ShareButtons";
 import { ShareCardButton } from "@/components/pages/ShareCardButton";
 import { findingKeys } from "@/lib/finding-utils";
 import { ACTION_BTN_CLASS } from "@/lib/constants";
-import { IS_MOBILE_APP, IS_NATIVE, printReport } from "@/lib/platform";
+import { printReport } from "@/lib/platform";
 import type { ScoringResult } from "@/lib/types";
 import type { ResultViewModel } from "@/lib/view/tx-view-model";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
+const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
 /** Save, plus one Share menu (card, X, copy link, copy report). Counts come from the view model. */
 export function ResultActions({ query, inputType, result, vm }: {

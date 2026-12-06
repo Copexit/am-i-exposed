@@ -1,10 +1,13 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "android",
-  "description": "Android only: share sheet, privacy screen, haptic tick, opt-in self-update (installer name, APK download with SHA-256 check, package installer), encrypted store key and app lock (Keystore, BiometricPrompt), wipe",
+  "description": "Main window, Android only. Back button (listener, leave the app at the root), extras plugin (share sheet, privacy screen, haptic tick; opt-in self-update: installer name, APK download with SHA-256 check, package installer; store key and app lock: Keystore, BiometricPrompt; wipe; opt-in bitcoin: links through the activity alias; clipboard clear that compares the clip's timestamp and never reads it), native QR scanner (camera asked on first use).",
   "platforms": ["android"],
   "windows": ["main"],
   "permissions": [
+    "core:app:allow-register-listener",
+    "core:app:allow-remove-listener",
+    "core:app:allow-exit",
     "android-extras:allow-share",
     "android-extras:allow-secure",
     "android-extras:allow-tick",
@@ -14,6 +17,14 @@
     "android-extras:allow-unwrap",
     "android-extras:allow-authenticate",
     "android-extras:allow-protect",
-    "android-extras:allow-wipe"
+    "android-extras:allow-wipe",
+    "android-extras:allow-link",
+    "android-extras:allow-linkhandler",
+    "android-extras:allow-clipmark",
+    "android-extras:allow-clipclear",
+    "barcode-scanner:allow-scan",
+    "barcode-scanner:allow-cancel",
+    "barcode-scanner:allow-check-permissions",
+    "barcode-scanner:allow-request-permissions"
   ]
 }

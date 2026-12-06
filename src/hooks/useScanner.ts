@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
-import { IS_NATIVE } from "@/lib/platform";
 import { useTranslation } from "react-i18next";
 import { useAnalysis } from "@/hooks/useAnalysis";
 import { useWalletAnalysis } from "@/hooks/useWalletAnalysis";
@@ -16,6 +15,8 @@ import { isXpubPrivacyAcked } from "@/components/wallet/XpubPrivacyWarning";
 import { setHash } from "@/lib/hash-nav";
 import { isPlaceholder } from "@/lib/backup/wallet-vault";
 import { lockedPlaceholder, resolvePlaceholder } from "@/hooks/walletVault";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 type TranslationFn = (key: string, options?: Record<string, unknown>) => string;
 

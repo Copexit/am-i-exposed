@@ -5,10 +5,11 @@ import { SkipLink } from "@/components/chrome/SkipLink";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import { LangAttributeSync } from "@/lib/i18n/LangAttributeSync";
 import { DARK_COLORS, LIGHT_COLORS } from "@/lib/palette";
-import { IS_NATIVE } from "@/lib/platform";
 import { AppShell } from "@/components/chrome/AppShell";
 import { NATIVE_PREPAINT } from "@/lib/platform";
 import "./globals.css";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -75,10 +76,13 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning {...(IS_NATIVE ? { "data-native": "" } : {})}>
       <head>
-        <meta
-          httpEquiv="Content-Security-Policy"
-          content={`default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https: http://*.onion http://localhost:* http://127.0.0.1:* http://*.local:*${IS_NATIVE ? " ipc: http://ipc.localhost" : ""}; img-src 'self' data:; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'`}
-        />
+        {/* Native: the CSP comes from src-tauri/tauri.conf.json (Tauri adds the inline script hashes) */}
+        {!IS_NATIVE && (
+          <meta
+            httpEquiv="Content-Security-Policy"
+            content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https: http://*.onion http://localhost:* http://127.0.0.1:* http://*.local:*; img-src 'self' data:; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+          />
+        )}
         <meta name="referrer" content="no-referrer" />
         {IS_NATIVE && <script dangerouslySetInnerHTML={{ __html: NATIVE_PREPAINT }} />}
         <meta name="theme-color" content={DARK_COLORS.background} id="meta-theme-color" />

@@ -5,16 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
 import tauriConf from "../../../src-tauri/tauri.conf.json";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
-import {
-  IS_NATIVE,
-  androidInstaller,
-  detectOs,
-  downloadAndroidUpdate,
-  installAndroidUpdate,
-  installDesktopUpdate,
-  nativeBundleType,
-  openExternal,
-} from "@/lib/platform";
+import { androidInstaller, detectOs, downloadAndroidUpdate, installAndroidUpdate, installDesktopUpdate, nativeBundleType, openExternal } from "@/lib/platform";
 import {
   CHECK_INTERVAL_MS,
   LATEST_JSON_URL,
@@ -29,6 +20,8 @@ import {
   type ScanActivity,
   type UpdateRoute,
 } from "@/lib/updates";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /** Inert until the real updater public key replaces the placeholder in tauri.conf.json. */
 export const UPDATES_ENABLED = IS_NATIVE && !tauriConf.plugins.updater.pubkey.startsWith("TODO");

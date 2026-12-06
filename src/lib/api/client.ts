@@ -2,8 +2,9 @@ import { createCachedMempoolClient } from "./cached-client";
 import { createMempoolClient } from "./mempool";
 import { isElectrumUrl } from "./normalize-api-url";
 import type { NetworkConfig } from "@/lib/bitcoin/networks";
-import { IS_NATIVE } from "@/lib/platform";
 import { withEntityPrefetch } from "@/lib/analysis/entity-filter/native-entity";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /** Timeout for hosted mempool.space (and Tor) */
 const HOSTED_TIMEOUT_MS = 15_000;

@@ -9,7 +9,9 @@ import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { QrAssembler, type AssemblerState } from "@/lib/input/qr-assembler";
 import { hasFinePointerOnly, shouldMirrorPreview } from "@/lib/input/camera-mirror";
 import { createFrameDecoder, decodeImageFile } from "@/lib/input/qr-decode";
-import { IS_MOBILE_APP, cancelQrNative, scanQrNative } from "@/lib/platform";
+import { cancelQrNative, scanQrNative } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
 const FRAME_MS = 120;
 

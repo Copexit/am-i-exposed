@@ -1,4 +1,6 @@
-import { IS_NATIVE, nativeSaveFile } from "@/lib/platform";
+import { nativeSaveFile } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /**
  * Save a file: a native save dialog in the apps (webviews can drop <a download>),

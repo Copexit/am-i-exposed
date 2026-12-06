@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-entity-full-download"
+description = "Enables the entity_full_download command without any pre-configured scope."
+commands.allow = ["entity_full_download"]
+
+[[permission]]
+identifier = "deny-entity-full-download"
+description = "Denies the entity_full_download command without any pre-configured scope."
+commands.deny = ["entity_full_download"]

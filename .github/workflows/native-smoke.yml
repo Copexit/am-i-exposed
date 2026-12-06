@@ -1,0 +1,74 @@
+name: Native smoke
+
+# The real desktop binary (Linux debug build) under tauri-driver and Xvfb: launch,
+# first-run backend window, a fixture backend served by the test, one scan to a
+# grade (e2e/smoke/tauri-driver.spec.ts). Too heavy for every PR (a full Tauri
+# build): weekly, by hand, and on PRs that touch the native side.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
+  pull_request:
+    paths:
+      - "src-tauri/**"
+      - "src/lib/platform.ts"
+      - "src/components/native/**"
+      - "e2e/smoke/**"
+      - "e2e/native/tauri-mock.ts"
+      - ".github/workflows/native-smoke.yml"
+
+concurrency:
+  group: native-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tauri-driver:
+    runs-on: ubuntu-22.04
+    # Not proven in CI yet: drop this once the job has passed
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev webkit2gtk-driver xvfb
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: command -v tauri-driver || cargo install tauri-driver --locked
+
+      # Debug build: assets embedded like a release (frontendDist), no bundles, faster to compile
+      - run: pnpm tauri build --debug --no-bundle
+
+      - name: Smoke test
+        run: |
+          xvfb-run -a bash -c '
+            tauri-driver --port 4444 &
+            sleep 2
+            TAURI_APP="$PWD/src-tauri/target/debug/am-i-exposed" npx playwright test -c playwright.smoke.config.ts
+          '
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-smoke
+          path: playwright-report/
+          retention-days: 14

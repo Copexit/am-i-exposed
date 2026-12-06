@@ -5,7 +5,8 @@ import Backend from "i18next-http-backend";
 // prerendered page, so they load after first paint (loadLateStrings). Split at build
 // time by the loader rules in next.config.ts; outside Turbopack (tests) both are the full file.
 import enCommon from "../../../public/locales/en/common.json?core";
-import { IS_NATIVE } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 const SUPPORTED_LANGUAGES = ["en", "es", "pt", "de", "fr", "pl"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];

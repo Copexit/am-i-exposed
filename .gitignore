@@ -18,6 +18,7 @@
 /.next/
 /out/
 /out-videos/
+/out-native/
 
 # production
 /build

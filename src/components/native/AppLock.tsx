@@ -6,7 +6,6 @@ import { Lock, Trash2 } from "lucide-react";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
 import {
   APP_LOCK_KEY,
-  IS_MOBILE_APP,
   confirmDialog,
   openStore,
   setStoreProtection,
@@ -15,6 +14,8 @@ import {
   wipeNativeData,
 } from "@/lib/platform";
 import { migrateToStore } from "@/lib/store-migration";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
 /** App lock on (native). Desktop: on exactly while a passphrase protects the store. */
 export const appLockStore = createLocalStorageStore<boolean>(APP_LOCK_KEY, false, (raw) => raw === "1", (v) => (v ? "1" : ""));

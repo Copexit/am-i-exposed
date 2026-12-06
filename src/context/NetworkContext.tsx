@@ -29,7 +29,9 @@ import {
   type BackendChain,
 } from "@/lib/api/backend-network";
 import { idbChainStore } from "@/lib/api/idb-cache";
-import { IS_NATIVE, nativeOnionDefault } from "@/lib/platform";
+import { nativeOnionDefault } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 import { isElectrumUrl } from "@/lib/api/normalize-api-url";
 
 /**
