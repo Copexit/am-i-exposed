@@ -227,6 +227,9 @@ function LockScreen({ error, create = false, auto = false, onSubmit }: { error: 
             {t("native.lock.createDesc", { defaultValue: "No system keychain was found. Saved data is encrypted with this passphrase, and it is asked at every start. A forgotten passphrase cannot be recovered." })}
           </p>
         )}
+        {IS_MOBILE_APP && (
+          <p className="text-sm text-muted">{t("native.lock.hintMobile", { defaultValue: "Use fingerprint, face or the screen lock." })}</p>
+        )}
         {!IS_MOBILE_APP && (
           <>
             <input

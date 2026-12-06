@@ -4312,8 +4312,8 @@
   "native.settings.groupSystem": "System",
   "native.settings.groupGeneral": "Ogólne",
   "native.settings.groupData": "Dane na tym urządzeniu",
-  "native.about.row": "O am-i.exposed",
   "native.lock.mismatch": "Hasła nie są zgodne",
   "native.lock.createButton": "Ustaw hasło",
-  "native.setup.saveChange": "Zapisz"
+  "native.setup.saveChange": "Zapisz",
+  "native.lock.hintMobile": "Użyj odcisku palca, twarzy lub blokady ekranu."
 }

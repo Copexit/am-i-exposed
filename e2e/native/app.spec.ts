@@ -41,9 +41,11 @@ test("first run: backend window, nothing requested before a backend is tested", 
   expect(await ipcLog(page)).not.toContain("http_fetch");
 
   await dialog.getByRole("radio", { name: /My own node/ }).click();
-  await dialog.getByPlaceholder("http://umbrel.local:3006/api").fill("http://node.test:3006/api");
+  const url = dialog.getByPlaceholder("http://umbrel.local:3006/api");
+  await url.fill("http://node.test:3006/api");
   await expect(dialog.getByRole("button", { name: "Save and continue" })).toBeDisabled();
-  await dialog.getByRole("button", { name: "Test connection" }).click();
+  // Enter in the address field tests it
+  await url.press("Enter");
   await expect(dialog.getByRole("status")).toContainText("block 880,000");
   await dialog.getByRole("button", { name: "Save and continue" }).click();
 
@@ -172,7 +174,8 @@ test("first run: Electrum certificate question shows the fingerprint to compare"
   await dialog.getByRole("button", { name: "Test connection" }).click();
   const prompt = dialog.getByRole("alert");
   await expect(prompt).toContainText("self-signed");
-  await expect(prompt).toContainText(Array(32).fill("ab").join(":"));
+  // Four lines of eight bytes
+  await expect(prompt.getByText(Array(8).fill("ab").join(":"), { exact: true })).toHaveCount(4);
   await expect(prompt.getByRole("button", { name: "Trust this certificate" })).toBeInViewport();
   await expect(dialog.getByRole("button", { name: "Save and continue" })).toBeDisabled();
 });

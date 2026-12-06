@@ -471,10 +471,11 @@ function TabButton({ active, onClick, label, children }: { active: boolean; onCl
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] ${active ? "text-bitcoin" : "text-muted"}`}
+      className={`flex flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-[11px] ${active ? "text-foreground font-medium" : "text-muted"}`}
     >
-      {children}
-      <span className="truncate max-w-full px-1">{label}</span>
+      {/* Android-style active pill behind the icon */}
+      <span className={`flex items-center justify-center h-7 w-14 rounded-full transition-colors duration-200 ${active ? "bg-bitcoin/15 text-bitcoin" : ""}`}>{children}</span>
+      <span className="truncate max-w-full px-0.5 tracking-tight">{label}</span>
     </button>
   );
 }
@@ -710,7 +711,7 @@ function SettingsPane({ onClose, onSupport, onAbout }: { onClose: () => void; on
           </button>
           <button type="button" onClick={onAbout} className={row}>
             <Info size={18} className="shrink-0 text-muted" aria-hidden="true" />
-            <span className="flex-1 text-sm text-foreground">{t("native.about.row", { defaultValue: "About am-i.exposed" })}</span>
+            <span className="flex-1 text-sm text-foreground">{t("native.menu.about", { defaultValue: "About am-i.exposed" })}</span>
             <span className="num text-xs text-muted">v{process.env.NEXT_PUBLIC_APP_VERSION}</span>
             <ChevronRight size={16} className="text-muted" aria-hidden="true" />
           </button>

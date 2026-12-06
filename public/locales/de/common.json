@@ -4046,8 +4046,8 @@
   "native.settings.groupSystem": "System",
   "native.settings.groupGeneral": "Allgemein",
   "native.settings.groupData": "Daten auf diesem Gerät",
-  "native.about.row": "Über am-i.exposed",
   "native.lock.mismatch": "Die Passphrasen stimmen nicht überein",
   "native.lock.createButton": "Passphrase festlegen",
-  "native.setup.saveChange": "Speichern"
+  "native.setup.saveChange": "Speichern",
+  "native.lock.hintMobile": "Mit Fingerabdruck, Gesicht oder Displaysperre."
 }

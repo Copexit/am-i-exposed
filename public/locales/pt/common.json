@@ -4052,8 +4052,8 @@
   "native.settings.groupSystem": "Sistema",
   "native.settings.groupGeneral": "Geral",
   "native.settings.groupData": "Dados neste dispositivo",
-  "native.about.row": "Sobre o am-i.exposed",
   "native.lock.mismatch": "As frases-senha não coincidem",
   "native.lock.createButton": "Definir a frase-senha",
-  "native.setup.saveChange": "Salvar"
+  "native.setup.saveChange": "Salvar",
+  "native.lock.hintMobile": "Use a impressão digital, o rosto ou o bloqueio de tela."
 }

@@ -345,7 +345,13 @@ function BackendSetupDialog() {
         }
         className="glass w-full sm:max-w-lg max-h-[90dvh] sm:max-h-[calc(100dvh-2rem)] flex flex-col rounded-t-2xl sm:rounded-2xl border border-card-border shadow-lg"
       >
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-5 space-y-5">
+        <div
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-5 space-y-5"
+          // Enter (or the keyboard's Go key) in an address field tests it
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type === "text" && test.state !== "checking") void runTest();
+          }}
+        >
         {/* Scrolls with the options: on a phone the fixed header stays one line or two */}
         {!changing && (
           <p className="text-sm text-muted leading-relaxed">
@@ -389,6 +395,9 @@ function BackendSetupDialog() {
               placeholder="http://umbrel.local:3006/api"
               spellCheck={false}
               autoCapitalize="off"
+              autoCorrect="off"
+              inputMode="url"
+              enterKeyHint="go"
               className={inputClass}
             />
             <span className="block text-xs text-muted">
@@ -413,6 +422,9 @@ function BackendSetupDialog() {
                 placeholder="ssl://umbrel.local:50002"
                 spellCheck={false}
                 autoCapitalize="off"
+                autoCorrect="off"
+                inputMode="url"
+                enterKeyHint="go"
                 className={inputClass}
               />
               <span className="block text-xs text-muted">
@@ -434,6 +446,9 @@ function BackendSetupDialog() {
                   }}
                   spellCheck={false}
                   autoCapitalize="off"
+                  autoCorrect="off"
+                  inputMode="url"
+                  enterKeyHint="go"
                   className={inputClass}
                 />
               </label>
@@ -459,7 +474,12 @@ function BackendSetupDialog() {
             </div>
             <p className="text-xs text-muted">
               {t("native.setup.tofuFingerprint", { defaultValue: "SHA-256 fingerprint" })}
-              <span className="block font-mono text-foreground break-all">{test.fingerprint.match(/.{2}/g)?.join(":")}</span>
+              {/* Four lines of eight bytes: easy to compare with the server's own display */}
+              <span className="selectable block font-mono text-foreground">
+                {test.fingerprint.match(/.{1,16}/g)?.map((line, i) => (
+                  <span key={i} className="block">{line.match(/.{2}/g)?.join(":")}</span>
+                ))}
+              </span>
             </p>
             <button
               type="button"
@@ -519,6 +539,9 @@ function BackendSetupDialog() {
                 }}
                 spellCheck={false}
                 autoCapitalize="off"
+                autoCorrect="off"
+                inputMode="url"
+                enterKeyHint="go"
                 className={inputClass}
               />
               {!isAndroid() && (
@@ -539,6 +562,9 @@ function BackendSetupDialog() {
                 }}
                 spellCheck={false}
                 autoCapitalize="off"
+                autoCorrect="off"
+                inputMode="url"
+                enterKeyHint="go"
                 className={inputClass}
               />
               <span className="block text-xs text-muted">
