@@ -1,7 +1,7 @@
 name: Native smoke
 
 # The real desktop binary (Linux debug build) under tauri-driver and Xvfb: launch,
-# first-run backend window, a fixture backend served by the test, one scan to a
+# passphrase (encrypted store), first-run backend window, a fixture backend served by the test, one scan to a
 # grade (e2e/smoke/tauri-driver.spec.ts). Too heavy for every PR (a full Tauri
 # build): weekly, by hand, and on PRs that touch the native side.
 
@@ -29,7 +29,6 @@ jobs:
   tauri-driver:
     runs-on: ubuntu-22.04
     # Not proven in CI yet: drop this once the job has passed
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
