@@ -1,6 +1,8 @@
 import { createCachedMempoolClient } from "./cached-client";
 import { createMempoolClient } from "./mempool";
 import type { NetworkConfig } from "@/lib/bitcoin/networks";
+import { IS_NATIVE } from "@/lib/platform";
+import { withEntityPrefetch } from "@/lib/analysis/entity-filter/native-entity";
 
 /** Timeout for hosted mempool.space (and Tor) */
 const HOSTED_TIMEOUT_MS = 15_000;
@@ -48,9 +50,11 @@ export function createApiClient(config: NetworkConfig, signal?: AbortSignal, { f
   const timeoutMs = local ? LOCAL_TIMEOUT_MS : HOSTED_TIMEOUT_MS;
   const retryTimeouts = !local;
   // `fresh`: bypass the response cache (a saved wallet's quick refresh needs current data)
-  return fresh
+  const client = fresh
     ? createMempoolClient(config.mempoolBaseUrl, { signal, timeoutMs, retryTimeouts })
     : createCachedMempoolClient(config.mempoolBaseUrl, undefined, { signal, timeoutMs, retryTimeouts });
+  // Native apps: full entity data is looked up in Rust, in one batch per response
+  return IS_NATIVE ? withEntityPrefetch(client) : client;
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;

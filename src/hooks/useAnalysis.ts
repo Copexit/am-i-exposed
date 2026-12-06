@@ -18,6 +18,8 @@ import { getAnalysisSettings, type AnalysisSettings } from "@/hooks/useAnalysisS
 import { getCachedResult, putCachedResult } from "@/lib/api/analysis-cache";
 import { cacheKeyPrefix } from "@/lib/api/cache-policy";
 import { isBackendChainPending } from "@/lib/api/backend-network";
+import { IS_NATIVE } from "@/lib/platform";
+import { prefetchEntities, withEntityPrefetch } from "@/lib/analysis/entity-filter/native-entity";
 import type { HeuristicTranslator } from "@/lib/analysis/heuristics/types";
 
 import {
@@ -33,7 +35,8 @@ export type { PreSendResult } from "@/lib/analysis/orchestrator";
 
 /** Uncached, IP-linked lookups for a local tx: never createApiClient (IndexedDB cache). */
 function makeLookupClient(baseUrl: string, signal: AbortSignal) {
-  return createMempoolClient(baseUrl, { signal, timeoutMs: isLocalApi(baseUrl) ? 60_000 : 15_000 });
+  const client = createMempoolClient(baseUrl, { signal, timeoutMs: isLocalApi(baseUrl) ? 60_000 : 15_000 });
+  return IS_NATIVE ? withEntityPrefetch(client) : client;
 }
 
 export function useAnalysis() {
@@ -183,6 +186,8 @@ export function useAnalysis() {
           });
           return;
         }
+        // Native apps: full entity data lookups for the local tx's addresses (no-op on the web)
+        await prefetchEntities(local.tx);
         const label = localTxLabel(local);
         setState({
           ...INITIAL_STATE,
@@ -258,6 +263,9 @@ export function useAnalysis() {
       // reset() or a newer analyze() ran during the lookup: leave their state alone
       if (controller.signal.aborted) return;
       if (cached) {
+        // Native apps: full entity data lookups for every address the result shows
+        await prefetchEntities(cached);
+        if (controller.signal.aborted) return;
         const cachedSteps = (inputType === "txid"
           ? getTxHeuristicSteps(ht)
           : getAddressHeuristicSteps(ht)

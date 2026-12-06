@@ -2,6 +2,7 @@
 use tauri::Manager;
 
 mod boltzmann;
+mod entity;
 mod http;
 mod integrations;
 mod store;
@@ -72,6 +73,8 @@ pub fn run() {
         .manage(http::Http::default())
         // Encrypted store (SQLCipher) for saved wallets, bookmarks, history, cache
         .manage(store::Store::default())
+        // Entity data memory-mapped in Rust; the matching logic stays in TypeScript
+        .manage(entity::Entity::default())
         // External links open in the system browser.
         .plugin(tauri_plugin_opener::init())
         // Native save dialogs and yes/no prompts; fs writes only to the path the user picked.
@@ -97,7 +100,12 @@ pub fn run() {
             store::store_clear,
             store::store_count,
             store::store_evict,
-            store::store_wipe
+            store::store_wipe,
+            entity::entity_core,
+            entity::entity_lookup,
+            entity::entity_full_open,
+            entity::entity_full_check,
+            entity::entity_full_download
         ]);
     #[cfg(target_os = "android")]
     let builder = builder

@@ -276,6 +276,27 @@ All external requests through the `http_fetch` command (pooled reqwest client); 
 - **Updates:** Rust downloads new data (through the proxy), verifies it against a published hash, swaps atomically. Replaces the service worker path.
 - Android ships core data only, with an optional "download full data" in settings.
 
+**Done (branch `n3/entity-rust`):**
+- `src-tauri/src/entity.rs`: EIDX and Bloom readers over `memmap2` maps, the same checks and the same binary search step for step as `entity-index.ts` (duplicate 32-bit hashes resolve to the same record). Commands: `entity_core` (core index bytes), `entity_lookup` (batch, full data when open, else core), `entity_full_open`, `entity_full_check`, `entity_full_download`.
+- No entity file is embedded in the binary any more (`scripts/desktop.mjs` drops `out/data`). The core index (6 MB) is a bundle resource on desktop and `include_bytes!` in the Android library (APK resources are compressed assets that cannot be mapped; `tauri.android.conf.json` drops the resource there). The full data (95 MB) is a download on every platform, from Settings: `https://am-i.exposed/data/` through the native HTTP client and the configured proxy, checked against `entity-data.json` (size and SHA-256, written by `scripts/entity-manifest.mjs` in `pnpm build`), into `<app data>/entity/<tag>/`, made current by renaming `entity/current`; old sets are removed after the swap or on the next launch. Downloaded data opens automatically on every launch.
+- TypeScript: the core index is still parsed in JS (from `entity_core`), so every synchronous matcher works as before. The full data never enters the heap: API responses (`createApiClient`, the local-tx lookup client), local PSBT/raw txs and cached results are batch-looked up in Rust before the matchers run (`native-entity.ts`), and `filter.has` / `lookupEntityName` read that cache; an address never prefetched falls back to the core index.
+- Parity: `src/lib/analysis/entity-filter/__tests__/entity-vectors.json` (core and full: named matches, upper-case bech32, non-matches, Bloom-only matches) is checked by `entity-vectors.test.ts` and by `cargo test` in `src-tauri`. Regenerate after a data update: `UPDATE_ENTITY_VECTORS=1 pnpm vitest run entity-vectors`.
+- Why full is not a desktop resource: the data is high-entropy (hashes, Bloom bits) and does not compress, so it would add about 95 MB to every installer for a feature the web also loads on request.
+
+| Linux x86_64 release | Before (all of `out/` embedded) | After |
+|---|---|---|
+| Binary | 122.5 MB | 18.1 MB |
+| `.deb` | 92.5 MB | 11.9 MB (core index 6 MB as a resource) |
+
+| Full data, first use | JS today (`loadFullEntityFilter`) | Rust (`entity.rs`) |
+|---|---|---|
+| Load / open | 320-400 ms, +137 MB RSS (heap and array buffers) | 0.1-0.3 ms, +0.15 MB RSS |
+| First lookup | 0.5-0.9 ms after the load | 0.07-0.45 ms, no load |
+| 1000 addresses (cold) | 9 ms | 15-47 ms (page faults), then 2.5 ms warm |
+| Memory after the batch | 137 MB heap | +81 MB RSS of clean, file-backed pages the OS can drop; no heap |
+
+Measured on a loaded 16-core machine (Node 22 for the JS path, release `cargo test` for Rust, files in the page cache). IPC adds one round trip per batch.
+
 ### 6.3 Boltzmann native
 
 `boltzmann-rs` called directly as a Tauri command (no WASM, no workers), with the DFS enumeration parallelized. Same output shape (`[nOut][nIn]`). The auto-compute limit (today ≤ 8x8) is raised only after benchmarks against the current multi-worker WASM. Parity tests on `boltzmann-rs/tests/` vectors.

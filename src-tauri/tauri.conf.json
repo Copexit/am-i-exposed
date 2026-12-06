@@ -43,6 +43,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": {
+      "../public/data/entity-index.bin": "data/entity-index.bin"
+    },
     "macOS": {
       "infoPlist": "Info.plist"
     }

@@ -6,7 +6,7 @@
   "scripts": {
     "predev": "node scripts/copy-zxing.mjs",
     "dev": "next dev",
-    "build": "node scripts/copy-zxing.mjs && node scripts/generate-sitemap.mjs && next build",
+    "build": "node scripts/copy-zxing.mjs && node scripts/generate-sitemap.mjs && node scripts/entity-manifest.mjs && next build",
     "build:desktop": "node scripts/desktop.mjs build",
     "dev:desktop": "node scripts/desktop.mjs dev",
     "tauri": "tauri",
