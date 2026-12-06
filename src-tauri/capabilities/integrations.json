@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "integrations",
+  "description": "Links the app is opened with (am-i-exposed://, and bitcoin: when the user switches it on)",
+  "windows": ["main"],
+  "permissions": ["deep-link:allow-get-current"]
+}

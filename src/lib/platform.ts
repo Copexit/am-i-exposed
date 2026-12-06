@@ -358,3 +358,138 @@ export async function installAndroidUpdate(): Promise<"started" | "permission"> 
   const r = await invoke<{ needsPermission?: boolean }>("plugin:android-extras|install");
   return r.needsPermission ? "permission" : "started";
 }
+
+/** Setting (apps, off by default): clear the clipboard 60 s after copying an address, txid or xpub. */
+export const CLIPBOARD_CLEAR_KEY = "ami-clipboard-clear";
+/** Setting (apps, off by default): open bitcoin: links as a check of the address before paying. */
+export const BITCOIN_HANDLER_KEY = "ami-bitcoin-handler";
+
+/**
+ * Apps: clears the clipboard after `ms` if it still holds what was just copied.
+ * Desktop compares the text in Rust (never returned to the page). Android compares
+ * the clip's timestamp and never reads the clip; it cannot touch the clipboard
+ * from the background, so a clear that falls due there waits until the app is back.
+ */
+export function scheduleClipboardClear(text: string, ms: number): void {
+  if (!IS_NATIVE) return;
+  void (async () => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    if (!IS_MOBILE_APP) {
+      setTimeout(() => void invoke("clipboard_clear_if", { expected: text }).catch(() => {}), ms);
+      return;
+    }
+    const { stamp } = await invoke<{ stamp: number }>("plugin:android-extras|clipmark");
+    if (!stamp) return;
+    const clear = () => void invoke("plugin:android-extras|clipclear", { stamp }).catch(() => {});
+    setTimeout(() => {
+      if (document.visibilityState === "visible") return clear();
+      const onVisible = () => {
+        if (document.visibilityState !== "visible") return;
+        document.removeEventListener("visibilitychange", onVisible);
+        clear();
+      };
+      document.addEventListener("visibilitychange", onVisible);
+    }, ms);
+  })().catch(() => {});
+}
+
+/**
+ * Apps: calls `onLink` with every link the app is opened with, at start and
+ * later: am-i-exposed:// (deep-link plugin) and bitcoin: (not a configured
+ * scheme, so it never registers at install: desktop gets it as the start
+ * argument or from a second launch, Android through the extras plugin from
+ * the activity alias the Settings switch enables). Returns the unsubscribe.
+ */
+export async function listenNativeLinks(onLink: (url: string) => void): Promise<() => void> {
+  if (!IS_NATIVE) return () => {};
+  const [{ getCurrent, onOpenUrl }, { invoke }] = await Promise.all([import("@tauri-apps/plugin-deep-link"), import("@tauri-apps/api/core")]);
+  const unlisten = await onOpenUrl((urls) => urls.forEach(onLink));
+  (await getCurrent().catch(() => null))?.forEach(onLink);
+  if (!IS_MOBILE_APP) {
+    const first = await invoke<string | null>("startup_link").catch(() => null);
+    if (first) onLink(first);
+    return unlisten;
+  }
+  // Android: an intent for the alias arrives while the app comes to the front
+  const takeAndroid = () =>
+    void invoke<{ url?: string | null }>("plugin:android-extras|link")
+      .then((r) => {
+        if (r.url) onLink(r.url);
+      })
+      .catch(() => {});
+  const onVisible = () => {
+    if (document.visibilityState === "visible") takeAndroid();
+  };
+  takeAndroid();
+  document.addEventListener("visibilitychange", onVisible);
+  return () => {
+    unlisten();
+    document.removeEventListener("visibilitychange", onVisible);
+  };
+}
+
+/**
+ * Apps: make the app the bitcoin: handler, or stop being it. Desktop (Linux,
+ * Windows) registers it with the OS at runtime; Android enables or disables the
+ * activity alias that carries the bitcoin: intent filter. Throws on failure.
+ */
+export async function setBitcoinHandler(on: boolean): Promise<void> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await (IS_MOBILE_APP ? invoke("plugin:android-extras|linkhandler", { on }) : invoke("set_bitcoin_handler", { on }));
+}
+
+/** The OS lets the app become the bitcoin: handler at runtime (not macOS or iOS: schemes come from the bundle there). */
+export function canHandleBitcoinLinks(): boolean {
+  if (!IS_NATIVE || typeof navigator === "undefined") return false;
+  const os = detectOs(navigator.userAgent);
+  return os === "linux" || os === "windows" || os === "android";
+}
+
+export type NativeQrScan = { text: string } | "cancelled" | "denied";
+
+/**
+ * Android app: one QR code through the native camera scanner (tauri-plugin-barcode-scanner).
+ * The camera permission is asked here, on first use. Throws when the scanner is unavailable.
+ */
+export async function scanQrNative(): Promise<NativeQrScan> {
+  const { scan, Format, checkPermissions, requestPermissions } = await import("@tauri-apps/plugin-barcode-scanner");
+  let perm = await checkPermissions();
+  if (perm !== "granted") perm = await requestPermissions();
+  if (perm !== "granted") return "denied";
+  try {
+    // Windowed: the camera preview is drawn under the webview, which shows its own frame and Cancel button
+    const r = await scan({ formats: [Format.QRCode], windowed: true });
+    return { text: r.content };
+  } catch (err) {
+    // Back button or the scanner's close button
+    if (/cancel/i.test(String(err))) return "cancelled";
+    throw err;
+  }
+}
+
+/** Android app: stops a native QR scan in progress (its scan() resolves as "cancelled"). */
+export async function cancelQrNative(): Promise<void> {
+  if (!IS_MOBILE_APP) return;
+  const { cancel } = await import("@tauri-apps/plugin-barcode-scanner");
+  await cancel().catch(() => {});
+}
+
+/** Desktop app: the OS print dialog (Save as PDF there), in the light palette while it prints. */
+export function printReport(): void {
+  const html = document.documentElement;
+  const theme = html.dataset.theme;
+  html.dataset.theme = "light";
+  const restore = () => {
+    window.removeEventListener("afterprint", restore);
+    document.removeEventListener("pointerdown", restore, true);
+    document.removeEventListener("keydown", restore, true);
+    if (theme === undefined) delete html.dataset.theme;
+    else html.dataset.theme = theme;
+  };
+  window.addEventListener("afterprint", restore);
+  window.print();
+  // Linux blocks in print() and fires afterprint. macOS prints through Tauri's native
+  // print operation, which fires no afterprint: the first input after the dialog restores.
+  document.addEventListener("pointerdown", restore, true);
+  document.addEventListener("keydown", restore, true);
+}

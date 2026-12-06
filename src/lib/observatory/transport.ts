@@ -10,6 +10,7 @@
 
 import { ApiError } from "@/lib/api/fetch-with-retry";
 import { abortSignalAny, abortSignalTimeout } from "@/lib/abort-signal";
+import { IS_NATIVE } from "@/lib/platform";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const UMBREL_TIMEOUT_MS = 45_000;
@@ -21,7 +22,8 @@ interface JsonOptions {
 
 function resolveTimeout(url: string, override?: number): number {
   if (override != null) return override;
-  return url.startsWith("/tor-proxy/") ? UMBREL_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
+  // Apps: providers are asked directly (no edge cache in between), often through Tor
+  return url.startsWith("/tor-proxy/") || IS_NATIVE ? UMBREL_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
 }
 
 async function rawFetch(

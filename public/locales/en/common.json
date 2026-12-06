@@ -3826,7 +3826,7 @@
   "scan.sourcePsbt_native": "Parsed on this device. Nothing is sent unless you choose to broadcast.",
   "broadcast.corsHint_native": "If you use your own mempool instance, it may reject the broadcast. Broadcast from your wallet or node instead.",
   "qr.insecure_native": "The camera is not available. You can take a photo of a static QR instead; animated QRs need the camera.",
-  "qr.denied_native": "Camera access was blocked. Allow it for am-i-exposed in the system settings, or take a photo of the QR.",
+  "qr.denied_native": "Camera access was blocked. Allow it for am-i.exposed in the system settings, or take a photo of the QR.",
   "walletLock.statusOff_native": "Off: the keys (xpubs) of wallet bookmarks are stored unencrypted on this device.",
   "walletLock.scope_native": "The lock protects the keys from anyone reading this app's storage. It does not protect against malware on this device.",
   "walletLock.failed_native": "The wallet lock could not be updated. The app's storage may be full.",
@@ -3940,5 +3940,17 @@
   "installPage.lead": "The same privacy scanner as the website, as an app for your computer or phone, or on your own node. Free, open source, no accounts.",
   "installPage.iosNote": "There is no iPhone or iPad app yet. The website works in Safari, and the Umbrel and StartOS apps run on a node at home.",
   "installPage.tabsLabel": "Choose your system",
-  "common.install": "Install"
+  "common.install": "Install",
+  "observatory.p2p.venues.torNote_one_native": "{{up}} of {{count}} reachable without Tor",
+  "observatory.p2p.venues.torNote_other_native": "{{up}} of {{count}} reachable without Tor",
+  "observatory.p2p.venues.torOnlyLead_native": "Reachable only through Tor: set a Tor (SOCKS5) proxy in Settings for full stats. Offers in the book come from their signed Nostr orders.",
+  "observatory.p2p.volume.torNote_native": "(the rest are reachable with a Tor proxy set in Settings)",
+  "observatory.p2p.footer.privacy_native": "Data is fetched by this app straight from each source (Nostr order books and HodlHodl through the am-i.exposed relay), through your proxy when one is set. No request from this page carries anything about you.",
+  "native.clipboardClear.title": "Clear the clipboard after copying",
+  "native.clipboardClear.desc": "60 s after copying an address, txid or xpub, the clipboard is emptied, unless something else was copied since.",
+  "native.bitcoinHandler.title": "Open bitcoin: payment links",
+  "native.bitcoinHandler.desc": "Payment links open here first, to check the address before paying. While on, they no longer open in your wallet directly; switch off to give them back (you may need to pick your wallet again as the default).",
+  "native.bitcoinHandler.failed": "The system did not accept the change. Nothing was changed.",
+  "export.print": "Print / Save as PDF",
+  "qr.nativeHint": "Point the camera at a QR code"
 }

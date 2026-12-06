@@ -9,6 +9,7 @@ import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { QrAssembler, type AssemblerState } from "@/lib/input/qr-assembler";
 import { hasFinePointerOnly, shouldMirrorPreview } from "@/lib/input/camera-mirror";
 import { createFrameDecoder, decodeImageFile } from "@/lib/input/qr-decode";
+import { IS_MOBILE_APP, cancelQrNative, scanQrNative } from "@/lib/platform";
 
 const FRAME_MS = 120;
 
@@ -38,6 +39,8 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
   const [deviceId, setDeviceId] = useState<string | undefined>(undefined);
   const [run, setRun] = useState(0);
   const [mirror, setMirror] = useState(false); // CSS-only: decoding reads raw frames from the <video>
+  // Android app: the native camera scanner first; the webview scanner below takes over for animated codes
+  const [nativeScan, setNativeScan] = useState(IS_MOBILE_APP);
 
   // Latest callbacks in a ref so a parent re-render never restarts the camera.
   const cb = useRef({ onResult, onClose });
@@ -85,9 +88,44 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
     };
   }, [close]);
 
+  // Android app: one code through the native scanner (camera preview under the transparent webview).
+  // It returns a single frame, so a BC-UR or BBQr part hands over to the webview scanner, parts kept.
+  useEffect(() => {
+    if (!nativeScan) return;
+    let live = true;
+    const html = document.documentElement;
+    html.dataset.qrNative = "";
+    const end = () => { delete html.dataset.qrNative; };
+    void scanQrNative()
+      .then(async (r) => {
+        end();
+        if (!live) return;
+        if (r === "cancelled") { close(); return; }
+        if (r === "denied") {
+          setCameraOff(true);
+          setMessage("denied");
+          setNativeScan(false);
+          return;
+        }
+        const s = await assembler.current.push(r.text);
+        if (!live) return;
+        if (s.kind !== "done") setNativeScan(false);
+        handle(s);
+      })
+      .catch(() => {
+        end();
+        if (live) setNativeScan(false);
+      });
+    return () => {
+      live = false;
+      end();
+      void cancelQrNative();
+    };
+  }, [nativeScan, handle, close]);
+
   // Camera + decode loop. Restarts on camera switch, "Scan again" and return from a hidden page.
   useEffect(() => {
-    if (!secure) return;
+    if (!secure || nativeScan || cameraOff) return;
     let stopped = false;
     let stream: MediaStream | null = null;
     let decoder: Awaited<ReturnType<typeof createFrameDecoder>> | null = null;
@@ -166,7 +204,7 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
       timer = setInterval(() => void tick(), FRAME_MS);
     })();
     return stop;
-  }, [secure, deviceId, run, handle]);
+  }, [secure, nativeScan, cameraOff, deviceId, run, handle]);
 
   const onPhoto = async (file: File | undefined) => {
     if (!file) return;
@@ -202,6 +240,19 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
 
   const iconBtn = "inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-muted hover:text-foreground transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none";
   const actionBtn = "inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-lg bg-surface-inset text-sm text-foreground hover:bg-bitcoin/20 transition-colors cursor-pointer focus-within:ring-2 focus-within:ring-bitcoin";
+
+  if (nativeScan) {
+    return createPortal(
+      <div id="qr-native-overlay" className="fixed inset-0 z-[300] flex flex-col items-center justify-end gap-4 p-6 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <div aria-hidden="true" className="absolute inset-0 m-auto size-64 rounded-2xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" />
+        <p className="relative text-sm text-white">{t("qr.nativeHint", { defaultValue: "Point the camera at a QR code" })}</p>
+        <button type="button" onClick={close} className="relative min-h-[48px] px-8 rounded-full bg-black/70 text-sm font-medium text-white">
+          {t("common.cancel", { defaultValue: "Cancel" })}
+        </button>
+      </div>,
+      document.body,
+    );
+  }
 
   return createPortal(
     <motion.div

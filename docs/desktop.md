@@ -47,6 +47,19 @@ When a SOCKS5 proxy is set, every external request goes through it (backend and 
 
 Self-hosted mempool instances backed by `romanz/electrs` (Umbrel's default) return less data than mempool.space: see [mempool-self-hosted-differences.md](./mempool-self-hosted-differences.md).
 
+The Observatory asks each provider directly (no `coinjoin-stats` worker in between): clearnet first, and the RoboSats coordinators that only have an onion address through the SOCKS5 proxy (without one they show as "Tor only"). Nostr order books (WebSocket relays, aggregated by the worker) and HodlHodl (its Cloudflare front answers 403 to clients without a browser User-Agent) still come through the worker.
+
+## Links, clipboard, printing
+
+- **Links:** `am-i-exposed://tx/<txid>` and `am-i-exposed://address/<address>` open a scan (validated; a testnet or signet address switches network or explains the mismatch, as when typed). The installers register the scheme (deb, rpm, msi, nsis, macOS bundle, Android manifest); the AppImage registers it at launch. A second launch hands the link to the running window.
+- **`bitcoin:` links (off by default):** Settings, "Open bitcoin: payment links", opens a payment link as a check of the address before paying. Never registered at install.
+  - Linux: writes `~/.local/share/applications/am-i-exposed-handler.desktop` and makes it the default with `xdg-mime`; off removes the association, so another installed wallet takes over again.
+  - Windows: the per-user key `HKCU\Software\Classes\bitcoin`; off deletes it only while it points to this app, so a machine-wide wallet registration applies again. A wallet's own per-user registration overwritten by the switch must be picked again.
+  - macOS: not offered. URL schemes come from the bundle's `Info.plist` at install time, and declaring `bitcoin:` there would register it silently.
+  - Android: an `activity-alias` with the `bitcoin:` intent filter, declared disabled in the manifest and enabled by the switch (`PackageManager.setComponentEnabledSetting`); Android then asks which app opens the link, or keeps the default.
+- **Clipboard:** the app writes the clipboard and never reads it (no paste on focus or start). Optional setting: clear it 60 s after copying an address, txid or xpub, only if it still holds that copy. Desktop compares the text in Rust (never returned to the page); Android compares the clip's timestamp without reading the clip, and waits until the app is in front again if the 60 s end in the background (Android blocks background clipboard access).
+- **Print / Save as PDF** (result Share menu, desktop): a print stylesheet keeps the report only (no sidebar, toolbar, status bar, actions or analyst workspace) in the light palette. Linux (WebKitGTK): the GTK print dialog, "Print to File" writes a PDF. Windows (WebView2): the Edge print preview, printer "Microsoft Print to PDF" or "Save as PDF". macOS: Tauri routes `window.print()` to the native print panel (PDF menu, bottom left); this needs the `core:webview:allow-print` permission (`capabilities/integrations-desktop.json`).
+
 ## Data on disk
 
 Settings, the saved backend, the response cache and saved wallets live in the webview profile of the app (localStorage and IndexedDB), like on the website:
@@ -97,6 +110,7 @@ The same app builds as an APK (`src-tauri/gen/android`, committed; Tauri regener
   `ANDROID_HOME=~/Android/sdk NDK_HOME=~/Android/sdk/ndk/28.2.13676358 pnpm tauri android build --debug --target aarch64 --apk`.
   The APK is in `src-tauri/gen/android/app/build/outputs/apk/universal/debug/`. Install with `adb install -r <apk>`.
 - **Privacy:** Android backups are off (`allowBackup="false"` and data extraction rules excluding everything), so history and saved wallets never reach a cloud backup or a device transfer. Camera permission is asked only when the QR scanner opens.
+- **QR scanner:** the native scanner (`tauri-plugin-barcode-scanner`, camera preview under the transparent webview, which draws the frame and Cancel). It returns one code per scan, so an animated BC-UR or BBQr code hands over to the webview scanner (zxing) after the first part, keeping that part. Desktop and the website keep the zxing scanner.
 - **Release signing:** the `android` job in `apps.yml` signs the universal APK with a dedicated release keystore held in four repository secrets: `ANDROID_KEYSTORE_BASE64` (the `.jks` file, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Create it once with
   `keytool -genkeypair -v -keystore release.jks -alias am-i-exposed -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Copexit"`
   then add the secrets (`base64 -w0 release.jks | gh secret set ANDROID_KEYSTORE_BASE64 --repo Copexit/am-i-exposed`, and `gh secret set` for the other three)

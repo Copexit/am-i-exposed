@@ -163,7 +163,7 @@ export function Results(props: ResultsProps) {
     >
       <div className="mx-auto w-full max-w-[1360px] px-4 sm:px-6 lg:px-8 pt-5 pb-16 space-y-10">
         {/* Rescan + actions */}
-        <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+        <div data-print-hide className="flex flex-col lg:flex-row lg:items-center gap-3">
           <button
             type="button"
             data-web-nav

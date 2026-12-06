@@ -3,14 +3,23 @@ use tauri::Manager;
 
 mod boltzmann;
 mod http;
+mod integrations;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
 
     // Desktop: a second launch focuses the running window instead of opening another app.
+    // With its deep-link feature, am-i-exposed:// links of the second launch reach the
+    // running app; an opted-in bitcoin: link is forwarded here on the same event.
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        use tauri::Emitter;
+        if let [_, link] = args.as_slice() {
+            if integrations::is_bitcoin_uri(link) {
+                let _ = app.emit("deep-link://new-url", vec![link.clone()]);
+            }
+        }
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.unminimize();
             let _ = w.show();
@@ -43,6 +52,16 @@ pub fn run() {
                     }
                 });
             }
+            // AppImage: no installer wrote the am-i-exposed:// handler (deb, rpm, msi, nsis
+            // and the macOS bundle do), so register it, off the startup path.
+            #[cfg(target_os = "linux")]
+            if app.env().appimage.is_some() {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let _ = handle.deep_link().register_all();
+                });
+            }
             #[cfg(not(desktop))]
             let _ = app;
             Ok(())
@@ -55,15 +74,22 @@ pub fn run() {
         // Native save dialogs and yes/no prompts; fs writes only to the path the user picked.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        // am-i-exposed://tx/<txid> and ://address/<addr> open a scan
+        .plugin(tauri_plugin_deep_link::init())
         // Boltzmann LPM in Rust on all cores (the website runs it in WASM workers)
         .invoke_handler(tauri::generate_handler![
             http::http_fetch,
             http::http_cancel,
             boltzmann::boltzmann_compute,
-            boltzmann::boltzmann_cancel
+            boltzmann::boltzmann_cancel,
+            integrations::startup_link,
+            integrations::set_bitcoin_handler,
+            integrations::clipboard_clear_if
         ]);
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_android_extras::init());
+    let builder = builder
+        .plugin(tauri_plugin_android_extras::init())
+        .plugin(tauri_plugin_barcode_scanner::init());
     // Desktop: opt-in one-click update (signature-checked) and relaunch after it
     #[cfg(desktop)]
     let builder = builder

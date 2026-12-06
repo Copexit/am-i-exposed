@@ -3832,7 +3832,7 @@
   "scan.sourcePsbt_native": "Procesado en este dispositivo. No se envía nada salvo que decidas difundirla.",
   "broadcast.corsHint_native": "Si usas tu propia instancia de mempool, puede rechazar la difusión. Difunde desde tu cartera o tu nodo.",
   "qr.insecure_native": "La cámara no está disponible. Puedes hacer una foto de un QR estático; los QR animados necesitan la cámara.",
-  "qr.denied_native": "Se bloqueó el acceso a la cámara. Permítelo para am-i-exposed en los ajustes del sistema o haz una foto del QR.",
+  "qr.denied_native": "Se bloqueó el acceso a la cámara. Permítelo para am-i.exposed en los ajustes del sistema, o haz una foto del QR.",
   "walletLock.statusOff_native": "Desactivado: las claves (xpubs) de los marcadores de cartera se guardan sin cifrar en este dispositivo.",
   "walletLock.scope_native": "El bloqueo protege las claves frente a quien lea el almacenamiento de esta app. No protege frente a malware en este dispositivo.",
   "walletLock.failed_native": "No se pudo actualizar el bloqueo de carteras. Puede que el almacenamiento de la app esté lleno.",
@@ -3946,5 +3946,17 @@
   "installPage.lead": "El mismo escáner de privacidad que la web, como app para tu ordenador o tu móvil, o en tu propio nodo. Gratis, de código abierto, sin cuentas.",
   "installPage.iosNote": "Todavía no hay app para iPhone ni iPad. La web funciona en Safari, y las apps de Umbrel y StartOS se ejecutan en un nodo en casa.",
   "installPage.tabsLabel": "Elige tu sistema",
-  "common.install": "Instalar"
+  "common.install": "Instalar",
+  "observatory.p2p.venues.torNote_one_native": "{{up}} de {{count}} accesible sin Tor",
+  "observatory.p2p.venues.torNote_other_native": "{{up}} de {{count}} accesibles sin Tor",
+  "observatory.p2p.venues.torOnlyLead_native": "Solo accesibles por Tor: configura un proxy Tor (SOCKS5) en Ajustes para ver las estadísticas completas. Las ofertas en el libro salen de sus órdenes firmadas en Nostr.",
+  "observatory.p2p.volume.torNote_native": "(el resto es accesible con un proxy Tor configurado en Ajustes)",
+  "observatory.p2p.footer.privacy_native": "Esta app obtiene los datos directamente de cada fuente (los libros de Nostr y HodlHodl a través del relay de am-i.exposed), por tu proxy si has configurado uno. Ninguna petición de esta página lleva nada sobre ti.",
+  "native.clipboardClear.title": "Vaciar el portapapeles tras copiar",
+  "native.clipboardClear.desc": "60 s después de copiar una dirección, un txid o una xpub, el portapapeles se vacía, salvo que hayas copiado otra cosa entretanto.",
+  "native.bitcoinHandler.title": "Abrir enlaces de pago bitcoin:",
+  "native.bitcoinHandler.desc": "Los enlaces de pago se abren aquí primero, para comprobar la dirección antes de pagar. Mientras esté activado, ya no se abren directamente en tu cartera; desactívalo para devolvérselos (quizá tengas que volver a elegir tu cartera como predeterminada).",
+  "native.bitcoinHandler.failed": "El sistema no aceptó el cambio. No se ha cambiado nada.",
+  "export.print": "Imprimir / Guardar como PDF",
+  "qr.nativeHint": "Apunta la cámara a un código QR"
 }

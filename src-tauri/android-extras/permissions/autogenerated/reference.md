@@ -10,6 +10,58 @@
 <tr>
 <td>
 
+`android-extras:allow-clipclear`
+
+</td>
+<td>
+
+Enables the clipclear command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-clipclear`
+
+</td>
+<td>
+
+Denies the clipclear command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:allow-clipmark`
+
+</td>
+<td>
+
+Enables the clipmark command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-clipmark`
+
+</td>
+<td>
+
+Denies the clipmark command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `android-extras:allow-download`
 
 </td>
@@ -81,6 +133,58 @@ Enables the installer command without any pre-configured scope.
 <td>
 
 Denies the installer command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:allow-link`
+
+</td>
+<td>
+
+Enables the link command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-link`
+
+</td>
+<td>
+
+Denies the link command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:allow-linkhandler`
+
+</td>
+<td>
+
+Enables the linkhandler command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-linkhandler`
+
+</td>
+<td>
+
+Denies the linkhandler command without any pre-configured scope.
 
 </td>
 </tr>

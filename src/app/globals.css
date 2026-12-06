@@ -557,3 +557,21 @@ html[data-native] [data-web-nav] { display: none; }
 @media (max-width: 639px) {
   html[data-native] [data-phone-app-hide] { display: none; }
 }
+/* Print / Save as PDF of a result (desktop apps): the report only, no app chrome, in the
+   light palette (printReport sets data-theme="light" while the dialog is open) */
+@media print {
+  html[data-native], html[data-native] body { height: auto; overflow: visible; background: #fff; }
+  html[data-native] :is(.native-shell, .native-shell > div, .native-shell > div > div, .native-pane) {
+    position: static; display: block; height: auto; min-height: 0; overflow: visible; padding: 0; border: 0;
+  }
+  html[data-native] :is(nav, [data-print-hide], #analyst, #services) { display: none !important; }
+  html[data-native] * {
+    box-shadow: none !important; backdrop-filter: none !important; animation: none !important; transition: none !important;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  html[data-native] #results-panel { opacity: 1 !important; }
+  html[data-native] [data-finding-id] { break-inside: avoid-page; }
+}
+/* Android QR scan: the native camera preview is drawn under the webview, which only shows the scan frame */
+html[data-qr-native], html[data-qr-native] body { background: transparent !important; }
+html[data-qr-native] body > :not(#qr-native-overlay) { visibility: hidden; }

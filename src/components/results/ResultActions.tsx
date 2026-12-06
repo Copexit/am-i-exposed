@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Share2, ChevronDown } from "lucide-react";
+import { Share2, ChevronDown, Printer } from "lucide-react";
 import { BookmarkButton } from "@/components/BookmarkButton";
 import { ExportButton } from "@/components/ExportButton";
 import { ShareButtons } from "@/components/ShareButtons";
 import { ShareCardButton } from "@/components/pages/ShareCardButton";
 import { findingKeys } from "@/lib/finding-utils";
+import { ACTION_BTN_CLASS } from "@/lib/constants";
+import { IS_MOBILE_APP, IS_NATIVE, printReport } from "@/lib/platform";
 import type { ScoringResult } from "@/lib/types";
 import type { ResultViewModel } from "@/lib/view/tx-view-model";
 
@@ -61,6 +63,20 @@ export function ResultActions({ query, inputType, result, vm }: {
             <ShareCardButton grade={result.grade} score={result.score} query={query} inputType={inputType} txType={txType} topLeak={topLeak} />
             <ShareButtons grade={result.grade} score={result.score} query={query} inputType={inputType} findingCount={findingCount} />
             <ExportButton targetId="results-panel" query={query} result={result} inputType={inputType} />
+            {IS_NATIVE && !IS_MOBILE_APP && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  // After the menu closes, so the dialog opens on the report alone
+                  requestAnimationFrame(() => printReport());
+                }}
+                className={ACTION_BTN_CLASS}
+              >
+                <Printer size={14} aria-hidden="true" />
+                {t("export.print", { defaultValue: "Print / Save as PDF" })}
+              </button>
+            )}
           </div>
         )}
       </div>

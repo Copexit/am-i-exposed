@@ -3826,7 +3826,7 @@
   "scan.sourcePsbt_native": "Auf diesem Gerät verarbeitet. Es wird nichts gesendet, außer du entscheidest dich für das Broadcasten.",
   "broadcast.corsHint_native": "Wenn du deine eigene mempool-Instanz nutzt, kann sie das Broadcasten ablehnen. Sende stattdessen aus deiner Wallet oder deinem Node.",
   "qr.insecure_native": "Die Kamera ist nicht verfügbar. Du kannst stattdessen ein Foto eines statischen QR-Codes machen; animierte QR-Codes brauchen die Kamera.",
-  "qr.denied_native": "Der Kamerazugriff wurde blockiert. Erlaube ihn für am-i-exposed in den Systemeinstellungen oder mache ein Foto des QR-Codes.",
+  "qr.denied_native": "Der Kamerazugriff wurde blockiert. Erlaube ihn für am-i.exposed in den Systemeinstellungen oder fotografiere den QR-Code.",
   "walletLock.statusOff_native": "Aus: Die Schlüssel (xpubs) der Wallet-Lesezeichen werden unverschlüsselt auf diesem Gerät gespeichert.",
   "walletLock.scope_native": "Die Sperre schützt die Schlüssel vor jedem, der den Speicher dieser App liest. Sie schützt nicht vor Schadsoftware auf diesem Gerät.",
   "walletLock.failed_native": "Die Wallet-Sperre konnte nicht aktualisiert werden. Der Speicher der App ist möglicherweise voll.",
@@ -3940,5 +3940,17 @@
   "installPage.lead": "Derselbe Privatsphäre-Scanner wie die Website, als App für Computer oder Smartphone oder auf deiner eigenen Node. Kostenlos, Open Source, ohne Konto.",
   "installPage.iosNote": "Für iPhone und iPad gibt es noch keine App. Die Website funktioniert in Safari, und die Umbrel- und StartOS-Apps laufen auf einer Node zu Hause.",
   "installPage.tabsLabel": "System wählen",
-  "common.install": "Installieren"
+  "common.install": "Installieren",
+  "observatory.p2p.venues.torNote_one_native": "{{up}} von {{count}} ohne Tor erreichbar",
+  "observatory.p2p.venues.torNote_other_native": "{{up}} von {{count}} ohne Tor erreichbar",
+  "observatory.p2p.venues.torOnlyLead_native": "Nur über Tor erreichbar: einen Tor-Proxy (SOCKS5) in den Einstellungen festlegen, um die vollständigen Statistiken zu sehen. Die Angebote im Orderbuch stammen aus ihren signierten Nostr-Orders.",
+  "observatory.p2p.volume.torNote_native": "(die übrigen sind mit einem Tor-Proxy in den Einstellungen erreichbar)",
+  "observatory.p2p.footer.privacy_native": "Diese App ruft die Daten direkt bei jeder Quelle ab (Nostr-Orderbücher und HodlHodl über das Relay von am-i.exposed), über deinen Proxy, wenn einer festgelegt ist. Keine Anfrage dieser Seite enthält etwas über dich.",
+  "native.clipboardClear.title": "Zwischenablage nach dem Kopieren leeren",
+  "native.clipboardClear.desc": "60 s nach dem Kopieren einer Adresse, Txid oder Xpub wird die Zwischenablage geleert, außer es wurde inzwischen etwas anderes kopiert.",
+  "native.bitcoinHandler.title": "bitcoin:-Zahlungslinks öffnen",
+  "native.bitcoinHandler.desc": "Zahlungslinks öffnen sich zuerst hier, um die Adresse vor dem Bezahlen zu prüfen. Solange dies aktiv ist, öffnen sie sich nicht mehr direkt in deiner Wallet; ausschalten gibt sie zurück (eventuell musst du deine Wallet erneut als Standard wählen).",
+  "native.bitcoinHandler.failed": "Das System hat die Änderung nicht übernommen. Es wurde nichts geändert.",
+  "export.print": "Drucken / Als PDF speichern",
+  "qr.nativeHint": "Richte die Kamera auf einen QR-Code"
 }

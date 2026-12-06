@@ -4,6 +4,7 @@
  * self-hosted). registry.json is the single source of truth; the worker
  * bundles it and the sidecar ships a committed copy (services.json).
  */
+import { nativeProxy } from "@/lib/platform";
 import registry from "./registry.json";
 
 export type ServiceClass = "aggregate" | "lookup";
@@ -46,9 +47,14 @@ export interface ServiceDef {
 
 export const SERVICES = (registry as { services: ServiceDef[] }).services;
 
-/** Public site: needs base (or relays for nostr services). Self-hosted: base, onion or relays. */
+/** Onion services: through Tor in the self-hosted sidecar, or through the SOCKS proxy (Tor) set in the apps. */
+export function canReachOnion(isUmbrel: boolean): boolean {
+  return isUmbrel || nativeProxy() !== null;
+}
+
+/** Public site: needs base (or relays for nostr services). Self-hosted, or the apps with a proxy: base, onion or relays. */
 export function isReachable(s: ServiceDef, isUmbrel: boolean): boolean {
-  return Boolean(s.base || s.relays?.length || (isUmbrel && s.onion));
+  return Boolean(s.base || s.relays?.length || (canReachOnion(isUmbrel) && s.onion));
 }
 
 export const getService = (id: string) => SERVICES.find((s) => s.id === id);
