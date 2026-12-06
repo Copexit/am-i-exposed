@@ -11,7 +11,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use arti_client::config::TorClientConfigBuilder;
 use arti_client::TorClient;
@@ -42,10 +42,25 @@ impl Drop for Running {
 
 static STATE: Mutex<Option<Running>> = Mutex::new(None);
 
+/// SOCKS5 username and password (RFC 1929), random per app run, so other local
+/// apps cannot use the app's Tor. Only the app's own clients get the URL.
+fn creds() -> &'static (String, String) {
+    static C: OnceLock<(String, String)> = OnceLock::new();
+    C.get_or_init(|| {
+        let mut b = [0u8; 32];
+        getrandom::fill(&mut b).expect("OS random source");
+        let hex = |x: &[u8]| x.iter().map(|v| format!("{v:02x}")).collect::<String>();
+        (hex(&b[..16]), hex(&b[16..]))
+    })
+}
+
 /// The SOCKS5 URL of the built-in Tor, or why it cannot be used yet.
 pub fn proxy_url() -> Result<String, String> {
     match &*STATE.lock().unwrap() {
-        Some(r) if r.ready.load(Ordering::Acquire) => Ok(format!("socks5h://127.0.0.1:{}", r.port)),
+        Some(r) if r.ready.load(Ordering::Acquire) => {
+            let (u, p) = creds();
+            Ok(format!("socks5h://{u}:{p}@127.0.0.1:{}", r.port))
+        }
         Some(_) => Err("Built-in Tor is still connecting".into()),
         None => Err("Built-in Tor is off".into()),
     }
@@ -153,7 +168,7 @@ pub fn tor_wipe(app: AppHandle) -> Result<(), String> {
     }
 }
 
-/// Minimal SOCKS5 server (RFC 1928): no authentication, CONNECT only, by host
+/// Minimal SOCKS5 server (RFC 1928): username/password only (RFC 1929), CONNECT only, by host
 /// name (socks5h) or IP. Every stream leaves through Tor.
 async fn serve(client: Client, mut s: TcpStream) -> std::io::Result<()> {
     let target = handshake(&mut s).await?;
@@ -167,6 +182,15 @@ async fn serve(client: Client, mut s: TcpStream) -> std::io::Result<()> {
         Err(_) => s.write_all(&reply(1)).await?,
     }
     Ok(())
+}
+
+/// One length-prefixed field (host name, user name, password).
+async fn read_field<S: AsyncReadExt + Unpin>(s: &mut S) -> std::io::Result<Vec<u8>> {
+    let mut n = [0u8; 1];
+    s.read_exact(&mut n).await?;
+    let mut v = vec![0u8; n[0] as usize];
+    s.read_exact(&mut v).await?;
+    Ok(v)
 }
 
 fn reply(code: u8) -> [u8; 10] {
@@ -183,11 +207,22 @@ async fn handshake<S: AsyncReadExt + AsyncWriteExt + Unpin>(s: &mut S) -> std::i
     }
     let mut methods = vec![0u8; h[1] as usize];
     s.read_exact(&mut methods).await?;
-    if !methods.contains(&0) {
+    if !methods.contains(&2) {
         s.write_all(&[5, 0xff]).await?;
         return Ok(None);
     }
-    s.write_all(&[5, 0]).await?;
+    s.write_all(&[5, 2]).await?;
+    // RFC 1929: VER=1, ULEN, UNAME, PLEN, PASSWD
+    let mut v = [0u8; 1];
+    s.read_exact(&mut v).await?;
+    let user = read_field(s).await?;
+    let pass = read_field(s).await?;
+    let (u, p) = creds();
+    if v[0] != 1 || user != u.as_bytes() || pass != p.as_bytes() {
+        s.write_all(&[1, 1]).await?;
+        return Ok(None);
+    }
+    s.write_all(&[1, 0]).await?;
     let mut r = [0u8; 4];
     s.read_exact(&mut r).await?;
     if r[0] != 5 {
@@ -199,13 +234,7 @@ async fn handshake<S: AsyncReadExt + AsyncWriteExt + Unpin>(s: &mut S) -> std::i
             s.read_exact(&mut a).await?;
             std::net::Ipv4Addr::from(a).to_string()
         }
-        3 => {
-            let mut n = [0u8; 1];
-            s.read_exact(&mut n).await?;
-            let mut name = vec![0u8; n[0] as usize];
-            s.read_exact(&mut name).await?;
-            String::from_utf8(name).map_err(|_| bad())?
-        }
+        3 => String::from_utf8(read_field(s).await?).map_err(|_| bad())?,
         4 => {
             let mut a = [0u8; 16];
             s.read_exact(&mut a).await?;
@@ -240,24 +269,43 @@ mod tests {
         (r, out)
     }
 
+    /// Greeting offering no-auth and user/pass (as Java and reqwest do), then RFC 1929 auth.
+    fn auth(user: &str, pass: &str) -> Vec<u8> {
+        let mut v = vec![5, 2, 0, 2, 1, user.len() as u8];
+        v.extend_from_slice(user.as_bytes());
+        v.push(pass.len() as u8);
+        v.extend_from_slice(pass.as_bytes());
+        v
+    }
+
     #[tokio::test]
     async fn socks5_connect_by_name() {
-        let mut req = vec![5, 1, 0, 5, 1, 0, 3, 13];
+        let (u, p) = creds();
+        let mut req = auth(u, p);
+        req.extend_from_slice(&[5, 1, 0, 3, 13]);
         req.extend_from_slice(b"example.onion");
         req.extend_from_slice(&[0, 80]);
         let (r, out) = run(&req).await;
         assert_eq!(r.unwrap(), Some(("example.onion".to_string(), 80)));
-        assert_eq!(out, [5, 0]);
+        assert_eq!(out, [5, 2, 1, 0]);
     }
 
     #[tokio::test]
-    async fn socks5_refuses_auth_only_and_bind() {
-        let (r, out) = run(&[5, 1, 2]).await;
+    async fn socks5_refuses_no_auth_wrong_password_and_bind() {
+        // No-auth only (another local app without the credentials)
+        let (r, out) = run(&[5, 1, 0]).await;
         assert_eq!(r.unwrap(), None);
         assert_eq!(out, [5, 0xff]);
-        let (r, out) = run(&[5, 1, 0, 5, 2, 0, 1, 127, 0, 0, 1, 0, 80]).await;
+        let (u, _) = creds();
+        let (r, out) = run(&auth(u, "wrong")).await;
         assert_eq!(r.unwrap(), None);
-        assert_eq!(out, [5, 0, 5, 7, 0, 1, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(out, [5, 2, 1, 1]);
+        let (u, p) = creds();
+        let mut req = auth(u, p);
+        req.extend_from_slice(&[5, 2, 0, 1, 127, 0, 0, 1, 0, 80]);
+        let (r, out) = run(&req).await;
+        assert_eq!(r.unwrap(), None);
+        assert_eq!(out, [5, 2, 1, 0, 5, 7, 0, 1, 0, 0, 0, 0, 0, 0]);
     }
 
     /// Spike numbers, needs the network: cargo test --release tor -- --ignored --nocapture
@@ -274,16 +322,22 @@ mod tests {
                 tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             }
             println!("bootstrap: {:?}", t.elapsed());
-            let http = crate::http::Http::default();
-            for url in [
-                "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api/blocks/tip/height",
-                "https://mempool.space/api/blocks/tip/height",
-            ] {
-                let t = std::time::Instant::now();
-                let body = http.client(Some(BUILTIN)).unwrap().get(url).send().await.unwrap().text().await.unwrap();
-                println!("{url}: {body} in {:?}", t.elapsed());
-                assert!(body.parse::<u32>().unwrap() > 900_000);
-            }
+            let client = crate::http::Http::default().client(Some(BUILTIN)).unwrap();
+            let get = |url: &'static str| {
+                let c = client.clone();
+                async move {
+                    let t = std::time::Instant::now();
+                    let r = async { c.get(url).send().await?.text().await }.await;
+                    println!("{url}: {r:?} in {:?}", t.elapsed());
+                    r
+                }
+            };
+            let tip = get("http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api/blocks/tip/height").await;
+            assert!(tip.unwrap().parse::<u32>().unwrap() > 900_000);
+            // Clearnet through an exit; the API reports whether the request came from Tor
+            assert!(get("https://check.torproject.org/api/ip").await.unwrap().contains("\"IsTor\":true"));
+            // Informational: mempool.space clearnet through exits (timed out here, see roadmap 6.5)
+            let _ = get("https://mempool.space/api/blocks/tip/height").await;
         });
         tor_stop();
     }

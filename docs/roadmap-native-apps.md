@@ -331,6 +331,14 @@ Auto-compute limit (`AUTO_COMPUTE_MAX_TOTAL` in `boltzmann-detection.ts`, txos m
 - `arti-client` embedded in the Rust shell: a "Use Tor" switch with no Tor daemon, Tor Browser or Orbot needed. Bootstrap progress in the status bar; state in the app data folder.
 - All external requests (backend, Observatory providers, entity data updates, update checks) go through it when on.
 - **Spike first:** onion-service client maturity in the pinned Arti version, binary size (+10-15 MB expected), Android support, bootstrap time. The external SOCKS5 option stays as a fallback.
+- **Built (wip, branch `n4/arti`):** `src-tauri/src/tor.rs` runs `arti-client` 0.49 (default features off; `tokio`, `rustls`, `compression`, `onion-service-client`) and serves SOCKS5 on 127.0.0.1, random port, with a random username and password per app run (RFC 1929), so other local apps cannot use it. The webview stores the proxy value `builtin-tor`; `http.rs` swaps it for `socks5h://user:pass@127.0.0.1:port`, and fails while Tor is off or connecting (never a direct fallback). The desktop updater and the Android APK download get the same URL from `tor_proxy` (Kotlin answers the SOCKS auth through `java.net.Authenticator`, limited to that host and port). State in `<app data>/tor`, deleted by Wipe all data. Backend window: Built-in Tor (default) or External Tor (Orbot on Android).
+- **Spike results (2026-12-06, desktop Linux x86_64, release build):**
+  - Bootstrap: cold (empty state dir) 18.9 s; warm (cached consensus) 0.4-1.0 s.
+  - Onion client works out of the box in 0.49: the first fetch from the mempool.space onion took about 11 s (descriptor and rendezvous), and the onion tip height came back each time.
+  - Clearnet through exits works (check.torproject.org reports `IsTor: true`, 3 s). **mempool.space clearnet timed out at the exit (`ExitTimeout`) on every run**, so with built-in Tor the default backend should be the mempool.space onion, not the clearnet host.
+  - Binary size (desktop release, LTO, `opt-level = "s"`, stripped): 14.1 MB before, 18.8 MB with Arti, **+4.7 MB** (well under the +10-15 MB expected).
+  - No OpenSSL added (rustls); Arti's directory cache uses the app's `rusqlite` 0.40 (bundled SQLCipher), so there is no second SQLite. The one new C build is `zstd-sys` (`compression`). +219 crates; cold `cargo check` about 5.5 min.
+  - Android: `cargo check --target aarch64-linux-android` passes with NDK 28 (zstd-sys, OpenSSL and SQLCipher cross-compile); the APK size change and a device run are still to measure. Arti's ownership checks of the app data folder's parents are turned off on Android only (`dangerously_trust_everyone`); the app sandbox protects that folder. Needs a device check, as does Java's SOCKS username auth on Android (verified on OpenJDK 21, which shares the `SocksSocketImpl` code).
 
 ### 6.5b Tor on Android before built-in Tor: Orbot onboarding
 
