@@ -18,19 +18,24 @@ export function changelogSection(changelog, version) {
   return body || null;
 }
 
-export function verifyBlock(repo) {
+/** Without the release signing key (secret unset) SHA256SUMS has no .asc: no gpg step is shown. */
+export function verifyBlock(repo, signed = true) {
+  const gpg = signed
+    ? `# Signature of the checksums (Copexit release key: https://github.com/${repo}/blob/main/SIGNING.md)
+gpg --verify SHA256SUMS.asc SHA256SUMS
+`
+    : "";
+  const unsigned = signed ? "" : "\n\n`SHA256SUMS` of this release is not PGP-signed: the checksums and the build provenance attestations are the checks.";
   return `## Verify the downloads
 
 \`\`\`sh
-# Signature of the checksums (Copexit release key: https://github.com/${repo}/blob/main/SIGNING.md)
-gpg --verify SHA256SUMS.asc SHA256SUMS
-# Checksums of the files you downloaded
+${gpg}# Checksums of the files you downloaded
 sha256sum --ignore-missing -c SHA256SUMS
 # Optional: GitHub build provenance
 gh attestation verify <file> --repo ${repo}
 \`\`\`
 
-The desktop apps are not code-signed by Apple or Microsoft: see docs/desktop.md for the first-launch steps.`;
+The desktop apps are not code-signed by Apple or Microsoft: see docs/desktop.md for the first-launch steps.${unsigned}`;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
@@ -44,5 +49,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.error(`No "## [${tag.replace(/^v/, "")}]" section in ${file}: add the changelog entry before tagging.`);
     process.exit(1);
   }
-  process.stdout.write(`${section}\n\n${verifyBlock(process.env.GITHUB_REPOSITORY ?? "Copexit/am-i-exposed")}\n`);
+  process.stdout.write(`${section}\n\n${verifyBlock(process.env.GITHUB_REPOSITORY ?? "Copexit/am-i-exposed", process.env.SIGNED !== "false")}\n`);
 }

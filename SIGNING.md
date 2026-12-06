@@ -1,6 +1,6 @@
 # Release signing and verification
 
-Every release of am-i.exposed lists its files in `SHA256SUMS`. That file is signed with the Copexit release key (`SHA256SUMS.asc`), and every file also has a GitHub build provenance attestation. The desktop apps are not code-signed by Apple or Microsoft (no paid certificates): the PGP signature and the attestation are how a download is checked.
+Every release of am-i.exposed lists its files in `SHA256SUMS`. That file is signed with the Copexit release key (`SHA256SUMS.asc`), and every file also has a GitHub build provenance attestation. The PGP signature starts with a later release: 0.44.0 has `SHA256SUMS` and the attestations, without `SHA256SUMS.asc`. The desktop apps are not code-signed by Apple or Microsoft (no paid certificates): the PGP signature and the attestation are how a download is checked.
 
 ## Verify a download
 

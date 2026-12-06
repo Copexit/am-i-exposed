@@ -7,6 +7,8 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-06
+
 ### Added
 
 **am-i.exposed is now an app: Linux, Windows, macOS and Android.** The same privacy engine as the website, running on your device, with no browser in between, no server to trust, Tor built in, and your own node or Electrum server one tap away.
@@ -28,14 +30,16 @@ Part of your system
 - **Check before you pay.** Optionally open `bitcoin:` payment links in am-i.exposed first: the destination is checked (sanctions, reuse, history) before you continue to your wallet.
 - **Watch a wallet.** Saved wallet scans can be watched for new activity, with system notifications. On desktop the watch keeps running in the tray and can start at login; on Android it checks whenever the app is opened.
 - **Deep links** (`am-i-exposed://tx/...`, `am-i-exposed://address/...`), a native QR scanner, the system share sheet, haptic feedback and Android Back handling.
+- **Its own window frame on desktop**: no system title bar; the app draws its own minimize, maximize and close buttons (Linux, Windows) or keeps the macOS traffic lights inside the window.
 - **App shell made for each platform:** sidebar with Recent scans and Bookmarks, find in page, context menus on txids and addresses, save dialogs and window state on desktop; a bottom tab bar and drag-to-dismiss sheets on phones.
 
 Verifiable
-- Every app is built by CI from the tagged source and attached to the release with SHA256SUMS, a PGP signature and build provenance attestations.
+- Every app is built by CI from the tagged source and attached to the release with SHA256SUMS and build provenance attestations. PGP signing of SHA256SUMS starts with a later release.
 - **Update available, one click to update.** Opt-in (asked once after the first scan, off until you say yes): the app checks for a new release, through Tor when Tor is on, and installs it in one click on Linux (AppImage), Windows and macOS, or downloads the APK and hands it to the Android installer; the .deb package gets a link to the new release. Every update is signature-checked before it is installed, and apps installed from a store are left to the store.
 - Tip jar (Support), opened only by the user, with a dismissable reminder on the Scan screen now and then.
 
 ### Fixed
+- Chainalysis has restricted its sanctions API to approved IP addresses: the Chainalysis check now says so instead of showing a connection error. The OFAC sanctions list check runs on the device as before.
 - Graph: dragging a box on a touch screen no longer also pans the view.
 - Graph: the first visit loads its example; toolbar buttons are larger on touch screens.
 - Result Share and bookmark menus open on-screen on phones; Share menu items are labeled.

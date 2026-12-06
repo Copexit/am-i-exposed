@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { changelogSection } from "../release-notes.mjs";
+import { changelogSection, verifyBlock } from "../release-notes.mjs";
 
 const CL = `# Changelog
 
@@ -28,5 +28,15 @@ describe("changelogSection", () => {
   });
   it("does not match a longer version with the same prefix", () => {
     expect(changelogSection("## [0.44.10]\n- ten\n", "0.44.1")).toBeNull();
+  });
+});
+
+describe("verifyBlock", () => {
+  it("shows the gpg step only when SHA256SUMS is signed", () => {
+    expect(verifyBlock("o/r")).toContain("gpg --verify SHA256SUMS.asc SHA256SUMS");
+    const unsigned = verifyBlock("o/r", false);
+    expect(unsigned).not.toContain("gpg");
+    expect(unsigned).toContain("sha256sum --ignore-missing -c SHA256SUMS");
+    expect(unsigned).toContain("not PGP-signed");
   });
 });

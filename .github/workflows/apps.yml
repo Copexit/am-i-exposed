@@ -37,6 +37,8 @@ jobs:
       - name: Release notes from CHANGELOG.md
         env:
           TAG: ${{ github.ref_name }}
+          # No signing key: the notes leave out the gpg step (SHA256SUMS gets no .asc)
+          SIGNED: ${{ secrets.RELEASE_GPG_PRIVATE_KEY != '' }}
         run: |
           if [[ "$TAG" == *-* ]]; then
             node scripts/release-notes.mjs Unreleased > notes.md
