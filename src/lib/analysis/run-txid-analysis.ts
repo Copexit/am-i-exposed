@@ -153,14 +153,13 @@ export async function runTxidAnalysis(
     ? optional(api.getTransaction(firstVin.txid))
     : Promise.resolve(null);
 
-  if (network === "mainnet" && tx.status?.block_time) {
-    [usdPrice, eurPrice, outspends, parentTx] = await Promise.all([
-      price(api.getHistoricalPrice(tx.status.block_time)),
-      price(api.getHistoricalEurPrice(tx.status.block_time)),
-      optional(api.getTxOutspends(txid)),
-      parentTxPromise,
-    ]);
-  } else if (tx.status?.confirmed) {
+  // Prices only feed the heuristics run after the chain trace: they are awaited
+  // there, so a slow price lookup overlaps the trace instead of delaying it.
+  const blockTime = network === "mainnet" ? tx.status?.block_time : undefined;
+  const pricesPromise = blockTime
+    ? Promise.all([price(api.getHistoricalPrice(blockTime)), price(api.getHistoricalEurPrice(blockTime))])
+    : Promise.resolve([null, null] as const);
+  if (blockTime || tx.status?.confirmed) {
     [outspends, parentTx] = await Promise.all([
       optional(api.getTxOutspends(txid)),
       parentTxPromise,
@@ -208,6 +207,10 @@ export async function runTxidAnalysis(
     outspends,
   });
 
+  if (controller.signal.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  [usdPrice, eurPrice] = await pricesPromise;
   if (controller.signal.aborted) {
     throw new DOMException("Aborted", "AbortError");
   }

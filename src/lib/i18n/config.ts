@@ -1,7 +1,10 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import Backend from "i18next-http-backend";
-import enCommon from "../../../public/locales/en/common.json";
+// English minus the result-view strings (findings, remediation): those are not in any
+// prerendered page, so they load after first paint (loadLateStrings). Split at build
+// time by the loader rules in next.config.ts; outside Turbopack (tests) both are the full file.
+import enCommon from "../../../public/locales/en/common.json?core";
 import { IS_NATIVE } from "@/lib/platform";
 
 const SUPPORTED_LANGUAGES = ["en", "es", "pt", "de", "fr", "pl"] as const;
@@ -69,6 +72,8 @@ void i18n
     },
     react: {
       useSuspense: false,
+      // Re-render when the late English strings are added
+      bindI18nStore: "added",
     },
   });
 
@@ -93,13 +98,23 @@ export function nativeOverrides(bundle: Record<string, unknown>): Record<string,
   return out;
 }
 
+const applyNative = (lng: string) => {
+  const bundle = i18n.getResourceBundle(lng, "common") as Record<string, unknown> | undefined;
+  if (bundle) i18n.addResources(lng, "common", nativeOverrides(bundle));
+};
 if (IS_NATIVE) {
-  const apply = (lng: string) => {
-    const bundle = i18n.getResourceBundle(lng, "common") as Record<string, unknown> | undefined;
-    if (bundle) i18n.addResources(lng, "common", nativeOverrides(bundle));
-  };
-  apply("en");
-  i18n.on("loaded", (loaded: Record<string, unknown>) => Object.keys(loaded).forEach(apply));
+  applyNative("en");
+  i18n.on("loaded", (loaded: Record<string, unknown>) => Object.keys(loaded).forEach(applyNative));
+}
+
+let late: Promise<void> | null = null;
+/** Adds the English strings left out of the startup bundle (once; later calls share it). */
+export function loadLateStrings(): Promise<void> {
+  late ??= import("../../../public/locales/en/common.json?late").then(({ default: strings }) => {
+    i18n.addResourceBundle("en", "common", strings, true, false);
+    if (IS_NATIVE) applyNative("en");
+  }, () => { late = null; });
+  return late;
 }
 
 export default i18n;

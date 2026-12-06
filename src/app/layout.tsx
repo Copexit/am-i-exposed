@@ -4,14 +4,9 @@ import { NetworkProvider } from "@/context/NetworkContext";
 import { SkipLink } from "@/components/chrome/SkipLink";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import { LangAttributeSync } from "@/lib/i18n/LangAttributeSync";
-import { SiteHeader } from "@/components/chrome/SiteHeader";
-import { SiteFooter } from "@/components/chrome/SiteFooter";
-import { PrivacyNotice } from "@/components/chrome/PrivacyNotice";
 import { DARK_COLORS, LIGHT_COLORS } from "@/lib/palette";
-import { MempoolDownDialog, NetworkUnverifiedNotice } from "@/components/MempoolDownDialog";
 import { IS_NATIVE } from "@/lib/platform";
-import { BackendSetup } from "@/components/native/BackendSetup";
-import { NativeShell } from "@/components/native/NativeShell";
+import { AppShell } from "@/components/chrome/AppShell";
 import { NATIVE_PREPAINT } from "@/lib/platform";
 import "./globals.css";
 
@@ -137,22 +132,7 @@ export default function RootLayout({
           <SkipLink />
           <LangAttributeSync />
           <NetworkProvider>
-            {IS_NATIVE ? (
-              <NativeShell>{children}</NativeShell>
-            ) : (
-              <>
-                <SiteHeader />
-                {/* Phones show the privacy notice in flow; md+ keeps it in the sticky header. */}
-                <div className="md:hidden"><PrivacyNotice inFlow /></div>
-                <main id="main-content" className="flex-1 flex flex-col">
-                  {children}
-                </main>
-                <SiteFooter />
-              </>
-            )}
-            <MempoolDownDialog />
-            <NetworkUnverifiedNotice />
-            {IS_NATIVE && <BackendSetup />}
+            <AppShell>{children}</AppShell>
           </NetworkProvider>
         </I18nProvider>
       </body>

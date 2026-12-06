@@ -10,7 +10,6 @@ import { XpubPrivacyWarning } from "@/components/wallet/XpubPrivacyWarning";
 import { UnlockWalletsPrompt } from "@/components/history/UnlockWalletsPrompt";
 import { Home } from "@/components/home/Home";
 import { NativeHome } from "@/components/native/NativeHome";
-import { IS_NATIVE } from "@/lib/platform";
 import { scanActivity } from "@/lib/updates";
 import { ScanScreen } from "@/components/scan/ScanScreen";
 import { ErrorScreen } from "@/components/flows/ErrorScreen";
@@ -22,6 +21,11 @@ const Results = lazy(() => loadResults().then(m => ({ default: m.Results })));
 const DestinationResult = lazy(() => loadDestination().then(m => ({ default: m.DestinationResult })));
 const NetworkSwitchToast = lazy(() => import("@/components/NetworkSwitchToast").then(m => ({ default: m.NetworkSwitchToast })));
 const WalletResults = lazy(() => import("@/components/flows/WalletResults").then(m => ({ default: m.WalletResults })));
+
+// Same test as IS_NATIVE (src/lib/platform.ts), spelled out here: an env check in this
+// module folds to a constant at build time, so the other build's shell components are
+// dropped from the bundle (an imported constant is not folded across modules).
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 // The website's landing, or the native Scan screen (the app is already installed)
 const HomeView = IS_NATIVE ? NativeHome : Home;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, lazy, Suspense } from "react";
+import { memo, useCallback, useMemo, useState, lazy, Suspense } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft } from "lucide-react";
@@ -18,21 +18,31 @@ import { matchEntitySync } from "@/lib/analysis/entity-filter/entity-match";
 import { buildResultViewModel } from "@/lib/view/tx-view-model";
 import { useNetwork } from "@/context/NetworkContext";
 import { useDevMode } from "@/hooks/useDevMode";
-import { InlineSearchBar } from "@/components/results/InlineSearchBar";
-import { ResultsFooter } from "@/components/results/ResultsFooter";
+import { InlineSearchBar as InlineSearchBarView } from "@/components/results/InlineSearchBar";
+import { ResultsFooter as ResultsFooterView } from "@/components/results/ResultsFooter";
 import { useRevealTimeline } from "@/components/scan/useRevealTimeline";
 import { VerdictBand } from "./VerdictBand";
-import { ResultActions } from "./ResultActions";
-import { SectionNav } from "./SectionNav";
-import { TipRow } from "./TipRow";
-import { FindingsList } from "./FindingsList";
+import { ResultActions as ResultActionsView } from "./ResultActions";
+import { SectionNav as SectionNavView } from "./SectionNav";
+import { TipRow as TipRowView } from "./TipRow";
+import { FindingsList as FindingsListView } from "./FindingsList";
 import { EvidencePanel } from "./EvidencePanel";
 import { ExplainRail } from "./ExplainRail";
-import { AnalystWorkspace } from "./AnalystWorkspace";
-import { ContextSection } from "./ContextSection";
-import { ServiceCheck } from "@/components/services/ServiceCheck";
+import { AnalystWorkspace as AnalystWorkspaceView } from "./AnalystWorkspace";
+import { ContextSection as ContextSectionView } from "./ContextSection";
+import { ServiceCheck as ServiceCheckView } from "@/components/services/ServiceCheck";
 import { selectTxids, ADDRESS_CAP } from "@/lib/services/wabisabi-attribution";
 import { isCoinJoinTx } from "@/lib/analysis/heuristics/coinjoin";
+// The reveal re-renders Results as it plays: sections whose props do not change skip those renders
+const InlineSearchBar = memo(InlineSearchBarView);
+const ResultsFooter = memo(ResultsFooterView);
+const ResultActions = memo(ResultActionsView);
+const SectionNav = memo(SectionNavView);
+const TipRow = memo(TipRowView);
+const FindingsList = memo(FindingsListView);
+const AnalystWorkspace = memo(AnalystWorkspaceView);
+const ContextSection = memo(ContextSectionView);
+const ServiceCheck = memo(ServiceCheckView);
 const BroadcastDialog = lazy(() => import("@/components/flows/BroadcastDialog").then((m) => ({ default: m.BroadcastDialog })));
 const BeforeYouSend = lazy(() => import("@/components/flows/BeforeYouSend").then((m) => ({ default: m.BeforeYouSend })));
 

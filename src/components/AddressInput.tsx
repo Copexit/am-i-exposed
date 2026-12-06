@@ -142,27 +142,27 @@ export function AddressInput({ onSubmit, isLoading, inputRef: externalRef, place
         onDrop={fileDrop.onDrop}
       >
         {/* Ambient glow behind input */}
-        <div
-          className="absolute -inset-2 rounded-2xl opacity-30 group-focus-within:opacity-60 transition-opacity duration-500 pointer-events-none blur-2xl"
-          style={{
-            background: isLight
-              ? `conic-gradient(from var(--border-angle, 0deg), ${hexToRgba(HUES.violet400, 0.15)}, ${hexToRgba(HUES.amber400, 0.15)}, ${hexToRgba(HUES.blue300, 0.15)}, ${hexToRgba(HUES.violet400, 0.15)})`
-              : `conic-gradient(from var(--border-angle, 0deg), ${hexToRgba(HUES.violet500, 0.3)}, ${hexToRgba(COLORS.bitcoin, 0.3)}, ${hexToRgba(HUES.blue500, 0.3)}, ${hexToRgba(HUES.violet500, 0.3)})`,
-            animation: "border-rotate 4s linear infinite",
-          }}
-        />
+        <div className="absolute -inset-2 opacity-30 group-focus-within:opacity-60 transition-opacity duration-500 pointer-events-none blur-2xl">
+          <div className="absolute inset-0 rounded-2xl overflow-hidden">
+            <SpinningConic
+              background={isLight
+                ? `conic-gradient(${hexToRgba(HUES.violet400, 0.15)}, ${hexToRgba(HUES.amber400, 0.15)}, ${hexToRgba(HUES.blue300, 0.15)}, ${hexToRgba(HUES.violet400, 0.15)})`
+                : `conic-gradient(${hexToRgba(HUES.violet500, 0.3)}, ${hexToRgba(COLORS.bitcoin, 0.3)}, ${hexToRgba(HUES.blue500, 0.3)}, ${hexToRgba(HUES.violet500, 0.3)})`}
+            />
+          </div>
+        </div>
         {/* Animated border wrapper */}
         <div
           className="relative rounded-xl p-px overflow-hidden"
-          style={{
-            background: pasteSuccess
-              ? "var(--success)"
-              : isLight
-                ? `conic-gradient(from var(--border-angle, 0deg), var(--card-border), ${hexToRgba(HUES.amber400, 0.3)}, ${hexToRgba(HUES.violet400, 0.25)}, ${hexToRgba(HUES.blue300, 0.25)}, var(--card-border))`
-                : `conic-gradient(from var(--border-angle, 0deg), var(--card-border), ${hexToRgba(COLORS.bitcoin, 0.4)}, ${hexToRgba(HUES.violet500, 0.3)}, ${hexToRgba(HUES.blue500, 0.3)}, var(--card-border))`,
-            animation: "border-rotate 4s linear infinite",
-          }}
+          style={pasteSuccess ? { background: "var(--success)" } : undefined}
         >
+          {!pasteSuccess && (
+            <SpinningConic
+              background={isLight
+                ? `conic-gradient(var(--card-border), ${hexToRgba(HUES.amber400, 0.3)}, ${hexToRgba(HUES.violet400, 0.25)}, ${hexToRgba(HUES.blue300, 0.25)}, var(--card-border))`
+                : `conic-gradient(var(--card-border), ${hexToRgba(COLORS.bitcoin, 0.4)}, ${hexToRgba(HUES.violet500, 0.3)}, ${hexToRgba(HUES.blue500, 0.3)}, var(--card-border))`}
+            />
+          )}
           <input
             data-testid="address-input"
             id="main-input"
@@ -292,5 +292,22 @@ export function AddressInput({ onSubmit, isLoading, inputRef: externalRef, place
         <InputTypeHint value={value.trim()} network={network} />
       )}
     </form>
+  );
+}
+
+/**
+ * A conic gradient turning behind its clipping parent. Rotating a square
+ * larger than the parent's diagonal draws the same rays as animating the
+ * gradient's start angle, but as a transform it runs on the compositor: no
+ * style, paint or backdrop-blur work on the main thread every frame.
+ */
+function SpinningConic({ background }: { background: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="absolute left-1/2 top-1/2 w-[150%] aspect-square -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+    >
+      <div className="size-full animate-[spin_4s_linear_infinite] will-change-transform" style={{ background }} />
+    </div>
   );
 }
