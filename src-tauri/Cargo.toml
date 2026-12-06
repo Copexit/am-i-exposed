@@ -23,9 +23,10 @@ tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-opener = "2"
 boltzmann-rs = { path = "../boltzmann-rs", features = ["parallel"] }
-# External requests (src/http.rs), gzip on the wire. 0.13 as in tauri-plugin-updater:
-# one HTTP stack, and the socks feature also reaches the updater (updates over Tor)
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "socks", "gzip", "system-proxy"] }
+# External requests (src/http.rs), gzip on the wire. 0.12 with bundled webpki roots on
+# purpose: 0.13's "rustls" verifies through the OS, which on Android needs a JNI init
+# that is not done, and every request panicked (the app quit on its first fetch).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "socks", "gzip", "system-proxy"] }
 serde = { version = "1", features = ["derive"] }
 # generate_context! embeds the plugins config (updater) as JSON
 serde_json = "1"
@@ -46,4 +47,6 @@ tauri-plugin-android-extras = { path = "android-extras" }
 tauri-plugin-process = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
+# SOCKS for the updater's own reqwest 0.13 (desktop only), so updates use the configured proxy
+reqwest-updater = { package = "reqwest", version = "0.13", default-features = false, features = ["socks"] }
 tauri-plugin-window-state = "2"
