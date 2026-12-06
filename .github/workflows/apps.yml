@@ -123,7 +123,8 @@ jobs:
           if [ -z "$TAURI_KEY" ]; then
             echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: no updater signatures"
           else
-            echo 'TAURI_CONFIG={"bundle":{"createUpdaterArtifacts":true}}' >> "$GITHUB_ENV"
+            # The CLI takes merge configs only from --config (TAURI_CONFIG is ignored)
+            echo 'UPDATER_ARGS=--config src-tauri/tauri.updater.conf.json' >> "$GITHUB_ENV"
           fi
 
       # Tag builds: create/update a draft release and upload the bundles to it
@@ -136,14 +137,14 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.id }}
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ env.UPDATER_ARGS }}
           # latest.json is built by the publish job, after every file exists (Android included)
           includeUpdaterJson: false
 
       # tauri-action uploads no .sig without its own latest.json: upload them here, each named
       # after its release asset (publish verifies them and builds latest.json from them)
       - name: Upload updater signatures
-        if: startsWith(github.ref, 'refs/tags/v') && env.TAURI_CONFIG != ''
+        if: startsWith(github.ref, 'refs/tags/v') && env.UPDATER_ARGS != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -167,7 +168,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ env.UPDATER_ARGS }}
           includeUpdaterJson: false
 
       - name: Upload bundles
