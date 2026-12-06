@@ -303,6 +303,8 @@ export function useWalletAnalysis() {
             // Hosted APIs: one trace at a time to stay under the rate limit
             concurrency: localApi ? 3 : 1,
             barrier: buildTraceBarrier(settings),
+            // Graph pre-expansion only: a slow backend (public API, Electrum over Tor) took 20+ min here
+            budgetMs: 120_000,
           };
         };
 
