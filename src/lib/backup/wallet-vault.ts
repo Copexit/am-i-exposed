@@ -6,6 +6,7 @@
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { storage } from "@/lib/platform";
 import { newSealKey, openJsonKeyed, openJsonWithKey, sealJsonWithKey, isSealedEnvelope, type SealedEnvelope, type SealKey } from "@/lib/crypto/envelope";
 
 export const VAULT_KEY = "ami-wallet-vault";
@@ -32,7 +33,7 @@ export function parseVault(raw: string): SealedEnvelope | null {
 /** The lock is on while a (well-formed) vault is stored. */
 export function isLockOn(): boolean {
   try {
-    const raw = localStorage.getItem(VAULT_KEY);
+    const raw = storage.getItem(VAULT_KEY);
     return raw !== null && parseVault(raw) !== null;
   } catch {
     return false;

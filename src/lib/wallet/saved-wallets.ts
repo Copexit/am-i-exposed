@@ -22,6 +22,7 @@ import type { TraceLayer } from "@/lib/analysis/chain/recursive-trace";
 import type { Bip329Record } from "@/lib/wallet/bip329";
 import { cacheKeyPrefix } from "@/lib/api/cache-policy";
 import { getAnalysisSettings } from "@/lib/analysis/settings";
+import { IS_NATIVE, nativeStore } from "@/lib/platform";
 
 /** Bump when the snapshot layout changes: older snapshots trigger a full rescan (labels are kept). */
 export const SNAPSHOT_VERSION = 1;
@@ -159,6 +160,17 @@ export function fullRescanReason(s: WalletSnapshot, gapLimit: number, now = Date
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
+// Native apps: the encrypted store instead, one namespace per object store
+const META_NS = "wallet-meta";
+const DATA_NS = "wallet-data";
+
+/** Native: delete `evict`, then put the entries (meta and data together). */
+async function nativeWrite(evict: Iterable<string>, puts: { meta: SavedWalletMeta; json: string }[]): Promise<void> {
+  const del = [...evict].map((k): [string, null] => [k, null]);
+  await nativeStore.write(META_NS, [...del, ...puts.map((p): [string, string] => [p.meta.key, JSON.stringify(p.meta)])]);
+  await nativeStore.write(DATA_NS, [...del, ...puts.map((p): [string, string] => [p.meta.key, p.json])]);
+}
+
 // ---------- Forget/clear epochs, across tabs ----------
 
 /** Bumped by clear (all wallets) and forget (one key); a save started under an older epoch is dropped. */
@@ -206,7 +218,7 @@ export function onSavedWalletsChanged(cb: (key: string | null) => void): () => v
 }
 
 function enabled(): boolean {
-  return getAnalysisSettings().enableCache && typeof indexedDB !== "undefined" && indexedDB !== null;
+  return getAnalysisSettings().enableCache && (IS_NATIVE || (typeof indexedDB !== "undefined" && indexedDB !== null));
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -242,7 +254,9 @@ function run<T>(stores: string[], mode: IDBTransactionMode, fn: (tx: IDBTransact
 export async function listSavedWallets(): Promise<SavedWalletMeta[]> {
   if (!enabled()) return [];
   try {
-    const all = await run<SavedWalletMeta[]>(["meta"], "readonly", tx => tx.objectStore("meta").getAll());
+    const all = IS_NATIVE
+      ? (await nativeStore.getAll(META_NS)).map(([, v]) => JSON.parse(v) as SavedWalletMeta)
+      : await run<SavedWalletMeta[]>(["meta"], "readonly", tx => tx.objectStore("meta").getAll());
     return all.sort((a, b) => b.scannedAt - a.scannedAt);
   } catch {
     return [];
@@ -252,8 +266,10 @@ export async function listSavedWallets(): Promise<SavedWalletMeta[]> {
 export async function loadSnapshot(key: string, xpub: string): Promise<WalletSnapshot | null> {
   if (!enabled()) return null;
   try {
-    const row = await run<{ key: string; json: string } | undefined>(["data"], "readonly", tx => tx.objectStore("data").get(key));
-    return row ? migrate(JSON.parse(row.json), xpub) : null;
+    const json = IS_NATIVE
+      ? await nativeStore.get(DATA_NS, key)
+      : (await run<{ key: string; json: string } | undefined>(["data"], "readonly", tx => tx.objectStore("data").get(key)))?.json;
+    return json ? migrate(JSON.parse(json), xpub) : null;
   } catch {
     return null;
   }
@@ -284,6 +300,12 @@ export async function saveSnapshot(key: string, xpub: string, backend: string, s
   }
   let stale = false;
   try {
+    if (IS_NATIVE) {
+      // One window and the check right before the write: nothing can come in between
+      if (epoch !== undefined && epoch !== savedEpoch(key)) return false;
+      await nativeWrite(evict, [{ meta, json }]);
+      return true;
+    }
     await run(["meta", "data"], "readwrite", tx => {
       // Checked inside the transaction: a forget announced earlier wins, one queued later deletes this write
       if (epoch !== undefined && epoch !== savedEpoch(key)) { stale = true; return; }
@@ -323,7 +345,9 @@ export async function exportSavedWallets(): Promise<SavedWalletEntry[]> {
   try {
     const [metas, rows] = await Promise.all([
       listSavedWallets(),
-      run<{ key: string; json: string }[]>(["data"], "readonly", tx => tx.objectStore("data").getAll()),
+      IS_NATIVE
+        ? nativeStore.getAll(DATA_NS).then(rows => rows.map(([key, json]) => ({ key, json })))
+        : run<{ key: string; json: string }[]>(["data"], "readonly", tx => tx.objectStore("data").getAll()),
     ]);
     const byKey = new Map(rows.map(r => [r.key, r.json]));
     return metas.flatMap(meta => {
@@ -366,6 +390,10 @@ export async function importSavedWallets(entries: unknown[]): Promise<number> {
   }
   const written = [...incoming.values()].filter(e => !evict.has(e.meta.key));
   try {
+    if (IS_NATIVE) {
+      await nativeWrite(evict, written.map(e => ({ meta: metas.get(e.meta.key) ?? e.meta, json: e.json })));
+      return written.length;
+    }
     await run(["meta", "data"], "readwrite", tx => {
       for (const k of evict) { tx.objectStore("meta").delete(k); tx.objectStore("data").delete(k); }
       for (const e of written) {
@@ -384,6 +412,7 @@ export async function importSavedWallets(entries: unknown[]): Promise<number> {
 export async function forgetWallet(key: string): Promise<void> {
   announce({ type: "forget", key });
   try {
+    if (IS_NATIVE) return await nativeWrite([key], []);
     await run(["meta", "data"], "readwrite", tx => { tx.objectStore("meta").delete(key); tx.objectStore("data").delete(key); });
   } catch {
     // Nothing stored
@@ -393,6 +422,10 @@ export async function forgetWallet(key: string): Promise<void> {
 /** Delete every saved wallet (the whole database, no empty shell left). Rejects when another tab keeps it open. */
 export async function clearSavedWallets(): Promise<void> {
   announce({ type: "clear" });
+  if (IS_NATIVE) {
+    await Promise.all([nativeStore.clear(META_NS), nativeStore.clear(DATA_NS)]);
+    return;
+  }
   if (dbPromise) {
     try { (await dbPromise).close(); } catch { /* never opened */ }
     dbPromise = null;

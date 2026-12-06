@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "android",
-  "description": "Android only: share sheet, privacy screen, haptic tick, opt-in self-update (installer name, APK download with SHA-256 check, package installer)",
+  "description": "Android only: share sheet, privacy screen, haptic tick, opt-in self-update (installer name, APK download with SHA-256 check, package installer), encrypted store key and app lock (Keystore, BiometricPrompt), wipe",
   "platforms": ["android"],
   "windows": ["main"],
   "permissions": [
@@ -10,6 +10,10 @@
     "android-extras:allow-tick",
     "android-extras:allow-installer",
     "android-extras:allow-download",
-    "android-extras:allow-install"
+    "android-extras:allow-install",
+    "android-extras:allow-unwrap",
+    "android-extras:allow-authenticate",
+    "android-extras:allow-protect",
+    "android-extras:allow-wipe"
   ]
 }

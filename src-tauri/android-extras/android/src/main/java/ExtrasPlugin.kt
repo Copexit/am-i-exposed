@@ -1,6 +1,7 @@
 package exposed.ami.extras
 
 import android.app.Activity
+import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -10,11 +11,18 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import android.util.Base64
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import android.webkit.WebView
+import androidx.biometric.BiometricManager.Authenticators
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.fragment.app.FragmentActivity
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -26,7 +34,13 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
+import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 @InvokeArg
 class ShareArgs {
@@ -60,8 +74,170 @@ class ClipArgs {
 /** Only this repository's release files are downloaded. */
 private const val RELEASES = "https://github.com/Copexit/am-i-exposed/releases/download/"
 
+@InvokeArg
+class PromptArgs {
+    /** Prompt title, in the app's language */
+    var title: String = "am-i.exposed"
+}
+
+@InvokeArg
+class ProtectArgs {
+    var on: Boolean = false
+    var title: String = "am-i.exposed"
+}
+
+/** Encrypted store key: SharedPreferences name, Keystore alias prefix */
+private const val STORE_PREFS = "ami-store"
+private const val STORE_ALIAS = "ami-store-"
+/** After a prompt, an auth-bound Keystore key can be used this long */
+private const val AUTH_VALIDITY_S = 15
+
 @TauriPlugin
 class ExtrasPlugin(private val activity: Activity) : Plugin(activity) {
+
+    // ---------- Encrypted store key and app lock ----------
+    // The store key (32 random bytes, used by SQLCipher in Rust) is kept wrapped
+    // (AES-GCM) by an Android Keystore key. With the app lock on, that Keystore key
+    // needs biometric or device credential authentication from the last 15 s.
+
+    private fun prefs() = activity.getSharedPreferences(STORE_PREFS, Context.MODE_PRIVATE)
+
+    private fun keystore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    private fun newWrappingKey(alias: String, auth: Boolean): SecretKey {
+        val b = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+        if (auth) {
+            b.setUserAuthenticationRequired(true)
+            // A new fingerprint must not destroy the key (and the data with it)
+            b.setInvalidatedByBiometricEnrollment(false)
+            if (Build.VERSION.SDK_INT >= 30) {
+                b.setUserAuthenticationParameters(AUTH_VALIDITY_S, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
+            } else {
+                @Suppress("DEPRECATION") b.setUserAuthenticationValidityDurationSeconds(AUTH_VALIDITY_S)
+            }
+        }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(b.build())
+        return gen.generateKey()
+    }
+
+    /** Wraps the store key with a new Keystore key; the old one is deleted only once this is saved. */
+    private fun wrap(storeKey: ByteArray, auth: Boolean) {
+        val p = prefs()
+        val old = p.getString("alias", null)
+        val alias = STORE_ALIAS + System.currentTimeMillis()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        try {
+            cipher.init(Cipher.ENCRYPT_MODE, newWrappingKey(alias, auth))
+            val ct = cipher.doFinal(storeKey)
+            val ok = p.edit()
+                .putString("alias", alias)
+                .putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .putString("key", Base64.encodeToString(ct, Base64.NO_WRAP))
+                .commit()
+            if (!ok) throw java.io.IOException("Could not save the store key")
+        } catch (e: Exception) {
+            keystore().deleteEntry(alias)
+            throw e
+        }
+        if (old != null) keystore().deleteEntry(old)
+    }
+
+    /** The store key; null when none was made yet. Throws UserNotAuthenticatedException while locked. */
+    private fun unwrapKey(): ByteArray? {
+        val p = prefs()
+        val alias = p.getString("alias", null) ?: return null
+        val key = keystore().getKey(alias, null) as? SecretKey ?: throw IllegalStateException("store key lost")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, Base64.decode(p.getString("iv", ""), Base64.NO_WRAP)))
+        return cipher.doFinal(Base64.decode(p.getString("key", ""), Base64.NO_WRAP))
+    }
+
+    /** Biometric (strong) or device credential prompt; `onOk` runs on success, errors reject the invoke. */
+    private fun prompt(invoke: Invoke, title: String, onOk: () -> Unit) {
+        // BIOMETRIC_STRONG | DEVICE_CREDENTIAL is not supported on Android 9-10
+        val allowed = if (Build.VERSION.SDK_INT >= 30) Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL
+        else Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL
+        activity.runOnUiThread {
+            val fa = activity as? FragmentActivity
+            if (fa == null) {
+                invoke.reject("unavailable")
+                return@runOnUiThread
+            }
+            if (androidx.biometric.BiometricManager.from(activity).canAuthenticate(allowed) != androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
+                invoke.reject("no-credential")
+                return@runOnUiThread
+            }
+            val info = BiometricPrompt.PromptInfo.Builder().setTitle(title).setAllowedAuthenticators(allowed).build()
+            BiometricPrompt(fa, ContextCompat.getMainExecutor(activity), object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    try {
+                        onOk()
+                    } catch (e: Exception) {
+                        invoke.reject(e.message ?: "failed")
+                    }
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    invoke.reject("auth")
+                }
+            }).authenticate(info)
+        }
+    }
+
+    private fun resolveKey(invoke: Invoke, key: ByteArray) {
+        val ret = JSObject()
+        ret.put("key", key.joinToString("") { "%02x".format(it) })
+        invoke.resolve(ret)
+    }
+
+    /** The store key (hex), made on first use; prompts first when the app lock protects it. */
+    @Command
+    fun unwrap(invoke: Invoke) {
+        val args = invoke.parseArgs(PromptArgs::class.java)
+        try {
+            val key = unwrapKey() ?: ByteArray(32).also {
+                SecureRandom().nextBytes(it)
+                wrap(it, false)
+            }
+            resolveKey(invoke, key)
+        } catch (e: UserNotAuthenticatedException) {
+            prompt(invoke, args.title) { resolveKey(invoke, unwrapKey() ?: throw IllegalStateException("no store key")) }
+        } catch (e: Exception) {
+            // KeyPermanentlyInvalidatedException (screen lock removed) and the like: the data is gone
+            invoke.reject("invalidated")
+        }
+    }
+
+    /** App lock: a prompt, nothing else. */
+    @Command
+    fun authenticate(invoke: Invoke) {
+        val args = invoke.parseArgs(PromptArgs::class.java)
+        prompt(invoke, args.title) { invoke.resolve() }
+    }
+
+    /** App lock on or off: after a prompt, rewraps the store key with a Keystore key that needs (or not) authentication. */
+    @Command
+    fun protect(invoke: Invoke) {
+        val args = invoke.parseArgs(ProtectArgs::class.java)
+        prompt(invoke, args.title) {
+            val key = unwrapKey() ?: throw IllegalStateException("no store key")
+            wrap(key, args.on)
+            invoke.resolve()
+        }
+    }
+
+    /** Wipe all data: the Keystore key and the wrapped store key. */
+    @Command
+    fun wipe(invoke: Invoke) {
+        val ks = keystore()
+        for (alias in ks.aliases().toList()) if (alias.startsWith(STORE_ALIAS)) ks.deleteEntry(alias)
+        prefs().edit().clear().commit()
+        invoke.resolve()
+    }
 
     /** System share sheet. A file goes through the cache and a read grant to the picked app only. */
     @Command

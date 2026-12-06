@@ -188,6 +188,10 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" --install "ndk;$NDK_VERSION" > /dev/null
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          # OpenSSL built from source for SQLCipher (encrypted store) calls ranlib by target name
+          RANLIB="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib"
+          echo "RANLIB_aarch64_linux_android=$RANLIB" >> "$GITHUB_ENV"
+          echo "RANLIB_armv7_linux_androideabi=$RANLIB" >> "$GITHUB_ENV"
           ls "$ANDROID_HOME/ndk/$NDK_VERSION" > /dev/null
 
       - uses: pnpm/action-setup@v4
