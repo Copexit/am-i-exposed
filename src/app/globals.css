@@ -434,12 +434,6 @@ select:focus-visible {
   color: var(--foreground);
 }
 
-@property --border-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-
 /* Observatory: values and sections fade in instead of popping. */
 /* P2P depth wall draw-in, left to right (used with motion-safe: only). */
 @keyframes p2p-wall-in {
@@ -456,12 +450,6 @@ select:focus-visible {
 @keyframes obs-breathe {
   0%, 100% { opacity: 0.5; transform: scale(1); }
   60% { opacity: 0; transform: scale(2.4); }
-}
-
-@keyframes border-rotate {
-  to {
-    --border-angle: 360deg;
-  }
 }
 
 /* Noise texture overlay for premium film-grain effect */
