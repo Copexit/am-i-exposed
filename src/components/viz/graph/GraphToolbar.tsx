@@ -189,7 +189,7 @@ export function GraphToolbar(props: GraphToolbarProps) {
             </div>
           </form>
           {searchError && (
-            <span className="text-[10px] text-severity-critical">{searchError}</span>
+            <span role="alert" className="order-last basis-full sm:order-none sm:basis-auto text-[11px] text-severity-critical">{searchError}</span>
           )}
         </>
       )}
@@ -366,8 +366,8 @@ export function GraphToolbar(props: GraphToolbarProps) {
       {onZoomIn && onZoomOut && (
         <>
           {SEP}
-          <button onClick={onZoomIn} className={btnOff} title={t("graph.zoomIn", { defaultValue: "Zoom in (+)" })}>+</button>
-          <button onClick={onZoomOut} className={btnOff} title={t("graph.zoomOut", { defaultValue: "Zoom out (-)" })}>-</button>
+          <button onClick={onZoomIn} className={`${btnOff} pointer-coarse:hidden`} title={t("graph.zoomIn", { defaultValue: "Zoom in (+)" })}>+</button>
+          <button onClick={onZoomOut} className={`${btnOff} pointer-coarse:hidden`} title={t("graph.zoomOut", { defaultValue: "Zoom out (-)" })}>-</button>
         </>
       )}
       {onFitView && (

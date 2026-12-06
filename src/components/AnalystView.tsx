@@ -192,7 +192,7 @@ export function AnalystView({ findings, grade }: AnalystViewProps) {
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         aria-controls="analyst-view-panel"
-        className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground transition-colors cursor-pointer bg-surface-inset rounded-lg px-3 py-3"
+        className="w-full flex items-center gap-1.5 text-left text-sm text-muted hover:text-foreground transition-colors cursor-pointer bg-surface-inset rounded-lg px-3 py-3"
       >
         <Eye size={16} aria-hidden="true" />
         {t("analyst.title", { defaultValue: "What a chain analyst sees" })}
@@ -203,7 +203,7 @@ export function AnalystView({ findings, grade }: AnalystViewProps) {
         </span>
         <ChevronDown
           size={16}
-          className={`transition-transform ${open ? "rotate-180" : ""}`}
+          className={`ml-auto shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
           aria-hidden="true"
         />
       </button>

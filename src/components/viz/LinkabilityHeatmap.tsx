@@ -261,10 +261,13 @@ export function LinkabilityHeatmap({ tx, boltzmannResult: precomputed }: Props) 
                       {t("boltzmann.modelLinks", { count: modelLinkCount, num: modelLinkCount, defaultValue: "{{num}} links likely under the JoinMarket maker model" })}
                     </motion.span>
                   )}
+                  {/* 0 = answered without enumerating (deterministic shortcut): no timing to show */}
+                  {result.elapsedMs > 0 && (
                   <motion.span initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.2 }} className="inline-flex items-center gap-1.5 bg-surface-inset rounded-full px-2.5 py-1 text-xs text-muted">
                     <Clock size={11} />
                     {formatElapsed(result.elapsedMs)}
                   </motion.span>
+                  )}
                 </div>
 
                 {hasSharedAddress && (

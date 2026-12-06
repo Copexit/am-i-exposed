@@ -50,7 +50,7 @@ export function VerdictBand({ query, inputType, vm, txData, reveal, checkCount, 
   const showType = inputType === "txid" && vm.txType && vm.txType !== "simple-payment" && vm.txType !== "unknown";
 
   return (
-    <section id="overview" aria-labelledby="verdict-title" className="panel grid gap-8 lg:gap-14 lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[340px_minmax(0,1fr)] items-center">
+    <section id="overview" aria-labelledby="verdict-title" className="panel grid gap-8 lg:gap-14 lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[340px_minmax(0,1fr)] items-center lg:items-start">
       {/* Grade */}
       <div
         className="flex flex-col items-center gap-5"
@@ -123,17 +123,19 @@ export function VerdictBand({ query, inputType, vm, txData, reveal, checkCount, 
             </p>
           )}
           {(vm.partial || vm.status.length > 0) && (
-            <div className="text-[13px] text-muted flex flex-wrap items-baseline gap-x-2 gap-y-1" data-testid="analysis-notices">
-              <span className="size-1.5 rounded-full bg-severity-medium self-center" aria-hidden="true" />
-              <span>{t("results.partial", { defaultValue: "Some data could not be fetched, so this result may be incomplete." })}</span>
-              {vm.status.length > 0 && (
-                <span className="text-faint">
-                  ({vm.status.map((f) => t(findingKeys(f.id, "title", f.params), { ...f.params, defaultValue: f.title })).join("; ")})
-                </span>
-              )}
-              <button type="button" onClick={onRetry} className="text-bitcoin hover:underline underline-offset-4 px-1 -mx-1 py-1 -my-1">
-                {t("page.retry", { defaultValue: "Retry" })}
-              </button>
+            <div className="text-[13px] text-muted flex items-start gap-2" data-testid="analysis-notices">
+              <span className="size-1.5 shrink-0 rounded-full bg-severity-medium mt-[7px]" aria-hidden="true" />
+              <div className="min-w-0 space-y-0.5">
+                <p>{t("results.partial", { defaultValue: "Some data could not be fetched, so this result may be incomplete." })}</p>
+                {vm.status.length > 0 && (
+                  <p className="text-faint">
+                    {vm.status.map((f) => t(findingKeys(f.id, "title", f.params), { ...f.params, defaultValue: f.title })).join("; ")}
+                  </p>
+                )}
+                <button type="button" onClick={onRetry} className="text-bitcoin hover:underline underline-offset-4 py-1.5 pr-3">
+                  {t("page.retry", { defaultValue: "Retry" })}
+                </button>
+              </div>
             </div>
           )}
         </div>

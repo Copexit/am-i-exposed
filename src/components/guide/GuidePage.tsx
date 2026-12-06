@@ -72,7 +72,7 @@ export function GuidePage() {
         </div>
 
         {/* TOC */}
-        <nav className="bg-surface-inset rounded-lg px-5 py-4 space-y-1.5" aria-label={t("guide.tocAriaLabel", { defaultValue: "Table of contents" })}>
+        <nav className="bg-surface-inset rounded-lg px-5 py-4 space-y-1.5 pointer-coarse:space-y-0" aria-label={t("guide.tocAriaLabel", { defaultValue: "Table of contents" })}>
           <p className="text-xs font-medium text-muted uppercase tracking-wider mb-2">
             {t("guide.tocTitle", { defaultValue: "Sections" })}
           </p>
@@ -87,7 +87,7 @@ export function GuidePage() {
             <a
               key={item.id}
               href={`#${item.id}`}
-              className="block text-base text-bitcoin/80 hover:text-bitcoin transition-colors"
+              className="block w-fit text-base text-bitcoin/80 hover:text-bitcoin transition-colors pointer-coarse:py-2"
             >
               {item.label}
             </a>
@@ -99,7 +99,7 @@ export function GuidePage() {
             <Link
               key={item.href}
               href={item.href}
-              className="block text-base text-bitcoin/80 hover:text-bitcoin transition-colors"
+              className="block w-fit text-base text-bitcoin/80 hover:text-bitcoin transition-colors pointer-coarse:py-2"
             >
               {item.label} &rarr;
             </Link>

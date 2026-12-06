@@ -60,8 +60,8 @@ export function TxBreakdownPanel({
       transition={{ delay: 0.2 }}
       className="w-full space-y-3"
     >
-      <div className="flex items-center justify-between px-1">
-        <div className="space-y-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
+        <div className="space-y-1 min-w-0">
           <h2 className="text-base font-medium text-muted uppercase tracking-wider">
             {t("breakdown.heading", { count: breakdown.length, defaultValue: "Transaction History ({{count}})" })}
           </h2>
@@ -72,15 +72,15 @@ export function TxBreakdownPanel({
             {t("breakdown.quickScoreNote", { defaultValue: "These are quick scores from on-chain heuristics only, without chain analysis. Use a full scan of a transaction for its complete grade." })}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           {issues > 0 && (
-            <span className="text-xs text-severity-high">
+            <span className="text-xs text-severity-high whitespace-nowrap">
               {t("breakdown.withIssues", { count: issues, defaultValue: "{{count}} with issues" })}
             </span>
           )}
           <button
             onClick={() => setSortBy(sortBy === "grade" ? "time" : "grade")}
-            className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground bg-surface-elevated rounded-lg px-2.5 py-1.5 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-muted hover:text-foreground bg-surface-elevated rounded-lg px-2.5 py-1.5 min-h-[36px] transition-colors cursor-pointer"
           >
             <ArrowUpDown size={14} />
             {sortBy === "grade" ? t("breakdown.sortWorst", { defaultValue: "Sort: Worst first" }) : t("breakdown.sortRecent", { defaultValue: "Sort: Recent first" })}
@@ -112,7 +112,7 @@ export function TxBreakdownPanel({
               <button
                 onClick={() => setExpandedTx(isExpanded ? null : item.txid)}
                 aria-expanded={isExpanded}
-                className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-surface-elevated/50 transition-colors cursor-pointer"
+                className="w-full flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2.5 sm:py-3 min-h-[48px] text-left hover:bg-surface-elevated/50 transition-colors cursor-pointer"
               >
                 {/* Grade badge */}
                 <span
@@ -171,9 +171,10 @@ export function TxBreakdownPanel({
                 </span>
 
                 {/* Role */}
-                <span className={`inline-flex items-center gap-1 text-xs ${role.color}`}>
-                  <RoleIcon size={12} />
-                  {t(role.labelKey, { defaultValue: role.labelDefault })}
+                {/* Phones: icon only, so the txid keeps its room */}
+                <span className={`shrink-0 inline-flex items-center gap-1 text-xs ${role.color}`} title={t(role.labelKey, { defaultValue: role.labelDefault })}>
+                  <RoleIcon size={12} aria-hidden="true" />
+                  <span className="sr-only sm:not-sr-only">{t(role.labelKey, { defaultValue: role.labelDefault })}</span>
                 </span>
 
                 {/* Finding counts */}

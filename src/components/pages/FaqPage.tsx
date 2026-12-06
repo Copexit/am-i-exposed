@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 import { PageShell } from "@/components/PageShell";
 import { PageCta } from "@/components/PageCta";
 import { KnowledgeTabBar } from "@/components/KnowledgeTabBar";
@@ -137,12 +137,13 @@ export function FaqPage() {
 
         {/* Search box */}
         <div className="relative">
+          <Search size={16} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("faq.searchPlaceholder", { defaultValue: "Search questions..." })}
-            className="w-full px-4 py-3 rounded-lg bg-surface-inset border border-card-border text-sm text-foreground placeholder:text-muted/60 focus:outline-none focus:border-bitcoin/50 transition-colors"
+            className={`w-full pl-9 ${search ? "pr-24" : "pr-4"} py-2.5 rounded-lg bg-surface-inset border border-card-border text-sm text-foreground placeholder:text-muted/70 focus:outline-none focus:border-bitcoin/50 transition-colors`}
             aria-label={t("faq.searchLabel", { defaultValue: "Search FAQ" })}
           />
           {search && (
