@@ -10,7 +10,7 @@ import { SettingsBody } from "@/components/ApiSettings";
 import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
 import { setHash } from "@/lib/hash-nav";
 import { isNavActive } from "@/components/chrome/nav";
-import { BUILTIN_TOR_PROXY, confirmDialog, detectOs, isExternalHref, openExternal, setNativeZoom, showNativeWindow } from "@/lib/platform";
+import { confirmDialog, detectOs, isExternalHref, openExternal, setNativeZoom, showNativeWindow } from "@/lib/platform";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useLocationHash } from "@/components/chrome/useLocationHash";
 import { crumbsFor, type Crumb } from "./breadcrumbs";
@@ -25,7 +25,7 @@ import { OPEN_SUPPORT_EVENT } from "./SupportCard";
 import { COINOS_PAY_URL } from "@/lib/constants";
 import { SheetPanel } from "./SheetPanel";
 import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
-import { NativeBackendSettings, backendChoiceStore, proxyStore, useTorStatus } from "./BackendSetup";
+import { NativeBackendSettings, savedSetup, useSavedSetup, useTorStatus } from "./BackendSetup";
 import { useNativeMenu, type MenuActions } from "./useNativeMenu";
 import { UpdateDot, UpdatePrompt, UpdatesSetting, useUpdateChecker, useUpdateOffer } from "./Updates";
 
@@ -497,7 +497,7 @@ function viewKey(hash: string): string {
 }
 
 function choiceIsOwn(): boolean {
-  return backendChoiceStore.getSnapshot() === "custom";
+  return savedSetup().server !== "public";
 }
 
 interface DataMenuText { copy: string; copyUri: string; scan: string; graph: string; explorer: string }
@@ -618,21 +618,24 @@ function StatusBar({ onOpenSettings, update }: { onOpenSettings: () => void; upd
   const { t } = useTranslation();
   const { network } = useNetwork();
   const tip = useChainTip();
-  const choice = useSyncExternalStore(backendChoiceStore.subscribe, backendChoiceStore.getSnapshot, () => null);
-  const proxy = useSyncExternalStore(proxyStore.subscribe, proxyStore.getSnapshot, () => null);
+  const setup = useSavedSetup();
   const tor = useTorStatus();
   const backend =
     tor && !tor.ready
       ? tor.error
         ? { label: t("native.tor.statusError", { defaultValue: "Tor not connected" }), dot: "bg-severity-high", title: tor.error }
         : { label: t("native.tor.statusConnecting", { progress: tor.progress, defaultValue: "Tor {{progress}}%" }), dot: "bg-severity-medium" }
-      : choice === "custom"
-      ? { label: t("native.status.ownNode", { defaultValue: "Own node" }), dot: "bg-severity-good" }
-      : choice === "tor"
-        ? { label: t("native.status.tor", { defaultValue: "Tor" }), dot: "bg-severity-good" }
-        : choice === "public"
-          ? { label: "mempool.space", dot: "bg-severity-medium" }
-          : { label: t("native.status.noBackend", { defaultValue: "No backend" }), dot: "bg-muted" };
+      : setup === null
+        ? { label: t("native.status.noBackend", { defaultValue: "No backend" }), dot: "bg-muted" }
+        : {
+            label:
+              setup.server === "mempool"
+                ? t("native.status.ownNode", { defaultValue: "Own node" })
+                : setup.server === "electrum"
+                  ? t("native.status.electrum", { defaultValue: "Own Electrum" })
+                  : "mempool.space",
+            dot: setup.server === "public" && setup.route === "direct" ? "bg-severity-medium" : "bg-severity-good",
+          };
   return (
     <footer className="h-[26px] shrink-0 flex items-center gap-4 px-3 border-t border-hairline bg-surface-1/60 text-[11px] text-muted">
       <button type="button" onClick={onOpenSettings} title={"title" in backend ? backend.title : undefined} className="flex items-center gap-1.5 hover:text-foreground transition-colors">
@@ -645,7 +648,8 @@ function StatusBar({ onOpenSettings, update }: { onOpenSettings: () => void; upd
           {t("native.status.block", { height: tip.toLocaleString(), defaultValue: "Block {{height}}" })}
         </span>
       )}
-      {proxy && proxy !== BUILTIN_TOR_PROXY && <span className="num">{t("native.status.proxy", { defaultValue: "Proxy on" })}</span>}
+      {/* Any server through Tor, built-in or external */}
+      {setup && setup.route !== "direct" && <span>{t("native.status.tor", { defaultValue: "Tor" })}</span>}
       {update ? (
         <button
           type="button"

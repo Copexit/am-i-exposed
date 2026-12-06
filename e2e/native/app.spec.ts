@@ -33,25 +33,105 @@ async function scan(page: Page, input: string) {
   await page.locator("[data-testid='scan-button']").click();
 }
 
-test("first run: backend window, nothing requested before a backend is tested", async ({ page }) => {
+const SETUP = "Choose where blockchain data comes from";
+const MEMPOOL_ONION = "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api";
+const OWN_ONION = "http://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuv.onion/api";
+/** [url, proxy] of each http_fetch / electrum_call since the last load */
+const routes = (page: Page) => page.evaluate(() => (window as unknown as { __e2eRoutes: [string, unknown][] }).__e2eRoutes);
+const stored = (page: Page) => page.evaluate(() => ["ami-backend-choice", "ami-custom-api-url", "ami-socks-proxy"].map((k) => localStorage.getItem(k)));
+const torStopped = (page: Page) => page.evaluate(() => sessionStorage.getItem("__e2e_tor_stopped") === "1");
+
+test("first run default: mempool.space through the built-in Tor, to its onion address", async ({ page }) => {
   await mockTauri(page);
   await page.goto("/");
-  const dialog = page.getByRole("dialog", { name: "Choose where blockchain data comes from" });
+  const dialog = page.getByRole("dialog", { name: SETUP });
   await expect(dialog).toBeVisible();
   expect(await ipcLog(page)).not.toContain("http_fetch");
+  await expect(dialog.getByRole("radio", { name: /mempool\.space/ })).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByRole("radio", { name: "Built-in Tor" })).toHaveAttribute("aria-checked", "true");
+  const line = dialog.getByTestId("route-line");
+  await expect(line).toContainText("mempool.space onion");
+  await expect(line).toContainText("Tor hides the IP address, not the lookups");
 
-  await dialog.getByRole("radio", { name: /My own node/ }).click();
-  const url = dialog.getByPlaceholder("http://umbrel.local:3006/api");
-  await url.fill("http://node.test:3006/api");
-  await expect(dialog.getByRole("button", { name: "Save and continue" })).toBeDisabled();
-  // Enter in the address field tests it
-  await url.press("Enter");
+  await dialog.getByRole("button", { name: "Test connection" }).click();
   await expect(dialog.getByRole("status")).toContainText("block 880,000");
+  expect(await routes(page)).toContainEqual([`${MEMPOOL_ONION}/blocks/tip/height`, "builtin-tor"]);
   await dialog.getByRole("button", { name: "Save and continue" }).click();
 
-  await expect(page.getByRole("dialog", { name: "Choose where blockchain data comes from" })).toBeHidden();
+  await expect(page.getByRole("dialog", { name: SETUP })).toBeHidden();
   await expect(page.locator("[data-testid='address-input']")).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem("ami-custom-api-url"))).toBe("http://node.test:3006/api");
+  expect(await stored(page)).toEqual(["tor", null, "builtin-tor"]);
+  expect(await torStopped(page)).toBe(false);
+});
+
+test("first run: own mempool on the home network is reached directly; Enter tests it", async ({ page }) => {
+  await mockTauri(page);
+  await page.goto("/");
+  const dialog = page.getByRole("dialog", { name: SETUP });
+  await dialog.getByRole("radio", { name: /My own mempool/ }).click();
+  const url = dialog.getByPlaceholder("http://umbrel.local:3006/api");
+  await url.fill("http://umbrel.local:3006/api");
+  // Tor cannot reach a home network address: Direct, and the reason
+  await expect(dialog.getByRole("radio", { name: "Direct" })).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByRole("radio", { name: "Built-in Tor" })).toBeDisabled();
+  await expect(dialog.getByText(/Tor cannot reach it/)).toBeVisible();
+  await expect(dialog.getByTestId("route-line")).toContainText("Lookups go only to your server.");
+  await expect(dialog.getByRole("button", { name: "Save and continue" })).toBeDisabled();
+  await url.press("Enter");
+  await expect(dialog.getByRole("status")).toContainText("block 880,000");
+  expect(await routes(page)).toContainEqual(["http://umbrel.local:3006/api/blocks/tip/height", null]);
+  await dialog.getByRole("button", { name: "Save and continue" }).click();
+
+  await expect(page.getByRole("dialog", { name: SETUP })).toBeHidden();
+  await expect(page.locator("[data-testid='address-input']")).toBeVisible();
+  expect(await stored(page)).toEqual(["custom", "http://umbrel.local:3006/api", null]);
+});
+
+test("own mempool .onion: Tor is forced, and saving keeps the built-in Tor running", async ({ page }) => {
+  await mockTauri(page);
+  await page.goto("/");
+  const dialog = page.getByRole("dialog", { name: SETUP });
+  // Direct picked first: the .onion address overrides it
+  await dialog.getByRole("radio", { name: /My own mempool/ }).click();
+  await dialog.getByRole("radio", { name: "Direct" }).click();
+  await dialog.getByPlaceholder("http://umbrel.local:3006/api").fill(OWN_ONION);
+  await expect(dialog.getByRole("radio", { name: "Direct" })).toBeDisabled();
+  await expect(dialog.getByRole("radio", { name: "Built-in Tor" })).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByText("An .onion address is reached only through Tor.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Test connection" }).click();
+  await expect(dialog.getByRole("status")).toContainText("block 880,000");
+  expect(await routes(page)).toContainEqual([`${OWN_ONION}/blocks/tip/height`, "builtin-tor"]);
+  await dialog.getByRole("button", { name: "Save and continue" }).click();
+
+  await expect(page.locator("[data-testid='address-input']")).toBeVisible();
+  expect(await stored(page)).toEqual(["custom", OWN_ONION, "builtin-tor"]);
+  expect(await torStopped(page)).toBe(false);
+});
+
+test("own Electrum .onion goes through the built-in Tor, never directly", async ({ page }) => {
+  await mockTauri(page);
+  await page.goto("/");
+  const dialog = page.getByRole("dialog", { name: SETUP });
+  await dialog.getByRole("radio", { name: /My own Electrum server/ }).click();
+  await expect(dialog.getByText(/no fiat prices/)).toBeVisible();
+  await dialog.getByPlaceholder("ssl://umbrel.local:50002").fill("tcp://abcdefghijklmnop.onion:50001");
+  await expect(dialog.getByRole("radio", { name: "Built-in Tor" })).toHaveAttribute("aria-checked", "true");
+  await dialog.getByRole("button", { name: "Test connection" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("connection refused");
+  expect(await routes(page)).toEqual([["tcp://abcdefghijklmnop.onion:50001", "builtin-tor"]]);
+});
+
+test("mempool.space switched to Direct: the IP warning", async ({ page }) => {
+  await mockTauri(page);
+  await page.goto("/");
+  const dialog = page.getByRole("dialog", { name: SETUP });
+  await dialog.getByRole("radio", { name: "Direct" }).click();
+  const line = dialog.getByTestId("route-line");
+  await expect(line).toContainText("mempool.space sees this device's IP address together with every lookup.");
+  await expect(line).not.toContainText("Built-in Tor");
+  await dialog.getByRole("button", { name: "Test connection" }).click();
+  await expect(dialog.getByRole("status")).toContainText("block 880,000");
+  expect(await routes(page)).toContainEqual(["https://mempool.space/api/blocks/tip/height", null]);
 });
 
 test("scan shows a graded result through http_fetch, then it is in the sidebar's Recent", async ({ page }) => {
@@ -144,6 +224,15 @@ test.describe("built-in Tor screen", () => {
     expect(await ipcLog(page)).toContain("http_fetch");
   });
 
+  test("own server through Tor: the screen shows, with no switch to mempool.space", async ({ page }) => {
+    await mockTauri(page, { local: { ...CUSTOM_BACKEND, "ami-socks-proxy": "builtin-tor" }, tor: [torAt(40)] });
+    await page.goto("/");
+    const screen = page.getByRole("dialog", { name: "Connecting to Tor" });
+    await expect(screen).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Choose another backend" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Use without Tor" })).toHaveCount(0);
+  });
+
   test("failure: the error, Retry now, and Choose another backend", async ({ page }) => {
     await mockTauri(page, { local: TOR, tor: [torFailed("network unreachable")] });
     await page.goto("/");
@@ -157,7 +246,8 @@ test.describe("built-in Tor screen", () => {
     await screen.getByRole("button", { name: "Choose another backend" }).click();
     const setup = page.getByRole("dialog", { name: "Change backend" });
     await expect(setup).toBeVisible();
-    await expect(setup.getByRole("radio", { name: /Through Tor/ })).toHaveAttribute("aria-checked", "true");
+    await expect(setup.getByRole("radio", { name: /mempool\.space/ })).toHaveAttribute("aria-checked", "true");
+    await expect(setup.getByRole("radio", { name: "Built-in Tor" })).toHaveAttribute("aria-checked", "true");
     // Cancel goes back to the Tor screen, the backend unchanged
     await page.keyboard.press("Escape");
     await expect(setup).toBeHidden();
@@ -165,15 +255,17 @@ test.describe("built-in Tor screen", () => {
   });
 });
 
-test("first run: Electrum certificate question shows the fingerprint to compare", async ({ page }) => {
+test("first run: own Electrum, direct, and the certificate question shows the fingerprint to compare", async ({ page }) => {
   await mockTauri(page, { electrumError: `TLS_UNTRUSTED:${"ab".repeat(32)}` });
   await page.goto("/");
-  const dialog = page.getByRole("dialog", { name: "Choose where blockchain data comes from" });
-  await dialog.getByRole("radio", { name: /Electrum server/ }).click();
+  const dialog = page.getByRole("dialog", { name: SETUP });
+  await dialog.getByRole("radio", { name: /My own Electrum server/ }).click();
   await dialog.getByPlaceholder("ssl://umbrel.local:50002").fill("ssl://umbrel.local:50002");
+  await expect(dialog.getByRole("radio", { name: "Direct" })).toHaveAttribute("aria-checked", "true");
   await dialog.getByRole("button", { name: "Test connection" }).click();
   const prompt = dialog.getByRole("alert");
   await expect(prompt).toContainText("self-signed");
+  expect(await routes(page)).toEqual([["ssl://umbrel.local:50002", null]]);
   // Four lines of eight bytes
   await expect(prompt.getByText(Array(8).fill("ab").join(":"), { exact: true })).toHaveCount(4);
   await expect(prompt.getByRole("button", { name: "Trust this certificate" })).toBeInViewport();

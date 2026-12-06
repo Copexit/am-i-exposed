@@ -152,8 +152,8 @@ test("launch, first-run backend window, one scan", async () => {
     }
     sawBackend = true;
     console.log(`step ${step}: backend window`);
-    // Tor is preselected on first run: pick the own node
-    await click(await one("//*[@role='radio'][contains(normalize-space(), 'My own node')]"));
+    // mempool.space through Tor is preselected on first run: pick the own mempool (a local address: direct)
+    await click(await one("//*[@role='radio'][contains(normalize-space(), 'My own mempool')]"));
     await type((await one("input[placeholder='http://umbrel.local:3006/api']")), backend);
     await click((await one(button("Test connection"))));
     // The first status line with text: the result (or the error, shown in the failure)
