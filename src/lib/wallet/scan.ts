@@ -178,7 +178,9 @@ export async function scanChain(
 
     // Rate limit for hosted APIs - skip delay on cache hits (IDB reads < 10ms)
     if (!isLocal && !wasCacheHit && consecutiveUnused < gapLimit) {
-      await pause(fetchCount <= BURST_SIZE ? BURST_GAP_MS : SUSTAIN_DELAY_MS);
+      // The bucket refills while the requests run too (seconds each over Tor): wait only the rest
+      const spent = performance.now() - t0;
+      await pause(fetchCount <= BURST_SIZE ? BURST_GAP_MS : Math.max(0, SUSTAIN_DELAY_MS - spent));
     }
   }
 
