@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-store-open"
+description = "Enables the store_open command without any pre-configured scope."
+commands.allow = ["store_open"]
+
+[[permission]]
+identifier = "deny-store-open"
+description = "Denies the store_open command without any pre-configured scope."
+commands.deny = ["store_open"]

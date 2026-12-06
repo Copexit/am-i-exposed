@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-entity-core"
+description = "Enables the entity_core command without any pre-configured scope."
+commands.allow = ["entity_core"]
+
+[[permission]]
+identifier = "deny-entity-core"
+description = "Denies the entity_core command without any pre-configured scope."
+commands.deny = ["entity_core"]

@@ -1,4 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+const proxy = vi.hoisted(() => ({ value: null as string | null }));
+vi.mock("@/lib/platform", () => ({ BUILTIN_TOR_PROXY: "builtin-tor", nativeProxy: () => proxy.value }));
 import { mapApiErrorMessage } from "../error-message";
 import { ApiError } from "../fetch-with-retry";
 
@@ -21,6 +24,15 @@ describe("mapApiErrorMessage", () => {
     expect(mapApiErrorMessage(new ApiError("NETWORK_ERROR", "Network request failed"), t, hosted).message).toBe("errors.network");
     expect(mapApiErrorMessage(err, t, { isUmbrel: true, isCustomApi: false }).message).toBe("errors.network_umbrel");
     expect(mapApiErrorMessage(err, t, { isUmbrel: false, isCustomApi: true }).message).toBe("errors.network_custom");
+  });
+
+  it("points at Orbot/Tor when an outside SOCKS proxy gives no answer", () => {
+    const err = new ApiError("NETWORK_ERROR", "Network request failed");
+    proxy.value = "socks5h://127.0.0.1:9050";
+    expect(mapApiErrorMessage(err, t, hosted).message).toBe("errors.network_proxy");
+    proxy.value = "builtin-tor";
+    expect(mapApiErrorMessage(err, t, hosted).message).toBe("errors.network");
+    proxy.value = null;
   });
 
   it("maps RATE_LIMITED and API_UNAVAILABLE", () => {

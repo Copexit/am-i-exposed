@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-electrum-call"
+description = "Enables the electrum_call command without any pre-configured scope."
+commands.allow = ["electrum_call"]
+
+[[permission]]
+identifier = "deny-electrum-call"
+description = "Denies the electrum_call command without any pre-configured scope."
+commands.deny = ["electrum_call"]

@@ -9,6 +9,8 @@ import { InstallPrompt } from "@/components/InstallPrompt";
 import { XpubPrivacyWarning } from "@/components/wallet/XpubPrivacyWarning";
 import { UnlockWalletsPrompt } from "@/components/history/UnlockWalletsPrompt";
 import { Home } from "@/components/home/Home";
+import { NativeHome } from "@/components/native/NativeHome";
+import { scanActivity } from "@/lib/updates";
 import { ScanScreen } from "@/components/scan/ScanScreen";
 import { ErrorScreen } from "@/components/flows/ErrorScreen";
 import { WalletLoading } from "@/components/flows/WalletLoading";
@@ -19,6 +21,14 @@ const Results = lazy(() => loadResults().then(m => ({ default: m.Results })));
 const DestinationResult = lazy(() => loadDestination().then(m => ({ default: m.DestinationResult })));
 const NetworkSwitchToast = lazy(() => import("@/components/NetworkSwitchToast").then(m => ({ default: m.NetworkSwitchToast })));
 const WalletResults = lazy(() => import("@/components/flows/WalletResults").then(m => ({ default: m.WalletResults })));
+
+// Same test as IS_NATIVE (src/lib/platform.ts), spelled out here: an env check in this
+// module folds to a constant at build time, so the other build's shell components are
+// dropped from the bundle (an imported constant is not folded across modules).
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
+
+// The website's landing, or the native Scan screen (the app is already installed)
+const HomeView = IS_NATIVE ? NativeHome : Home;
 
 export default function ScannerPage() {
   const {
@@ -41,6 +51,13 @@ export default function ScannerPage() {
     void loadResults().catch(() => {});
     void loadDestination().catch(() => {});
   }, []);
+
+  // Apps: the update question waits for a finished scan, and no update notice shows while one runs
+  useEffect(() => {
+    if (!IS_NATIVE) return;
+    const walletBusy = wallet.phase === "deriving" || wallet.phase === "fetching" || wallet.phase === "tracing" || wallet.phase === "analyzing";
+    scanActivity.report(phase === "fetching" || phase === "analyzing" || walletBusy, phase === "complete" || wallet.phase === "complete");
+  }, [phase, wallet.phase]);
 
   const viewFallback = (
     <div className="flex-1 flex items-center justify-center gap-2 text-sm text-muted py-24">
@@ -67,7 +84,7 @@ export default function ScannerPage() {
       */}
       <>
         {phase === "idle" && !pendingHash && !walletActive && (
-          <Home
+          <HomeView
             key="hero"
             onSubmit={handleSubmit}
             inputRef={inputRef}
@@ -178,7 +195,7 @@ export default function ScannerPage() {
       </>
 
       {/* No floating promo or tip toasts: both are inline (home self-host row, results tip row). */}
-      <InstallPrompt />
+      {!IS_NATIVE && <InstallPrompt />}
       {phase === "complete" && autoSwitchedNetwork && (
         <Suspense fallback={null}><NetworkSwitchToast key={query} network={autoSwitchedNetwork} kind={inputType === "address" ? "address" : "txid"} /></Suspense>
       )}

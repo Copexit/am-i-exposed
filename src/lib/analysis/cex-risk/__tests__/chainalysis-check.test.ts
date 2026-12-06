@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { checkChainalysis, ChainalysisRateLimitError, ChainalysisServiceError } from "../chainalysis-check";
+import { checkChainalysis, ChainalysisRateLimitError, ChainalysisRestrictedError, ChainalysisServiceError } from "../chainalysis-check";
 
 const ADDR = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa";
 
@@ -24,6 +24,12 @@ describe("checkChainalysis", () => {
     fetchMock.mockClear();
     await checkChainalysis([a, b, a]);
     expect(fetchMock.mock.calls.map(([u]) => u)).toEqual([expect.stringContaining(b)]);
+  });
+
+  it("reports a 403 (Chainalysis IP allow list) as restricted, not a connection fault", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>Access restricted</html>", { status: 403 })));
+    const err = await checkChainalysis([ADDR]).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ChainalysisRestrictedError);
   });
 
   it("still reports other errors as plain failures", async () => {

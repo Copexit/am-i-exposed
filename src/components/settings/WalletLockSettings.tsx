@@ -9,6 +9,8 @@ import { disableLock, enableLock, forgetLockedWallets, lockNow, useWalletLock } 
 import { WrongPasswordError } from "@/lib/crypto/envelope";
 import { UnlockWalletsPrompt } from "@/components/history/UnlockWalletsPrompt";
 import { MIN_PASSWORD_LENGTH, inputClass } from "./BackupExportDialog";
+// Inlined per module, not imported: Turbopack folds the env check here
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /** Shown after an import that left wallet bookmarks out because of the lock. */
 export const skippedMessage = (t: TFunction, count: number) =>
@@ -44,6 +46,10 @@ export function WalletLockSettings() {
     setBusy(false);
   };
 
+  // Apps: the whole store is encrypted (and the app lock gates it), so this browser-storage lock
+  // only shows to turn off or unlock a lock that already exists (e.g. restored from a backup)
+  if (IS_NATIVE && !on) return null;
+
   const tooShort = pw.length < MIN_PASSWORD_LENGTH;
   const mismatch = pw2.length > 0 && pw !== pw2;
   const btn = "text-[11px] min-h-[32px] px-2 rounded-lg border border-card-border hover:border-muted/50 text-muted hover:text-foreground transition-colors cursor-pointer";
@@ -74,7 +80,7 @@ export function WalletLockSettings() {
 
   return (
     <div className="border-t border-card-border pt-3 space-y-2" data-testid="wallet-lock-settings">
-      <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
+      <p className="flex items-center gap-1.5 text-sm text-foreground">
         {on ? <Lock size={12} className="text-bitcoin" aria-hidden="true" /> : <LockOpen size={12} aria-hidden="true" />}
         {t("walletLock.title", { defaultValue: "Lock saved wallet keys with a password" })}
       </p>

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tor-stop"
+description = "Enables the tor_stop command without any pre-configured scope."
+commands.allow = ["tor_stop"]
+
+[[permission]]
+identifier = "deny-tor-stop"
+description = "Denies the tor_stop command without any pre-configured scope."
+commands.deny = ["tor_stop"]

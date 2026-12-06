@@ -51,11 +51,14 @@ export function BackupExportDialog({ walletCount, onDone, onCancel }: {
     setFailed(false);
     try {
       const payload = await buildBackup({ includeWallets, includeSavedWallets: includeSaved && savedCount > 0, includeSettings });
-      if (protect) {
-        const date = new Date().toISOString().slice(0, 10);
-        downloadJson(`am-i-exposed-backup-${date}.json`, JSON.stringify(await sealJson(payload, pw)));
-      } else {
-        downloadJson("am-i-exposed-workspace.json", JSON.stringify(payload, null, 2));
+      const date = new Date().toISOString().slice(0, 10);
+      const saved = protect
+        ? await downloadJson(`am-i-exposed-backup-${date}.json`, JSON.stringify(await sealJson(payload, pw)))
+        : await downloadJson("am-i-exposed-workspace.json", JSON.stringify(payload, null, 2));
+      // Save dialog cancelled (apps): nothing was written, so no success message
+      if (!saved) {
+        setBusy(false);
+        return;
       }
       onDone({ bookmarks: payload.bookmarks.length, graphs: payload.graphs.length });
     } catch {

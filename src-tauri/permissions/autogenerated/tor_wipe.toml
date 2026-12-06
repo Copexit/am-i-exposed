@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tor-wipe"
+description = "Enables the tor_wipe command without any pre-configured scope."
+commands.allow = ["tor_wipe"]
+
+[[permission]]
+identifier = "deny-tor-wipe"
+description = "Denies the tor_wipe command without any pre-configured scope."
+commands.deny = ["tor_wipe"]

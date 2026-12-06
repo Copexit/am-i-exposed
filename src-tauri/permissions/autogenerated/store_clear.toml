@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-store-clear"
+description = "Enables the store_clear command without any pre-configured scope."
+commands.allow = ["store_clear"]
+
+[[permission]]
+identifier = "deny-store-clear"
+description = "Denies the store_clear command without any pre-configured scope."
+commands.deny = ["store_clear"]

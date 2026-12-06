@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-bitcoin-handler"
+description = "Enables the set_bitcoin_handler command without any pre-configured scope."
+commands.allow = ["set_bitcoin_handler"]
+
+[[permission]]
+identifier = "deny-set-bitcoin-handler"
+description = "Denies the set_bitcoin_handler command without any pre-configured scope."
+commands.deny = ["set_bitcoin_handler"]

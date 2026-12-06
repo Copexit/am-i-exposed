@@ -15,6 +15,8 @@ import { isXpubPrivacyAcked } from "@/components/wallet/XpubPrivacyWarning";
 import { setHash } from "@/lib/hash-nav";
 import { isPlaceholder } from "@/lib/backup/wallet-vault";
 import { lockedPlaceholder, resolvePlaceholder } from "@/hooks/walletVault";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 type TranslationFn = (key: string, options?: Record<string, unknown>) => string;
 
@@ -89,6 +91,8 @@ export function useScanner() {
 
   // Register service worker
   useEffect(() => {
+    // Native apps ship their files: no offline cache layer (entity data updates go through the app)
+    if (IS_NATIVE) return;
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }

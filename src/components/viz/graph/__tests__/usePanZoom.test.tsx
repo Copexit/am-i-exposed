@@ -18,7 +18,9 @@ function Canvas(props: Props) {
   const { svgRef, wrapperRef } = usePanZoom(props);
   return (
     <div ref={wrapperRef} data-testid="wrapper">
-      <svg ref={svgRef} data-testid="svg" />
+      <svg ref={svgRef} data-testid="svg">
+        <g data-drag-node="" data-testid="node"><rect width="10" height="10" /></g>
+      </svg>
     </div>
   );
 }
@@ -74,5 +76,14 @@ describe("usePanZoom", () => {
     expect(latestPan).toHaveBeenCalledTimes(1);
     expect(firstPan).not.toHaveBeenCalled();
     expect(onChange).toHaveBeenLastCalledWith({ scale: 1, x: 25, y: 35 });
+  });
+
+  it("a finger on a draggable box does not pan the view (the box drag moves it)", () => {
+    const onChange = vi.fn();
+    const { getByTestId } = render(<Canvas viewTransform={{ x: 5, y: 5, scale: 1 }} onViewTransformChange={onChange} />);
+    const node = getByTestId("node");
+    fireEvent.touchStart(node, { touches: [touch(100, 100)] });
+    fireEvent.touchMove(node, { touches: [touch(140, 150)] });
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

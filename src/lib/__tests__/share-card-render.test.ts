@@ -70,8 +70,12 @@ describe("sharePng", () => {
     URL.createObjectURL = vi.fn(() => "blob:x");
     URL.revokeObjectURL = vi.fn();
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.useFakeTimers();
     await sharePng(new Blob(["x"], { type: "image/png" }), "card.png");
     expect(click).toHaveBeenCalledTimes(1);
+    // revoked after the download started (Firefox starts it after click() returns)
+    vi.runAllTimers();
+    vi.useRealTimers();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:x");
   });
 });

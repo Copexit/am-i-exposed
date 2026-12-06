@@ -13,6 +13,12 @@ serde = { version = "1", features = ["derive"] }
 serde-wasm-bindgen = "0.6"
 js-sys = "0.3"
 rustc-hash = "2"
+# Native only (the Tauri apps): the DFS top-level branches run on all cores.
+# Off by default so the WASM build is unchanged.
+rayon = { version = "1", optional = true }
+
+[features]
+parallel = ["dep:rayon"]
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"

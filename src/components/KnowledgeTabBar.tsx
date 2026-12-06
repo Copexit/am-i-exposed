@@ -13,7 +13,7 @@ const TABS = [
 
 /**
  * Shared tab bar for knowledge pages (Guide, FAQ, Glossary).
- * Shows icon + label on desktop, icon-only on mobile.
+ * Icon + label everywhere (three short labels fit on a phone; icons alone were guesswork).
  */
 export function KnowledgeTabBar() {
   const { t } = useTranslation();
@@ -43,9 +43,7 @@ export function KnowledgeTabBar() {
             }`}
           >
             <Icon size={14} />
-            <span className="hidden sm:inline">
-              {t(tab.labelKey, { defaultValue: tab.labelDefault })}
-            </span>
+            <span>{t(tab.labelKey, { defaultValue: tab.labelDefault })}</span>
           </Link>
         );
       })}

@@ -18,6 +18,7 @@
 /.next/
 /out/
 /out-videos/
+/out-native/
 
 # production
 /build
@@ -92,6 +93,7 @@ scripts/fetch-repo-traffic.sh
 docs/repo_traffic.csv
 public/data/entity-filter-full.bin
 public/data/entity-index-full.bin
+public/data/entity-data.json
 
 # Rust build artifacts (pre-built WASM binaries in public/wasm/ are committed)
 boltzmann-rs/target/

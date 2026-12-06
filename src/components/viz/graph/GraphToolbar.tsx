@@ -10,6 +10,8 @@ import { useSaveLoadShare } from "./useSaveLoadShare";
 import type { GraphNode } from "@/components/viz/graph/types";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import type { SavedGraph, GraphAnnotation, GraphLayoutMode } from "@/lib/graph/saved-graph-types";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
 type EdgeMode = "default" | "linkability" | "entropy";
 
@@ -72,7 +74,7 @@ interface GraphToolbarProps {
 
 const SEP = <span className="text-muted/30 hidden sm:inline select-none">|</span>;
 
-const btnBase = "inline-flex items-center justify-center min-h-6 min-w-6 text-xs transition-colors px-2 py-1 rounded border cursor-pointer";
+const btnBase = "inline-flex items-center justify-center min-h-6 min-w-6 pointer-coarse:min-h-10 pointer-coarse:min-w-10 text-xs transition-colors px-2 py-1 rounded border cursor-pointer";
 const btnOff = `${btnBase} text-muted hover:text-foreground border-card-border`;
 const btnDisabled = `${btnBase} text-muted/50 border-card-border cursor-not-allowed`;
 
@@ -173,7 +175,7 @@ export function GraphToolbar(props: GraphToolbarProps) {
                 placeholder={
                   currentTxid
                     ? `${currentLabel ? `${currentLabel} - ` : ""}${truncateId(currentTxid)}`
-                    : "txid... (/)"
+                    : IS_MOBILE_APP ? "txid..." : "txid... (/)"
                 }
                 className="h-6 -my-1 bg-transparent text-xs text-foreground placeholder:text-muted/60 outline-none w-32 sm:w-48 focus:w-44 sm:focus:w-64 transition-[width] duration-200 min-w-0"
                 spellCheck={false}
@@ -187,7 +189,7 @@ export function GraphToolbar(props: GraphToolbarProps) {
             </div>
           </form>
           {searchError && (
-            <span className="text-[10px] text-severity-critical">{searchError}</span>
+            <span role="alert" className="order-last basis-full sm:order-none sm:basis-auto text-[11px] text-severity-critical">{searchError}</span>
           )}
         </>
       )}
@@ -364,8 +366,8 @@ export function GraphToolbar(props: GraphToolbarProps) {
       {onZoomIn && onZoomOut && (
         <>
           {SEP}
-          <button onClick={onZoomIn} className={btnOff} title={t("graph.zoomIn", { defaultValue: "Zoom in (+)" })}>+</button>
-          <button onClick={onZoomOut} className={btnOff} title={t("graph.zoomOut", { defaultValue: "Zoom out (-)" })}>-</button>
+          <button onClick={onZoomIn} className={`${btnOff} pointer-coarse:hidden`} title={t("graph.zoomIn", { defaultValue: "Zoom in (+)" })}>+</button>
+          <button onClick={onZoomOut} className={`${btnOff} pointer-coarse:hidden`} title={t("graph.zoomOut", { defaultValue: "Zoom out (-)" })}>-</button>
         </>
       )}
       {onFitView && (

@@ -8,7 +8,8 @@
 - **Lint:** `pnpm lint` (`--max-warnings 0`, type-aware rules)
 - **Type-check:** `pnpm type-check`
 - **Unit/hook tests:** `pnpm test` (one Vitest run; DOM tests opt into jsdom per file), `pnpm test:coverage`
-- **E2E:** `pnpm test:e2e` (Playwright against `out/`, run `pnpm build` first)
+- **E2E:** `pnpm test:e2e` (Playwright against `out/`, run `pnpm build` first). Native app e2e (mocked Tauri IPC, tauri.conf.json CSP): `pnpm build:desktop && mv out out-native`, then `pnpm test:e2e` also runs the `native` project
+- **Tauri (Rust):** `cd src-tauri && cargo test`; capabilities and the app manifest (`src-tauri/build.rs`) must list every command of `generate_handler!` (checked by `src/lib/__tests__/tauri-acl.test.ts`)
 - **CLI tests:** `cd cli && pnpm test`
 
 ## Code Style Rules
@@ -108,7 +109,7 @@ After rebuilding, commit the updated files in `public/wasm/boltzmann/`. The work
 ### Publish New Umbrel Release
 
 1. Run `pnpm lint && pnpm test && pnpm build` - all must pass
-2. Bump `version` in `package.json` and `cli/package.json` (e.g. `0.35.5` -> `0.35.6`)
+2. Bump `version` in `package.json` and `cli/package.json` (e.g. `0.35.5` -> `0.35.6`); rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` (the apps release fails without that section; see `SIGNING.md`)
 3. Commit: `chore: bump version to X.Y.Z`
 4. Tag: `git tag vX.Y.Z`
 5. Push: `git push origin main --tags` - triggers CI to build both Docker images
@@ -117,6 +118,7 @@ After rebuilding, commit the updated files in `public/wasm/boltzmann/`. The work
    - `umbrel-app.yml`: bump `version` to `X.Y.Z` (no `v` prefix), update `releaseNotes`
 7. Commit and push the app store: `git push origin master`
 8. Verify CI at `github.com/Copexit/am-i-exposed/actions` - main image takes 5-10 min (arm64 cross-compile)
+9. The same tag runs `.github/workflows/apps.yml` (desktop apps): check the release has the Linux, Windows and macOS bundles plus `SHA256SUMS` once it publishes (see `docs/desktop.md`)
 
 ## Slash Commands
 

@@ -46,6 +46,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "js-sys",
+ "rayon",
  "rustc-hash",
  "serde",
  "serde-wasm-bindgen",

@@ -10,6 +10,8 @@
 
 import { ApiError } from "@/lib/api/fetch-with-retry";
 import { abortSignalAny, abortSignalTimeout } from "@/lib/abort-signal";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const UMBREL_TIMEOUT_MS = 45_000;
@@ -21,7 +23,8 @@ interface JsonOptions {
 
 function resolveTimeout(url: string, override?: number): number {
   if (override != null) return override;
-  return url.startsWith("/tor-proxy/") ? UMBREL_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
+  // Apps: providers are asked directly (no edge cache in between), often through Tor
+  return url.startsWith("/tor-proxy/") || IS_NATIVE ? UMBREL_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
 }
 
 async function rawFetch(

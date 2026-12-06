@@ -159,6 +159,7 @@ export function GraphNodeRenderer({
       <motion.g
         key={node.txid}
         data-txid={node.txid}
+        data-drag-node={onNodePositionChange && viewTransform ? "" : undefined}
         data-selected={isSelected || undefined}
         initial={{ opacity: 0, scale: 0.92 }}
         animate={{ opacity: nodeOpacity, scale: 1 }}
@@ -188,6 +189,7 @@ export function GraphNodeRenderer({
     <motion.g
       key={node.txid}
       data-txid={node.txid}
+      data-drag-node={onNodePositionChange && viewTransform ? "" : undefined}
       data-selected={isSelected || undefined}
       initial={{ opacity: 0, scale: 0.8 }}
       animate={{ opacity: nodeOpacity, scale: 1 }}

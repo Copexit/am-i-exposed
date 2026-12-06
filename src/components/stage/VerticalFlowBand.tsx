@@ -32,7 +32,8 @@ export function VerticalFlowBand({ inRows, outRows, tones, lookup, linkMode, act
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(el.getBoundingClientRect().width));
+    // Content width: the wrapper's px-3 padding must stay outside the drawing
+    const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

@@ -36,7 +36,7 @@ export function AnalysisSettingsPanel() {
         >
           <Sliders size={12} />
           {analysisOpen ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
-          {t("settings.analysis", { defaultValue: "Analysis" })}
+          <span className="font-medium uppercase tracking-wider">{t("settings.analysis", { defaultValue: "Analysis" })}</span>
           {isCustomized && (
             <span className="ml-auto text-xs text-bitcoin">
               {t("settings.customized", { defaultValue: "Customized" })}

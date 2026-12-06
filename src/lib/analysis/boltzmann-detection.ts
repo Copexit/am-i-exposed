@@ -9,9 +9,16 @@
 import { countOutputValues, getValuedOutputs } from "./heuristics/tx-utils";
 import { classifyWabiSabi, type WabiSabiTxLike } from "./heuristics/wabisabi";
 import type { BoltzmannWorkerResult } from "./boltzmann-pool";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
+const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
-/** Auto-compute when total UTXOs (inputs + outputs) is under this threshold. */
-const AUTO_COMPUTE_MAX_TOTAL = 20;
+/**
+ * Auto-compute when total UTXOs (inputs + outputs) is under this threshold.
+ * Desktop apps run the engine in Rust on all cores (worst case a 10x10 perfect
+ * CoinJoin, ~2 s on 16 cores); web workers and phones keep 20.
+ */
+const AUTO_COMPUTE_MAX_TOTAL = IS_NATIVE && !IS_MOBILE_APP ? 21 : 20;
 
 /** Maximum supported total UTXOs (inputs + outputs). */
 export const MAX_SUPPORTED_TOTAL = 80;

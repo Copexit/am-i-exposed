@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-launched-hidden"
+description = "Enables the launched_hidden command without any pre-configured scope."
+commands.allow = ["launched_hidden"]
+
+[[permission]]
+identifier = "deny-launched-hidden"
+description = "Denies the launched_hidden command without any pre-configured scope."
+commands.deny = ["launched_hidden"]

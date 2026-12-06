@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GRADE_COLORS } from "@/lib/constants";
 import type { Grade } from "@/lib/types";
@@ -37,6 +37,18 @@ export function SectionNav({ hasAnalyst, inputType, grade, score }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- section list only changes with hasAnalyst
   }, [hasAnalyst]);
 
+  // Phones: the chip row scrolls, so keep the active chip in view as sections pass
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const ul = listRef.current;
+    const chip = ul?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!ul || !chip) return;
+    const left = chip.offsetLeft - ul.offsetLeft;
+    if (left < ul.scrollLeft || left + chip.offsetWidth > ul.scrollLeft + ul.clientWidth - 24) {
+      ul.scrollTo({ left: Math.max(0, left - 16) });
+    }
+  }, [active]);
+
   return (
     <nav
       aria-label={t("results.navLabel", { defaultValue: "Result sections" })}
@@ -48,12 +60,12 @@ export function SectionNav({ hasAnalyst, inputType, grade, score }: {
         <span className={`text-base font-semibold leading-none ${GRADE_COLORS[grade]}`}>{grade}</span>
         <span className="num text-xs text-muted">{score}</span>
       </span>
-      <ul className="flex gap-1 overflow-x-auto no-scrollbar [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]">
+      <ul ref={listRef} className="flex gap-1 overflow-x-auto no-scrollbar [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]">
         {sections.map((s) => (
           <li key={s.id}>
             <a
               href={`#${s.id}`}
-              onClick={(e) => { e.preventDefault(); document.getElementById(s.id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
+              onClick={(e) => { e.preventDefault(); document.getElementById(s.id)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}
               aria-current={active === s.id ? "true" : undefined}
               className={`inline-flex items-center min-h-[36px] px-3 rounded-md text-sm whitespace-nowrap transition-colors ${active === s.id ? "bg-surface-2 text-foreground" : "text-muted hover:text-foreground"}`}
             >

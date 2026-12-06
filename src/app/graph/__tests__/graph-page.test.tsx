@@ -134,6 +134,15 @@ describe("GraphPage", () => {
     expect(h.calls).toEqual([["/api", TX_A]]);
   });
 
+  it("first visit (no hash, no saved graph) loads a random example", async () => {
+    window.history.replaceState(null, "", "/graph/");
+    setNet();
+    await renderPage();
+    expect(window.location.hash).toMatch(/^#txid=[0-9a-f]{64}$/);
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]?.[1]).toBe(window.location.hash.slice("#txid=".length));
+  });
+
   it("navigating to a txid fetches it exactly once", async () => {
     setNet();
     await renderPage();

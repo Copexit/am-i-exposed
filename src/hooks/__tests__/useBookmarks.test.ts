@@ -3,6 +3,9 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useBookmarks, walletsInImport } from "../useBookmarks";
 
+// Exports are checked at the downloadJson boundary (saveBlob is covered in share-card tests)
+vi.mock("@/lib/download", () => ({ downloadJson: vi.fn(), saveBlob: vi.fn() }));
+
 beforeEach(() => {
   localStorage.clear();
   vi.resetModules();
@@ -96,32 +99,24 @@ describe("useBookmarks", () => {
   });
 
   describe("exportBookmarks", () => {
-    it("triggers a download with current bookmarks as JSON", () => {
+    it("triggers a download with current bookmarks as JSON", async () => {
       const { result } = renderHook(() => useBookmarks());
       act(() => {
         result.current.addBookmark({ input: "tx1", type: "txid", grade: "B", score: 80 });
       });
 
-      const createObjectURL = vi.fn(() => "blob:test");
-      const revokeObjectURL = vi.fn();
-      const clickSpy = vi.fn();
-      vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
-      const createElementSpy = vi.spyOn(document, "createElement").mockReturnValue({
-        set href(_: string) { /* noop */ },
-        set download(_: string) { /* noop */ },
-        click: clickSpy,
-      } as unknown as HTMLAnchorElement);
+      const spy = vi.mocked((await import("@/lib/download")).downloadJson);
+      spy.mockClear();
 
       act(() => {
         result.current.exportBookmarks();
       });
 
-      expect(createObjectURL).toHaveBeenCalledTimes(1);
-      expect(clickSpy).toHaveBeenCalledTimes(1);
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:test");
-
-      createElementSpy.mockRestore();
-      vi.unstubAllGlobals();
+      expect(spy).toHaveBeenCalledTimes(1);
+      const [filename, json] = spy.mock.calls[0] ?? [];
+      expect(filename).toMatch(/\.json$/);
+      expect(JSON.parse(json ?? "{}")).toBeTruthy();
+      expect(json).toContain("tx1");
     });
   });
 
@@ -275,20 +270,17 @@ describe("useBookmarks", () => {
       expect(result.current.bookmarks.map((b) => b.type)).toEqual(["txid", "address", "wallet"]);
     });
 
-    it("exports without wallets by default, with them only when asked", () => {
+    it("exports without wallets by default, with them only when asked", async () => {
       const { result } = renderHook(() => useBookmarks());
       act(() => {
         result.current.addBookmark({ input: "tx1", type: "txid", grade: "B", score: 80 });
         result.current.addBookmark(wallet);
       });
-      const blobs: string[] = [];
-      vi.stubGlobal("Blob", class { constructor(parts: string[]) { blobs.push(parts.join("")); } });
-      vi.stubGlobal("URL", { createObjectURL: () => "blob:test", revokeObjectURL: () => {} });
-      const spy = vi.spyOn(document, "createElement").mockReturnValue({ click: () => {} } as unknown as HTMLAnchorElement);
+      const spy = vi.mocked((await import("@/lib/download")).downloadJson);
+      spy.mockClear();
       act(() => { result.current.exportBookmarks(); });
       act(() => { result.current.exportBookmarks({ includeWallets: true }); });
-      spy.mockRestore();
-      vi.unstubAllGlobals();
+      const blobs = spy.mock.calls.map(([, json]) => json);
       expect(blobs[0]).not.toContain(ZPUB);
       expect(blobs[0]).toContain("tx1");
       expect(blobs[1]).toContain(ZPUB);

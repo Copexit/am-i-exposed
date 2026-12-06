@@ -18,8 +18,8 @@ function useSection(segment: string): { eyebrow: string; width: string } {
     case "about":
     case "welcome":
       return { eyebrow: t("pages.section.about", { defaultValue: "About" }), width: PROSE };
-    case "setup-guide":
-      return { eyebrow: t("pages.section.selfHost", { defaultValue: "Self-host" }), width: "max-w-4xl" };
+    case "install":
+      return { eyebrow: t("common.install", { defaultValue: "Install" }), width: "max-w-5xl" };
     case "agents":
       return { eyebrow: t("pages.section.agents", { defaultValue: "Developers" }), width: "max-w-4xl" };
     case "tutorial":
@@ -52,7 +52,7 @@ export function PageFrame({ title, spacing = "space-y-10", compact = false, eyeb
   return (
     <div className={`flex-1 w-full px-4 sm:px-6 lg:px-8 pb-12 ${compact ? "pt-3 sm:pt-5" : "pt-6 sm:pt-10"}`}>
       <div className={`mx-auto w-full ${width}`}>
-        <nav aria-label={t("pages.breadcrumb", { defaultValue: "Breadcrumb" })} className={`eyebrow flex items-center gap-2 ${compact ? "mb-2 sm:mb-3" : "mb-6 sm:mb-8"}`}>
+        <nav data-web-crumbs aria-label={t("pages.breadcrumb", { defaultValue: "Breadcrumb" })} className={`eyebrow flex items-center gap-2 ${compact ? "mb-2 sm:mb-3" : "mb-6 sm:mb-8"}`}>
           <Link
             href="/"
             className="inline-flex items-center min-h-11 hover:text-foreground transition-colors rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bitcoin"

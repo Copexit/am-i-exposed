@@ -49,24 +49,26 @@ export function useRevealTimeline(
     setProgress(1);
   }, []);
 
+  const { steps, base, final } = waterfall;
+  const stepCount = steps.length;
+
   useEffect(() => {
     if (!active) return;
     const duration = fast ? REVEAL_FAST_MS : REVEAL_MS;
     const start = performance.now();
+    let shown = "";
     const tick = (now: number) => {
       const p = Math.min(1, (now - start) / duration);
-      setProgress(p);
+      // Re-render (the whole results tree) only when something visible changes, not every frame
+      const key = frameKey(p, checkCount, stepCount);
+      if (key !== shown) { shown = key; setProgress(p); }
       raf.current = p < 1 ? requestAnimationFrame(tick) : null;
     };
     raf.current = requestAnimationFrame(tick);
     return () => { if (raf.current !== null) cancelAnimationFrame(raf.current); };
-  }, [active, fast]);
+  }, [active, fast, checkCount, stepCount]);
 
-  const { steps, base, final } = waterfall;
-  // Checks tick through the first 55%; findings land between 20% and 90%.
-  const checksDone = Math.round(Math.min(1, progress / 0.55) * checkCount);
-  const stepsP = Math.max(0, Math.min(1, (progress - 0.2) / 0.7));
-  const stepsRevealed = progress >= 1 ? steps.length : Math.floor(stepsP * steps.length + 1e-9);
+  const { checksDone, stepsRevealed } = frameAt(progress, checkCount, stepCount);
   const running = stepsRevealed === 0 ? base : steps[stepsRevealed - 1]!.to;
   const displayScore = progress >= 1 ? final : Math.max(0, Math.min(100, running));
 
@@ -75,4 +77,17 @@ export function useRevealTimeline(
   const isRevealed = (id: string) => done || revealedIds.has(id);
 
   return { playing: !done, progress, checksDone, stepsRevealed, displayScore, isRevealed, skip };
+}
+
+/** What the reveal shows at progress p. Checks tick through the first 55%; findings land between 20% and 90%. */
+function frameAt(progress: number, checkCount: number, stepCount: number): { checksDone: number; stepsRevealed: number } {
+  const checksDone = Math.round(Math.min(1, progress / 0.55) * checkCount);
+  const stepsP = Math.max(0, Math.min(1, (progress - 0.2) / 0.7));
+  const stepsRevealed = progress >= 1 ? stepCount : Math.floor(stepsP * stepCount + 1e-9);
+  return { checksDone, stepsRevealed };
+}
+
+function frameKey(progress: number, checkCount: number, stepCount: number): string {
+  const { checksDone, stepsRevealed } = frameAt(progress, checkCount, stepCount);
+  return `${checksDone}:${stepsRevealed}:${progress >= 1 ? 1 : 0}`;
 }

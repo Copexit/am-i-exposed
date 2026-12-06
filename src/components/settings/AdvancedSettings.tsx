@@ -5,6 +5,8 @@ import { AnalysisSettingsPanel } from "./AnalysisSettingsPanel";
 import { CacheSettingsPanel } from "./CacheSettingsPanel";
 import { WorkspaceSettingsPanel } from "./WorkspaceSettingsPanel";
 import { EntityFilterStatus } from "./EntityFilterStatus";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /**
  * The heavier settings sections (API diagnostics, analysis, cache, entity data).
@@ -16,7 +18,8 @@ export default function AdvancedSettings({ isUmbrel, onClosePanel }: { isUmbrel:
     <>
       <WorkspaceSettingsPanel />
       {/* Advanced API settings - hidden on Umbrel (API is preconfigured) */}
-      {!isUmbrel && <NetworkSettings onClosePanel={onClosePanel} />}
+      {/* Native apps: the backend is chosen in the first-run window */}
+      {IS_NATIVE ? null : !isUmbrel && <NetworkSettings onClosePanel={onClosePanel} />}
       <AnalysisSettingsPanel />
       <CacheSettingsPanel />
       <EntityFilterStatus />

@@ -13,6 +13,8 @@ import { useFocusTrap } from "@/hooks/useFocusTrap";
 // Loaded on first hover/focus/open of the settings button, not with the site chrome.
 const loadAdvanced = () => import("@/components/settings/AdvancedSettings");
 const AdvancedSettings = lazy(loadAdvanced);
+// Inlined per module, not imported: Turbopack folds the env check here
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 type NetworkOption = { value: BitcoinNetwork; label: string; dot: string };
 const NETWORKS: [NetworkOption, ...NetworkOption[]] = [
@@ -24,8 +26,7 @@ const NETWORKS: [NetworkOption, ...NetworkOption[]] = [
 /** Settings panel: network, language, theme (System / Light / Dark), API, analysis, cache, entity data. */
 export function ApiSettings() {
   const { t } = useTranslation();
-  const { network, setNetwork, customApiUrl, isUmbrel, networkPinned } = useNetwork();
-  const { preference, setTheme } = useTheme();
+  const { network, customApiUrl } = useNetwork();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -102,79 +103,92 @@ export function ApiSettings() {
           {/* Settings heading (mobile only) */}
           <h2 className="text-sm font-semibold text-foreground">{t("settings.title", { defaultValue: "Settings" })}</h2>
 
-          {/* Network & Language row */}
-          <div className="flex items-center gap-3">
-            {/* Network selector - a self-hosted backend serves one network: the others are disabled */}
-            <div className="flex-1">
-              <label className="text-xs font-medium text-muted uppercase tracking-wider block mb-1.5">
-                {t("settings.network", { defaultValue: "Network" })}
-              </label>
-              <div className="relative">
-                <select
-                  value={network}
-                  onChange={(e) => setNetwork(e.target.value as BitcoinNetwork)}
-                  className="appearance-none w-full bg-surface-inset border border-card-border rounded-lg px-3 py-2 text-sm text-foreground cursor-pointer hover:border-muted transition-colors pl-7 pr-8 focus-visible:border-bitcoin"
-                  aria-label={t("common.selectNetwork", { defaultValue: "Select Bitcoin network" })}
-                >
-                  {NETWORKS.map((n) => (
-                    <option key={n.value} value={n.value} disabled={networkPinned && n.value !== network}>
-                      {n.label}
-                    </option>
-                  ))}
-                </select>
-                <span
-                  className={`absolute left-2.5 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full ${currentNetwork.dot} pointer-events-none`}
-                />
-                <ChevronDown
-                  size={14}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
-                />
-              </div>
-            </div>
-
-            {/* Language selector */}
-            <LocaleSelector />
-          </div>
-
-          <div>
-            <span id="theme-label" className="text-xs font-medium text-muted uppercase tracking-wider block mb-1.5">
-              {t("settings.theme", { defaultValue: "Theme" })}
-            </span>
-            <div role="radiogroup" aria-labelledby="theme-label" className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface-inset border border-card-border">
-              {([
-                ["system", Monitor, t("settings.themeSystem", { defaultValue: "System" })],
-                ["light", Sun, t("settings.themeLight", { defaultValue: "Light" })],
-                ["dark", Moon, t("settings.themeDark", { defaultValue: "Dark" })],
-              ] as const satisfies readonly (readonly [ThemePreference, typeof Sun, string])[]).map(([value, Icon, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={preference === value}
-                  onClick={() => setTheme(value)}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm transition-colors cursor-pointer ${preference === value ? "bg-surface-elevated text-foreground shadow-sm ring-1 ring-hairline-strong" : "text-muted hover:text-foreground"}`}
-                >
-                  <Icon size={14} aria-hidden="true" />
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <Suspense fallback={<div className="h-48" aria-busy="true" />}>
-            <AdvancedSettings isUmbrel={isUmbrel} onClosePanel={() => setOpen(false)} />
-          </Suspense>
-
-          {/* Version */}
-          <div className="border-t border-card-border pt-2 text-center">
-            <span className="text-[10px] text-muted/70 font-mono tabular-nums select-all">
-              v{process.env.NEXT_PUBLIC_APP_VERSION}
-            </span>
-          </div>
+          <SettingsBody onClose={() => setOpen(false)} />
         </div>
         </>,
         document.body,
       )}
     </div>
+  );
+}
+
+/** Settings content (network, language, theme, advanced panels, version): the header popover on the web, a full pane in the native apps. */
+export function SettingsBody({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const { network, setNetwork, isUmbrel, networkPinned } = useNetwork();
+  const { preference, setTheme } = useTheme();
+  const currentNetwork = NETWORKS.find((n) => n.value === network) ?? NETWORKS[0];
+  return (
+    <>
+    {/* Network & Language row */}
+    <div className="flex items-center gap-3">
+      {/* Network selector - a self-hosted backend serves one network: the others are disabled */}
+      <div className="flex-1">
+        <label className="text-xs font-medium text-muted uppercase tracking-wider block mb-1.5">
+          {t("settings.network", { defaultValue: "Network" })}
+        </label>
+        <div className="relative">
+          <select
+            value={network}
+            onChange={(e) => setNetwork(e.target.value as BitcoinNetwork)}
+            className="appearance-none w-full bg-surface-inset border border-card-border rounded-lg px-3 py-2 text-sm text-foreground cursor-pointer hover:border-muted transition-colors pl-7 pr-8 focus-visible:border-bitcoin"
+            aria-label={t("common.selectNetwork", { defaultValue: "Select Bitcoin network" })}
+          >
+            {NETWORKS.map((n) => (
+              <option key={n.value} value={n.value} disabled={networkPinned && n.value !== network}>
+                {n.label}
+              </option>
+            ))}
+          </select>
+          <span
+            className={`absolute left-2.5 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full ${currentNetwork.dot} pointer-events-none`}
+          />
+          <ChevronDown
+            size={14}
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
+          />
+        </div>
+      </div>
+
+      {/* Language selector */}
+      <LocaleSelector />
+    </div>
+
+    <div>
+      <span id="theme-label" className="text-xs font-medium text-muted uppercase tracking-wider block mb-1.5">
+        {t("settings.theme", { defaultValue: "Theme" })}
+      </span>
+      <div role="radiogroup" aria-labelledby="theme-label" className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface-inset border border-card-border">
+        {([
+          ["system", Monitor, t("settings.themeSystem", { defaultValue: "System" })],
+          ["light", Sun, t("settings.themeLight", { defaultValue: "Light" })],
+          ["dark", Moon, t("settings.themeDark", { defaultValue: "Dark" })],
+        ] as const satisfies readonly (readonly [ThemePreference, typeof Sun, string])[]).map(([value, Icon, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={preference === value}
+            onClick={() => setTheme(value)}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm transition-colors cursor-pointer ${preference === value ? "bg-surface-elevated text-foreground shadow-sm ring-1 ring-hairline-strong" : "text-muted hover:text-foreground"}`}
+          >
+            <Icon size={14} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+
+    <Suspense fallback={<div className="h-48" aria-busy="true" />}>
+      <AdvancedSettings isUmbrel={isUmbrel} onClosePanel={onClose} />
+    </Suspense>
+
+    {/* Version (the apps show it in the status bar and About) */}
+    {!IS_NATIVE && <div className="border-t border-card-border pt-2 text-center">
+      <span className="text-[10px] text-muted/70 font-mono tabular-nums select-all">
+        v{process.env.NEXT_PUBLIC_APP_VERSION}
+      </span>
+    </div>}
+    </>
   );
 }

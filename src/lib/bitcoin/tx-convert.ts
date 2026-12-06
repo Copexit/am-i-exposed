@@ -50,3 +50,54 @@ export function scriptSigAsm(script: Uint8Array | undefined): string {
     return "";
   }
 }
+
+const OPCODES: Record<number, string> = {};
+"NOP VER IF NOTIF VERIF VERNOTIF ELSE ENDIF VERIFY RETURN TOALTSTACK FROMALTSTACK 2DROP 2DUP 3DUP 2OVER 2ROT 2SWAP IFDUP DEPTH DROP DUP NIP OVER PICK ROLL ROT SWAP TUCK CAT SUBSTR LEFT RIGHT SIZE INVERT AND OR XOR EQUAL EQUALVERIFY RESERVED1 RESERVED2 1ADD 1SUB 2MUL 2DIV NEGATE ABS NOT 0NOTEQUAL ADD SUB MUL DIV MOD LSHIFT RSHIFT BOOLAND BOOLOR NUMEQUAL NUMEQUALVERIFY NUMNOTEQUAL LESSTHAN GREATERTHAN LESSTHANOREQUAL GREATERTHANOREQUAL MIN MAX WITHIN RIPEMD160 SHA1 SHA256 HASH160 HASH256 CODESEPARATOR CHECKSIG CHECKSIGVERIFY CHECKMULTISIG CHECKMULTISIGVERIFY NOP1 CLTV CSV NOP4 NOP5 NOP6 NOP7 NOP8 NOP9 NOP10 CHECKSIGADD"
+  .split(" ")
+  .forEach((name, i) => {
+    OPCODES[0x61 + i] = `OP_${name}`;
+  });
+
+/**
+ * Script ASM in the format of mempool.space / esplora (rust-bitcoin):
+ * `OP_PUSHBYTES_20 <hex>`, `OP_PUSHNUM_2`, `OP_0`, `OP_CHECKMULTISIG`...
+ * The multisig detector parses inner redeem/witness scripts in this form.
+ */
+export function scriptAsm(script: Uint8Array | undefined): string {
+  if (!script) return "";
+  const out: string[] = [];
+  for (let i = 0; i < script.length; ) {
+    const op = script[i++] ?? 0;
+    let len = -1;
+    let name: string;
+    if (op === 0) name = "OP_0";
+    else if (op <= 0x4b) {
+      name = `OP_PUSHBYTES_${op}`;
+      len = op;
+    } else if (op <= 0x4e) {
+      const w = op === 0x4c ? 1 : op === 0x4d ? 2 : 4;
+      name = `OP_PUSHDATA${w}`;
+      if (i + w > script.length) {
+        out.push(name, "<unexpected end>");
+        break;
+      }
+      len = 0;
+      for (let k = w - 1; k >= 0; k--) len = len * 256 + (script[i + k] ?? 0);
+      i += w;
+    } else if (op === 0x4f) name = "OP_PUSHNUM_NEG1";
+    else if (op === 0x50) name = "OP_RESERVED";
+    else if (op <= 0x60) name = `OP_PUSHNUM_${op - 0x50}`;
+    else name = OPCODES[op] ?? (op === 0xff ? "OP_INVALIDOPCODE" : `OP_RETURN_${op}`);
+    if (len < 0) {
+      out.push(name);
+      continue;
+    }
+    if (i + len > script.length) {
+      out.push(name, "<push past end>");
+      break;
+    }
+    out.push(name, bytesToHex(script.subarray(i, i + len)));
+    i += len;
+  }
+  return out.join(" ");
+}

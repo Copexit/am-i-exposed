@@ -13,8 +13,10 @@ import { savedGraphStore } from "./useSavedGraphs";
 import { validateSavedGraph, type SavedGraph } from "@/lib/graph/saved-graph-types";
 import { exportSavedWallets, importSavedWallets, SavedWalletError, type SavedWalletEntry } from "@/lib/wallet/saved-wallets";
 import { sanitizeAnalysisSettings, saveAnalysisSettings } from "@/lib/analysis/settings";
-import { normalizeApiUrl } from "@/lib/api/normalize-api-url";
+import { normalizeBackendUrl } from "@/lib/api/normalize-api-url";
 import { isSealedEnvelope, type SealedEnvelope } from "@/lib/crypto/envelope";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /**
  * localStorage keys carried in a backup. "Also restore settings" restores all
@@ -47,7 +49,7 @@ const CUSTOM_API_KEY = "ami-custom-api-url";
 /** The file's custom API URL, validated as the settings input does, or null. */
 export function backupCustomApi(p: BackupPayload): string | null {
   const v = p.settings?.[CUSTOM_API_KEY];
-  return v ? normalizeApiUrl(v) : null;
+  return v ? normalizeBackendUrl(v) : null;
 }
 
 export async function buildBackup(opts: BackupOptions): Promise<BackupPayload> {
@@ -168,7 +170,8 @@ export async function restoreBackup(p: BackupPayload, opts: BackupOptions): Prom
       }
     }
   }
-  const api = opts.includeCustomApi ? backupCustomApi(p) : null;
+  // Apps: the backend is set only through the backend window (choice, URL and proxy together)
+  const api = opts.includeCustomApi && !IS_NATIVE ? backupCustomApi(p) : null;
   if (api) writes.push([CUSTOM_API_KEY, api]);
   for (const [k, v] of writes) {
     try { localStorage.setItem(k, v); } catch { return full(); }

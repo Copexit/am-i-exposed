@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-store-wipe"
+description = "Enables the store_wipe command without any pre-configured scope."
+commands.allow = ["store_wipe"]
+
+[[permission]]
+identifier = "deny-store-wipe"
+description = "Denies the store_wipe command without any pre-configured scope."
+commands.deny = ["store_wipe"]

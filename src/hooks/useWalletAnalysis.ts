@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useNetwork } from "@/context/NetworkContext";
 import { isBackendChainPending } from "@/lib/api/backend-network";
@@ -118,7 +118,7 @@ const INITIAL_STATE: WalletAnalysisState = {
 };
 
 /** Chain tip height, uncached and best-effort. */
-async function fetchTipHeight(baseUrl: string, signal: AbortSignal): Promise<number | null> {
+export async function fetchTipHeight(baseUrl: string, signal: AbortSignal): Promise<number | null> {
   try {
     const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/blocks/tip/height`, { signal, headers: { Accept: "text/plain" } });
     const n = res.ok ? parseInt((await res.text()).trim(), 10) : NaN;
@@ -141,15 +141,42 @@ function descriptorOf(parsed: ParsedXpub, infos: WalletAddressInfo[]): Descripto
 
 const toSaveError = (e: unknown) => e instanceof SavedWalletError ? { code: e.code, size: e.size } : null;
 
+// ---------- Scan state (module scope) ----------
+// The scan outlives the Scan page: switching to Graph or Observatory while a wallet
+// scan runs (minutes over Tor) must not stop it or lose its progress.
+
+let walletState: WalletAnalysisState = INITIAL_STATE;
+const walletListeners = new Set<() => void>();
+const subscribeWallet = (l: () => void) => { walletListeners.add(l); return () => { walletListeners.delete(l); }; };
+const getWalletState = () => walletState;
+const getInitialWalletState = () => INITIAL_STATE;
+function setState(next: WalletAnalysisState | ((prev: WalletAnalysisState) => WalletAnalysisState)): void {
+  walletState = typeof next === "function" ? next(walletState) : next;
+  for (const l of walletListeners) l();
+}
+const abortRef: { current: AbortController | null } = { current: null };
+/** The saved snapshot behind the shown results (labels are written through it) */
+const savedRef: { current: { key: string; xpub: string; backend: string; snap: WalletSnapshot; epoch: string } | null } = { current: null };
+
+/** The wallet query whose scan is running or shown, so a returning Scan page reattaches to it. */
+export function activeWalletQuery(): string | null {
+  return walletState.phase === "idle" || walletState.phase === "error" ? null : walletState.query;
+}
+
+/** Tests: back to a clean slate. */
+export function resetWalletStoreForTests(): void {
+  abortRef.current?.abort();
+  abortRef.current = null;
+  savedRef.current = null;
+  walletState = INITIAL_STATE;
+}
+
 // ---------- Hook ----------
 
 export function useWalletAnalysis() {
-  const [state, setState] = useState<WalletAnalysisState>(INITIAL_STATE);
+  const state = useSyncExternalStore(subscribeWallet, getWalletState, getInitialWalletState);
   const { t } = useTranslation();
   const { network, setNetwork, config, configFor, customApiUrl, isUmbrel, isCustomApi, networkUnverified } = useNetwork();
-  const abortRef = useRef<AbortController | null>(null);
-  /** The saved snapshot behind the shown results (labels are written through it) */
-  const savedRef = useRef<{ key: string; xpub: string; backend: string; snap: WalletSnapshot; epoch: string } | null>(null);
 
   const analyze = useCallback(
     async (input: string, scriptTypeOverride?: ScriptType, gapLimitOverride?: number, { fullRescan = false } = {}) => {
@@ -276,6 +303,8 @@ export function useWalletAnalysis() {
             // Hosted APIs: one trace at a time to stay under the rate limit
             concurrency: localApi ? 3 : 1,
             barrier: buildTraceBarrier(settings),
+            // Graph pre-expansion only: a slow backend (public API, Electrum over Tor) took 20+ min here
+            budgetMs: 120_000,
           };
         };
 
@@ -499,12 +528,7 @@ export function useWalletAnalysis() {
     setState(prev => ({ ...prev, saved: null }));
   }), []);
 
-  // Abort in-flight requests on unmount
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, []);
+  // No abort on unmount: the scan keeps going while another page is open (reset() stops it)
 
   const reset = useCallback(() => {
     abortRef.current?.abort();

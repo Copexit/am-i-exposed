@@ -20,6 +20,7 @@ export function EntityFilterStatus() {
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   // Auto-load core entity filter when settings panel renders
   useEffect(() => { void loadEntityFilter().then(() => forceUpdate((n) => n + 1)); }, []);
@@ -42,11 +43,13 @@ export function EntityFilterStatus() {
 
   const handleLoadFull = useCallback(async () => {
     setLoading(true);
+    setFailed(false);
     setProgress({ loaded: 0, total: 0 });
     try {
-      await loadFullEntityFilter((loaded, total) => {
+      const full = await loadFullEntityFilter((loaded, total) => {
         setProgress({ loaded, total });
       });
+      setFailed(full === null);
     } catch {
       // silently fail - filter is optional
     }
@@ -57,12 +60,14 @@ export function EntityFilterStatus() {
 
   const handleUpdateFull = useCallback(async () => {
     setLoading(true);
+    setFailed(false);
     setProgress({ loaded: 0, total: 0 });
     try {
-      await updateFullEntityData((loaded, total) => {
+      const full = await updateFullEntityData((loaded, total) => {
         setProgress({ loaded, total });
       });
-      setUpdateAvailable(false);
+      setUpdateAvailable(full === null);
+      setFailed(full === null);
     } catch {
       // silently fail
     }
@@ -88,7 +93,7 @@ export function EntityFilterStatus() {
     <div className="border-t border-card-border pt-2 space-y-2">
       <div className="flex items-center gap-1.5 text-xs text-muted">
         <Database size={12} />
-        <span>{t("settings.entityFilter", { defaultValue: "Entity Database" })}</span>
+        <span className="font-medium uppercase tracking-wider">{t("settings.entityFilter", { defaultValue: "Entity Database" })}</span>
         <span className={`ml-auto text-[10px] ${statusColor}`}>
           {coreStatus === "ready"
             ? fullLoaded
@@ -145,6 +150,12 @@ export function EntityFilterStatus() {
                 />
               </div>
             </div>
+          )}
+
+          {failed && !isDownloading && (
+            <p role="alert" className="text-[10px] text-severity-high">
+              {t("settings.entityDownloadFailed", { defaultValue: "Download failed. Check the connection and try again." })}
+            </p>
           )}
 
           {fullLoaded && !updateAvailable && (

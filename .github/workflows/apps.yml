@@ -1,0 +1,361 @@
+name: Apps
+
+# Builds the Tauri apps: desktop (Linux, Windows, macOS) and Android (APK).
+# - push of a v* tag: builds and attaches them to that tag's GitHub Release
+#   with notes from CHANGELOG.md, SHA256SUMS, its PGP signature (when the
+#   release key secrets are set) and build provenance attestations. With the
+#   updater key secrets set, the desktop bundles get minisign .sig files and a
+#   final release gets latest.json (the apps' opt-in update check), uploaded last.
+# - workflow_dispatch: builds them as workflow artifacts only (no release).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # One draft release per tag, created before the matrix so its jobs do not race
+  create-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Final tag (v1.2.3): must match package.json and have its CHANGELOG.md section.
+      # Release candidate (v1.2.3-rc.1): notes from the Unreleased section, stays a draft.
+      - name: Release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+          # No signing key: the notes leave out the gpg step (SHA256SUMS gets no .asc)
+          SIGNED: ${{ secrets.RELEASE_GPG_PRIVATE_KEY != '' }}
+        run: |
+          if [[ "$TAG" == *-* ]]; then
+            node scripts/release-notes.mjs Unreleased > notes.md
+          else
+            test "v$(node -p 'require("./package.json").version')" = "$TAG" || { echo "::error::$TAG does not match package.json"; exit 1; }
+            node scripts/release-notes.mjs "$TAG" > notes.md
+          fi
+          cat notes.md
+
+      - id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        # The changelog section, then GitHub's list of pull requests merged since the
+        # last stable version tag (an explicit start: the default reached back years).
+        # The id comes from the create response: listing releases right after creating
+        # one can miss the new draft.
+        run: |
+          id=$(gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)
+          if [ -z "$id" ]; then
+            prev=$(gh api "repos/$REPO/tags" --paginate --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$TAG" | sort -V | tail -1)
+            gh api -X POST "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" -f previous_tag_name="$prev" --jq .body > generated.md
+            printf '\n\n' >> notes.md && cat generated.md >> notes.md
+            pre=false; [[ "$TAG" == *-* ]] && pre=true
+            id=$(gh api -X POST "repos/$REPO/releases" -f tag_name="$TAG" -f name="am-i-exposed $TAG" \
+              -F draft=true -F prerelease=$pre -F body=@notes.md --jq .id)
+          fi
+          test -n "$id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: create-release
+    # Manual runs skip create-release; build anyway
+    if: ${{ !cancelled() && !failure() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            args: --bundles appimage,deb
+          - os: windows-latest
+            args: --bundles msi,nsis
+          - os: macos-latest
+            # app: the updater bundle (.app.tar.gz) is made from it
+            args: --target universal-apple-darwin --bundles app,dmg
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      # Updater signatures (.sig next to each NSIS, MSI, AppImage and .app.tar.gz) with the
+      # dedicated updater key (secrets TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD).
+      # Without it the bundles are built unsigned for the updater and the run says so.
+      - name: Updater artifacts
+        shell: bash
+        env:
+          TAURI_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_KEY" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: no updater signatures"
+          else
+            # The CLI takes merge configs only from --config (TAURI_CONFIG is ignored)
+            echo 'UPDATER_ARGS=--config src-tauri/tauri.updater.conf.json' >> "$GITHUB_ENV"
+          fi
+
+      # Tag builds: create/update a draft release and upload the bundles to it
+      - name: Build and upload to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          releaseId: ${{ needs.create-release.outputs.id }}
+          args: ${{ matrix.args }} ${{ env.UPDATER_ARGS }}
+          # latest.json is built by the publish job, after every file exists (Android included)
+          includeUpdaterJson: false
+
+      # tauri-action uploads no .sig without its own latest.json: upload them here, each named
+      # after its release asset (publish verifies them and builds latest.json from them)
+      - name: Upload updater signatures
+        if: startsWith(github.ref, 'refs/tags/v') && env.UPDATER_ARGS != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p sigs
+          for f in src-tauri/target/release/bundle/appimage/*.AppImage.sig src-tauri/target/release/bundle/nsis/*-setup.exe.sig src-tauri/target/release/bundle/msi/*.msi.sig; do
+            if [ -f "$f" ]; then cp "$f" sigs/; fi
+          done
+          # The macOS updater bundle is uploaded as <name>_universal.app.tar.gz
+          for f in src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig; do
+            if [ -f "$f" ]; then cp "$f" "sigs/$(basename "$f" .app.tar.gz.sig)_universal.app.tar.gz.sig"; fi
+          done
+          ls sigs
+          gh release upload "$GITHUB_REF_NAME" sigs/* --clobber --repo "$GITHUB_REPOSITORY"
+
+      # Manual runs: build only, keep the bundles as workflow artifacts
+      - name: Build
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: tauri-apps/tauri-action@v0
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          args: ${{ matrix.args }} ${{ env.UPDATER_ARGS }}
+          includeUpdaterJson: false
+
+      - name: Upload bundles
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundles-${{ matrix.os }}
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  android:
+    needs: create-release
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # The runner image ships the Android SDK (ANDROID_HOME); setup-android's
+      # license step failed with the image's cmdline-tools, so use them directly
+      - name: Android NDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          # OpenSSL built from source for SQLCipher (encrypted store) calls ranlib by target name
+          RANLIB="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib"
+          echo "RANLIB_aarch64_linux_android=$RANLIB" >> "$GITHUB_ENV"
+          echo "RANLIB_armv7_linux_androideabi=$RANLIB" >> "$GITHUB_ENV"
+          ls "$ANDROID_HOME/ndk/$NDK_VERSION" > /dev/null
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      # One APK for real phones (64- and 32-bit ARM; x86 is emulators only); signed below
+      - run: pnpm tauri android build --apk --target aarch64 armv7
+
+      # Release keystore from secrets (base64 .jks + passwords). Without it the
+      # APK stays unsigned: kept as a workflow artifact, never attached to a release.
+      - name: Sign
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          IN=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          mkdir -p out-apk
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 not set: APK left unsigned"
+            cp "$IN" "out-apk/am-i-exposed_${VERSION}_android-unsigned.apk"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          "$BT/zipalign" -p -f 4 "$IN" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+            --out "out-apk/am-i-exposed_${VERSION}_android.apk" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --print-certs "out-apk/am-i-exposed_${VERSION}_android.apk"
+          rm -f "$RUNNER_TEMP/release.jks"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to the release
+        if: startsWith(github.ref, 'refs/tags/v') && steps.sign.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" out-apk/*.apk --clobber --repo "${{ github.repository }}"
+
+      - name: Upload artifact
+        if: "!startsWith(github.ref, 'refs/tags/v') || steps.sign.outputs.signed != 'true'"
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: out-apk/*.apk
+          if-no-files-found: error
+
+  publish:
+    needs: [create-release, build, android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      # scripts/latest-json.mjs and the updater public key (tauri.conf.json)
+      - uses: actions/checkout@v4
+
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir assets
+          gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" --dir assets
+          # A re-run downloads the earlier SHA256SUMS (signature, latest.json) too: never hash them into it
+          cd assets && rm -f SHA256SUMS SHA256SUMS.asc latest.json && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: assets/*
+
+      # Detached PGP signature of SHA256SUMS with the Copexit release signing subkey
+      # (secrets RELEASE_GPG_PRIVATE_KEY, armored, and RELEASE_GPG_PASSPHRASE; see SIGNING.md).
+      # Without the secrets the release goes out unsigned and the run says so.
+      - name: Sign SHA256SUMS
+        env:
+          GPG_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+          GPG_PASS: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+        run: |
+          if [ -z "$GPG_KEY" ]; then
+            echo "::warning::RELEASE_GPG_PRIVATE_KEY is not set: SHA256SUMS is not signed"
+            exit 0
+          fi
+          export GNUPGHOME="$(mktemp -d)"
+          printf '%s' "$GPG_KEY" | gpg --batch --import
+          printf '%s' "$GPG_PASS" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --armor --detach-sign --output assets/SHA256SUMS.asc assets/SHA256SUMS
+          gpg --batch --verify assets/SHA256SUMS.asc assets/SHA256SUMS
+          rm -rf "$GNUPGHOME"
+
+      # Every updater .sig must verify against the public key compiled into the apps, or
+      # nothing is published. Final releases then get latest.json (release candidates never do).
+      - name: Verify updater signatures, build latest.json
+        env:
+          TAURI_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$TAURI_KEY" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: no latest.json, the apps are offered no update"
+            exit 0
+          fi
+          node scripts/latest-json.mjs verify assets
+          if [[ "$TAG" == *-* ]]; then exit 0; fi
+          gh release view "$TAG" --repo "$REPO" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          node scripts/latest-json.mjs manifest assets "${TAG#v}" "$RUNNER_TEMP/notes.md" \
+            "https://github.com/$REPO/releases/download/$TAG" > "$RUNNER_TEMP/latest.json"
+          cat "$RUNNER_TEMP/latest.json"
+
+      - name: Upload SHA256SUMS and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.ref_name }}" assets/SHA256SUMS --clobber --repo "${{ github.repository }}"
+          if [ -f assets/SHA256SUMS.asc ]; then
+            gh release upload "${{ github.ref_name }}" assets/SHA256SUMS.asc --clobber --repo "${{ github.repository }}"
+          fi
+          # Last: a version is offered to the apps only once every file it points to exists
+          if [ -f "$RUNNER_TEMP/latest.json" ]; then
+            gh release upload "${{ github.ref_name }}" "$RUNNER_TEMP/latest.json" --clobber --repo "${{ github.repository }}"
+          fi
+          # Release candidates stay drafts (collaborators only) until published by hand
+          if [[ "${{ github.ref_name }}" != *-* ]]; then
+            gh release edit "${{ github.ref_name }}" --draft=false --repo "${{ github.repository }}"
+          fi

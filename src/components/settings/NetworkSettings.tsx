@@ -292,7 +292,7 @@ export function NetworkSettings({ onClosePanel }: NetworkSettingsProps) {
 
             <p className="text-muted">
               <Link
-                href="/setup-guide"
+                href="/install/#advanced"
                 className="underline hover:text-foreground transition-colors"
                 onClick={() => onClosePanel()}
               >

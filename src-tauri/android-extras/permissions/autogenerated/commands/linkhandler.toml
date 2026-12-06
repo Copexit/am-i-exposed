@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-linkhandler"
+description = "Enables the linkhandler command without any pre-configured scope."
+commands.allow = ["linkhandler"]
+
+[[permission]]
+identifier = "deny-linkhandler"
+description = "Denies the linkhandler command without any pre-configured scope."
+commands.deny = ["linkhandler"]
