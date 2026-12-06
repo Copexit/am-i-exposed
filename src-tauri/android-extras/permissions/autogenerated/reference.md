@@ -10,6 +10,32 @@
 <tr>
 <td>
 
+`android-extras:allow-authenticate`
+
+</td>
+<td>
+
+Enables the authenticate command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-authenticate`
+
+</td>
+<td>
+
+Denies the authenticate command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `android-extras:allow-download`
 
 </td>
@@ -88,6 +114,32 @@ Denies the installer command without any pre-configured scope.
 <tr>
 <td>
 
+`android-extras:allow-protect`
+
+</td>
+<td>
+
+Enables the protect command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-protect`
+
+</td>
+<td>
+
+Denies the protect command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `android-extras:allow-secure`
 
 </td>
@@ -159,6 +211,58 @@ Enables the tick command without any pre-configured scope.
 <td>
 
 Denies the tick command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:allow-unwrap`
+
+</td>
+<td>
+
+Enables the unwrap command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-unwrap`
+
+</td>
+<td>
+
+Denies the unwrap command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:allow-wipe`
+
+</td>
+<td>
+
+Enables the wipe command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-wipe`
+
+</td>
+<td>
+
+Denies the wipe command without any pre-configured scope.
 
 </td>
 </tr>
