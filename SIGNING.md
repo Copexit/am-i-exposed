@@ -34,6 +34,14 @@ gh attestation verify <file> --repo Copexit/am-i-exposed
 
 The APK is signed with its own Android release keystore, unrelated to the PGP key (see [docs/desktop.md](docs/desktop.md#android)). Android only installs an update signed with the same keystore as the installed app.
 
+**APK signing certificate (SHA-256):**
+
+```
+5E:B0:6F:BC:E6:F0:9B:4F:B3:98:B7:68:08:DD:80:DF:31:67:37:A0:CF:1D:7D:93:73:AF:EB:BD:33:AD:E3:6F
+```
+
+Check a downloaded APK with `apksigner verify --print-certs am-i-exposed_X.Y.Z_android.apk` (Android SDK build-tools): the `SHA-256 digest` line must match, without the colons. On the phone, AppVerifier or Obtainium show the same fingerprint.
+
 ## How a release is built
 
 1. Changes go under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
