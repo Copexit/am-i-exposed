@@ -17,6 +17,9 @@
       "@/*": ["../src/*"]
     }
   },
+  // Explicit: the excluded i18n folder declares the ?core/?late locale imports that
+  // src/lib pulls in through its imports
+  "files": ["../src/lib/i18n/json-query.d.ts"],
   "include": [
     "src/**/*.ts",
     "../src/lib/**/*.ts",
