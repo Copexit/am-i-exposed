@@ -552,6 +552,8 @@ html[data-native] [data-web-crumbs] { display: none; }
 html[data-native] .native-shell { position: fixed; inset: 0; height: auto; }
 html[data-native] .native-shell { padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 html[data-native] .native-tabbar { padding-bottom: env(safe-area-inset-bottom); }
+/* Desktop layout on a phone (landscape): the status bar keeps clear of the gesture handle */
+html[data-native] .native-statusbar { height: calc(26px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); }
 /* Bottom toasts sit above the phone tab bar (about 60px high), not on top of it */
 @media (max-width: 639px) {
   html[data-native] .toast-bottom { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }

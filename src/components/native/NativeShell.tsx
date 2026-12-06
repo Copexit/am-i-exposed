@@ -637,7 +637,7 @@ function StatusBar({ onOpenSettings, update }: { onOpenSettings: () => void; upd
             dot: setup.server === "public" && setup.route === "direct" ? "bg-severity-medium" : "bg-severity-good",
           };
   return (
-    <footer className="h-[26px] shrink-0 flex items-center gap-4 px-3 border-t border-hairline bg-surface-1/60 text-[11px] text-muted">
+    <footer className="native-statusbar h-[26px] shrink-0 flex items-center gap-4 px-3 border-t border-hairline bg-surface-1/60 text-[11px] text-muted">
       <button type="button" onClick={onOpenSettings} title={"title" in backend ? backend.title : undefined} className="flex items-center gap-1.5 hover:text-foreground transition-colors">
         <span className={`size-1.5 rounded-full ${backend.dot}`} aria-hidden="true" />
         {backend.label}
