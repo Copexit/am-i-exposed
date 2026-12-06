@@ -110,9 +110,11 @@ jobs:
       - name: Smoke test
         shell: bash
         run: |
-          tauri-driver --port 4444 --native-driver "$PWD/msedgedriver.exe" &
+          # Windows paths: msedgedriver gets the app path as is (Git Bash's /d/... is not one)
+          root="$(cygpath -w "$PWD")"
+          tauri-driver --port 4444 --native-driver "$root\\msedgedriver.exe" &
           sleep 3
-          TAURI_APP="$PWD/src-tauri/target/debug/am-i-exposed.exe" npx playwright test -c playwright.smoke.config.ts
+          TAURI_APP="$root\\src-tauri\\target\\debug\\am-i-exposed.exe" npx playwright test -c playwright.smoke.config.ts
 
       - uses: actions/upload-artifact@v4
         if: failure()
