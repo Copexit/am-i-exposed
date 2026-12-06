@@ -14,6 +14,7 @@ import { fixtureRouter } from "../native/tauri-mock";
  */
 const APP = process.env.TAURI_APP;
 const DRIVER = process.env.TAURI_DRIVER_URL ?? "http://127.0.0.1:4444";
+const WHIRLPOOL_TX = "323df21f0b0756f98336437aa3d2fb87e02b59f1946b714a7b09df04d429dec2";
 const LEGACY_TX = "0b6461de422c46a221db99608fcbe0326e4f2325ebf2a47c9faf660ed61ee6a4";
 const PASSPHRASE = "smoke test passphrase";
 // The W3C web element key
@@ -177,4 +178,19 @@ test("launch, first-run backend window, one scan", async () => {
   const grade = await wd<string>("GET", `/session/${session}/element/${score}/attribute/data-grade`);
   console.log(`grade ${grade}`);
   expect(grade).toMatch(/^[A-F][+]?$/);
+
+  // Native Boltzmann (the Rust command, through the real IPC and capability): a 5x5
+  // Whirlpool CoinJoin auto-computes its Link Probability Matrix
+  await wd("POST", `/session/${session}/execute/sync`, { script: `location.hash = "#tx=${WHIRLPOOL_TX}"`, args: [] });
+  const entropy = await waitFor("the Link Probability Matrix", () =>
+    wd<string | null>("POST", `/session/${session}/execute/sync`, {
+      script: `
+        document.getElementById("analyst")?.scrollIntoView();
+        const m = document.body.innerText.match(/[0-9.]+ bits entropy/);
+        return m ? m[0] : null;
+      `,
+      args: [],
+    }), 90_000);
+  console.log(`boltzmann: ${entropy}`);
+  expect(entropy).toMatch(/bits entropy/);
 });
