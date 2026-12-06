@@ -1,12 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { RawTx, NETWORK } from "@scure/btc-signer";
+import { Address, OutScript, RawTx, NETWORK } from "@scure/btc-signer";
 import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
 import {
   addressScript,
   createElectrumBackend,
   decodeTx,
+  dustThreshold,
   parseHeader,
   parseTlsError,
   routeElectrum,
@@ -35,6 +36,8 @@ interface Chain {
   history: Map<string, { tx_hash: string; height: number }[]>;
   unspent: Map<string, { tx_hash: string; tx_pos: number; height: number; value: number }[]>;
   times: Map<number, number>;
+  /** Script hashes whose history the server refuses (over its limit). */
+  refused?: Set<string>;
 }
 
 function mockServer(chain: Chain, log: ElectrumCall[] = []) {
@@ -50,6 +53,7 @@ function mockServer(chain: Chain, log: ElectrumCall[] = []) {
         case "blockchain.block.header":
           return { result: p === 0 ? GENESIS_HEADER : header(p as number, chain.times.get(p as number) ?? 1_600_000_000) };
         case "blockchain.scripthash.get_history":
+          if (chain.refused?.has(p as string)) return { error: { code: 1, message: "Too many history entries" } };
           return { result: chain.history.get(p as string) ?? [] };
         case "blockchain.scripthash.listunspent":
           return { result: chain.unspent.get(p as string) ?? [] };
@@ -217,7 +221,7 @@ function walletChain() {
   chain.history.set(scriptHash(other), [{ tx_hash: s1id, height: 0 }]);
   chain.unspent.set(scriptHash(scriptA), [{ tx_hash: f1id, tx_pos: 1, height: 100, value: 20_000 }]);
   chain.times.set(100, 1_700_000_000);
-  return { chain, A, f1id, s1id };
+  return { chain, A, scriptA, other, f1id, s1id };
 }
 
 describe("electrum adapter: address and outspend endpoints", () => {
@@ -301,5 +305,119 @@ describe("electrum router: mempool REST paths", () => {
     expect(((await (await routeElectrum(b, "GET", `/tx/${f1id}`, null)).json()) as MempoolTransaction).txid).toBe(f1id);
     expect(await (await routeElectrum(b, "GET", `/tx/${f1id}/hex`, null)).text()).toBe(chain.txs.get(f1id));
     expect(await (await routeElectrum(b, "GET", `/tx/${f1id}/status`, null)).json()).toMatchObject({ confirmed: true, block_height: 100 });
+  });
+});
+
+describe("electrum adapter: mempool.space shapes on busy scripts", () => {
+  /** `n` coinbase-funded txs paying A, heights from `from` upward (0 = mempool). */
+  function busy(chain: Chain, scriptA: string, n: number, from: number) {
+    const coinbaseIn = { txid: "0".repeat(64), vout: 0xffffffff, scriptsig: "0101", sequence: 0xffffffff };
+    return Array.from({ length: n }, (_, i) => {
+      const hex = encode(2, from + i + 1, [coinbaseIn], [{ scriptpubkey: scriptA, value: 1_000 + i }]);
+      chain.txs.set(txidOf(hex), hex);
+      return { tx_hash: txidOf(hex), height: from ? from + i : 0 };
+    });
+  }
+
+  it("first address page: up to 50 mempool and 50 confirmed txs, then 25 per chain page", async () => {
+    const { chain, A, scriptA } = walletChain();
+    const items = [...busy(chain, scriptA, 3, 0), ...busy(chain, scriptA, 60, 200)];
+    chain.history.set(scriptHash(scriptA), items);
+    const b = createElectrumBackend(mockServer(chain));
+    const first = await b.getAddressTxs(A);
+    expect(first.length).toBe(53);
+    expect(first.filter((t) => !t.status.confirmed).length).toBe(3);
+    expect((await b.getAddressTxs(A, first.at(-1)!.txid)).length).toBe(10);
+  });
+
+  it("outspends: the spender is searched from the funding block on", async () => {
+    const { chain, scriptA, f1id, s1id } = walletChain();
+    // 60 later txs on the same script would push s1 out of a newest-first window
+    chain.history.set(scriptHash(scriptA), [{ tx_hash: f1id, height: 100 }, { tx_hash: s1id, height: 101 }, ...busy(chain, scriptA, 60, 200)]);
+    const o = await createElectrumBackend(mockServer(chain)).getTxOutspends(f1id);
+    expect(o[0]).toMatchObject({ spent: true, txid: s1id, vin: 0, status: { confirmed: true, block_height: 101 } });
+  });
+
+  it("address scripts: segwit from bech32 words, an off-curve taproot key included", () => {
+    for (const a of ["bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"]) {
+      expect(bytesToHex(addressScript(a))).toBe(bytesToHex(OutScript.encode(Address(NETWORK).decode(a))));
+    }
+    // A valid address whose key is not on the curve (unspendable): esplora serves it, scure's encoder refuses it
+    expect(bytesToHex(addressScript("bc1pes5mfje89xdr6uh4qu6p4m0r8d6nz3tvgagtwgv99yalqwzyhdzqrl3mnu"))).toMatch(/^5120[0-9a-f]{64}$/);
+    expect(() => addressScript("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdx")).toThrow();
+  });
+});
+
+describe("electrum adapter: servers that refuse large histories", () => {
+  it("tx height from another script when one history is refused", async () => {
+    const { chain, scriptA, other, s1id } = walletChain();
+    chain.history.set(scriptHash(scriptA), [{ tx_hash: s1id, height: 101 }]);
+    chain.refused = new Set([scriptHash(other)]);
+    const tx = await createElectrumBackend(mockServer(chain)).getTransaction(s1id);
+    expect(tx.status).toMatchObject({ confirmed: true, block_height: 101 });
+  });
+
+  it("every history refused: a final 400, never a confirmed tx shown as unconfirmed", async () => {
+    const { chain, scriptA, f1id } = walletChain();
+    chain.refused = new Set([scriptHash(scriptA)]);
+    const r = await routeElectrum(createElectrumBackend(mockServer(chain)), "GET", `/tx/${f1id}`, null);
+    expect(r.status).toBe(400);
+    expect(await r.text()).toMatch(/Too many/);
+  });
+
+  it("every history refused: the height from a verbose transaction.get (Fulcrum, electrs)", async () => {
+    const { chain, scriptA, f1id } = walletChain();
+    chain.refused = new Set([scriptHash(scriptA)]);
+    const server = mockServer(chain);
+    const verbose = async (calls: ElectrumCall[]) => {
+      const res = await server(calls);
+      return calls.map((c, i) =>
+        c.method === "blockchain.transaction.get" && c.params[1] === true
+          ? { result: { confirmations: 900_000 - 100 + 1, blockhash: parseHeader(header(100, 1_700_000_000)).hash } }
+          : res[i]!,
+      );
+    };
+    const tx = await createElectrumBackend(verbose).getTransaction(f1id);
+    expect(tx.status).toMatchObject({ confirmed: true, block_height: 100, block_time: 1_700_000_000 });
+  });
+
+  it("outspends: a refused history keeps the spent flag without the spender", async () => {
+    const { chain, other, s1id } = walletChain();
+    chain.refused = new Set([scriptHash(other)]);
+    expect(await createElectrumBackend(mockServer(chain)).getTxOutspends(s1id)).toEqual([{ spent: true }]);
+  });
+});
+
+describe("electrum adapter: local /txs/test policy checks", () => {
+  const witness = ["30".repeat(71), "02" + "11".repeat(32)];
+  const test = async (vin: { txid: string; vout: number }[], vout: { scriptpubkey: string; value: number }[], version = 2) => {
+    const { chain } = walletChain();
+    const hex = encode(version, 0, vin.map((v) => ({ ...v, scriptsig: "", sequence: 0xfffffffd, witness })), vout);
+    const r = await routeElectrum(createElectrumBackend(mockServer(chain)), "POST", "/txs/test", JSON.stringify([hex]));
+    return r.status === 404 ? "pass" : ((await r.json()) as { "reject-reason": string }[])[0]!["reject-reason"];
+  };
+
+  it("passes a valid spend (a 404: scripts are not verified)", async () => {
+    const { f1id, other } = walletChain();
+    expect(await test([{ txid: f1id, vout: 1 }], [{ scriptpubkey: other, value: 19_000 }])).toBe("pass");
+  });
+  it("rejects spent, unknown and overspent inputs", async () => {
+    const { f1id, other } = walletChain();
+    expect(await test([{ txid: f1id, vout: 0 }], [{ scriptpubkey: other, value: 40_000 }])).toBe("missing-inputs");
+    expect(await test([{ txid: "ab".repeat(32), vout: 0 }], [{ scriptpubkey: other, value: 1_000 }])).toBe("missing-inputs");
+    expect(await test([{ txid: f1id, vout: 1 }], [{ scriptpubkey: other, value: 21_000 }])).toBe("bad-txns-in-belowout");
+  });
+  it("rejects a fee below the relay fee, dust and a bad version", async () => {
+    const { f1id, other, scriptA } = walletChain();
+    expect(await test([{ txid: f1id, vout: 1 }], [{ scriptpubkey: other, value: 19_950 }])).toBe("min relay fee not met");
+    expect(await test([{ txid: f1id, vout: 1 }], [{ scriptpubkey: other, value: 18_000 }, { scriptpubkey: scriptA, value: 293 }])).toBe("dust");
+    expect(await test([{ txid: f1id, vout: 1 }], [{ scriptpubkey: other, value: 19_000 }], 4)).toBe("version");
+  });
+  it("dust thresholds match Bitcoin Core", () => {
+    expect(dustThreshold("76a914" + "00".repeat(20) + "88ac")).toBe(546); // P2PKH
+    expect(dustThreshold("a914" + "00".repeat(20) + "87")).toBe(540); // P2SH
+    expect(dustThreshold("0014" + "00".repeat(20))).toBe(294); // P2WPKH
+    expect(dustThreshold("0020" + "00".repeat(32))).toBe(330); // P2WSH
+    expect(dustThreshold("5120" + "00".repeat(32))).toBe(330); // P2TR
   });
 });
