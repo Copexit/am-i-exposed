@@ -16,7 +16,7 @@ const APP = process.env.TAURI_APP;
 const DRIVER = process.env.TAURI_DRIVER_URL ?? "http://127.0.0.1:4444";
 const LEGACY_TX = "0b6461de422c46a221db99608fcbe0326e4f2325ebf2a47c9faf660ed61ee6a4";
 const PASSPHRASE = "smoke test passphrase";
-const ELEMENT = "element-6066-11e4-a07c-4abacb05f8f8";
+const ELEMENT = "element-6066-11e4-a52f-4f735466cecf";
 
 test.skip(!APP, "TAURI_APP (path of the debug binary) not set");
 
