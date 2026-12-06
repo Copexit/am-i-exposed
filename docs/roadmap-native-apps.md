@@ -421,7 +421,45 @@ Run it: `pnpm parity:electrum` (about 30 min; `PARITY_ONLY=paths|analysis|wallet
 
 **Bitcoin Core RPC (not built):** needs `getrawtransaction` with `txindex` (verbosity 2 adds prevouts from undo data, plus block hash and time), no address index in Core, so addresses and wallets require `scantxoutset` (UTXOs only, slow, no history) or an imported watch-only descriptor wallet (`importdescriptors` + `listtransactions`, rescan cost); RPC auth (cookie or user/password) over HTTP via `http_fetch`, never exposed beyond LAN/Tor; `estimatesmartfee`, `sendrawtransaction`, `testmempoolaccept` (fills the `/txs/test` gap). A tx-only adapter is cheap; address scans are the hard part.
 
-**Electrum on Umbrel and StartOS (planned):** the self-hosted app talks to the node's mempool through nginx (`/api/` to `APP_MEMPOOL_IP`); a browser cannot open the raw TCP/TLS socket Electrum needs. A relay in the existing Node sidecar (`umbrel/tor-proxy/`) would fix that: one POST endpoint (e.g. `/electrum/`) that takes a JSON-RPC batch, sends it over one kept-open connection to electrs or Fulcrum on the node, and returns the replies. The page then reuses `createElectrumBackend` (`src/lib/api/electrum.ts`) with an HTTP transport in place of the Tauri command, so the same parity-tested REST mapping runs in both. Only Electrum methods the app uses are allowed through (allowlist; no `blockchain.transaction.broadcast` unless the user sends one). Packaging: Umbrel dependencies are all-required, with no "one of", so the app would declare `electrs` or `fulcrum` as an alternative listing, or keep `mempool` and read electrs from the mempool app's own env (every Umbrel mempool already runs on electrs or Fulcrum). StartOS can declare optional dependencies. Gains: no MariaDB-backed mempool needed, and lower load on the node. Costs: no fiat prices, address autocomplete or pre-broadcast check (as in the apps).
+**Electrum on Umbrel and StartOS (planned, future PR; decided 2026-12-06, not built):**
+
+Decision: **one listing** that works with any of mempool, electrs or Fulcrum. mempool is presented as the most capable backend; electrs or Fulcrum alone is enough to run.
+
+- **Ranking shown to the user:**
+  - mempool: everything (fiat prices, address autocomplete, pre-broadcast check, explorer links), with the heavy scans (wallet audits, chain tracing) going straight to its Electrum server.
+  - electrs or Fulcrum alone: full analysis with the same grades (parity table above), without those four extras.
+
+Research (getumbrel/umbrel-apps, read 2026-12-06):
+
+- Umbrel dependencies are a plain all-required list (`dependencies:`), with no "one of".
+- `fulcrum/umbrel-app.yml` declares `implements: [electrs]`, so a dependency on `electrs` is met by electrs **or** Fulcrum.
+- `mempool/umbrel-app.yml` depends on `bitcoin` and `electrs`, so every Umbrel with mempool already runs electrs or Fulcrum.
+- The listing therefore declares **`dependencies: [electrs]`**, which covers all three cases, and finds mempool at run time instead of requiring it.
+- Exports:
+  - electrs: `APP_ELECTRS_NODE_IP` / `APP_ELECTRS_NODE_PORT` (50001)
+  - Fulcrum: `APP_FULCRUM_NODE_IP` / `APP_FULCRUM_NODE_PORT` (50002)
+  - mempool: `APP_MEMPOOL_IP` / `APP_MEMPOOL_PORT`
+- mempool's own compose uses `ELECTRUM_HOST: $APP_ELECTRS_NODE_IP` with `ELECTRUM_TLS: "false"` and still works when Fulcrum is installed. umbrelOS presumably points `APP_ELECTRS_*` at the implementing app.
+
+To verify on a real Umbrel before building:
+
+1. **`APP_ELECTRS_*` with Fulcrum:** do these variables resolve to Fulcrum when Fulcrum is the implementation, and on which port, with or without TLS?
+2. **Variables of apps not listed as dependencies:** does an app see `APP_MEMPOOL_*` when mempool is installed but not a declared dependency? If not: probe `mempool_web_1`/`APP_MEMPOOL_IP` over the shared app network, or let the user enter the URL.
+3. **Moving the existing listing from `mempool` to `electrs`:** check that this upgrade keeps working installs (the official Umbrel PR #6136 is on 0.37.2 with `mempool`).
+
+StartOS: optional dependencies exist, so the same listing declares mempool optional and electrs/Fulcrum as alternatives. Check the exact manifest form in the StartOS packaging at build time.
+
+Design:
+
+- **Relay:** a POST endpoint (e.g. `/electrum/`) in the Node sidecar (`umbrel/tor-proxy/`). It takes a JSON-RPC batch, sends it over one kept-open TCP connection to the node's Electrum server, and returns the replies.
+  - The page reuses `createElectrumBackend` (`src/lib/api/electrum.ts`) with an HTTP transport in place of the Tauri command. The REST mapping is the same parity-tested one as in the apps.
+  - Allowlist: only the Electrum methods the app uses; broadcast only when the user sends.
+  - nginx keeps `/api/` to mempool when present.
+- **Routing:**
+  - mempool present: Electrum for wallet scans and chain tracing, mempool for the rest. A hybrid router; the apps keep one backend.
+  - Electrum only: everything through the relay.
+  - `/api/local-info` reports which backends were found, and the UI ranks them as above.
+- **Effort:** relay plus allowlist and tests (small); HTTP transport for the adapter (small); hybrid routing (medium); manifest and app store work, including the official listing update (medium, gated on the checks above).
 
 ### 6.9 Hardware wallets for PSBT signing (with the v3 watch-only coin selection)
 
