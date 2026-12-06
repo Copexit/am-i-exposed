@@ -1,8 +1,15 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "android",
-  "description": "Android only: share sheet, privacy screen, haptic tick",
+  "description": "Android only: share sheet, privacy screen, haptic tick, opt-in self-update (installer name, APK download with SHA-256 check, package installer)",
   "platforms": ["android"],
   "windows": ["main"],
-  "permissions": ["android-extras:allow-share", "android-extras:allow-secure", "android-extras:allow-tick"]
+  "permissions": [
+    "android-extras:allow-share",
+    "android-extras:allow-secure",
+    "android-extras:allow-tick",
+    "android-extras:allow-installer",
+    "android-extras:allow-download",
+    "android-extras:allow-install"
+  ]
 }

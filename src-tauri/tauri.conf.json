@@ -46,5 +46,11 @@
     "macOS": {
       "infoPlist": "Info.plist"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "TODO-UPDATER-PUBKEY: replace with the public key of TAURI_SIGNING_PRIVATE_KEY (docs/desktop.md, Updates). While this placeholder is here the app offers no update check.",
+      "endpoints": ["https://github.com/Copexit/am-i-exposed/releases/latest/download/latest.json"]
+    }
   }
 }

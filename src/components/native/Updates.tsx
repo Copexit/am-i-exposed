@@ -1,0 +1,260 @@
+"use client";
+
+import { useEffect, useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
+import { Loader2, RefreshCw } from "lucide-react";
+import tauriConf from "../../../src-tauri/tauri.conf.json";
+import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
+import {
+  IS_NATIVE,
+  androidInstaller,
+  detectOs,
+  downloadAndroidUpdate,
+  installAndroidUpdate,
+  installDesktopUpdate,
+  nativeBundleType,
+  openExternal,
+} from "@/lib/platform";
+import {
+  CHECK_INTERVAL_MS,
+  LATEST_JSON_URL,
+  hashFromSums,
+  isNewer,
+  isStoreInstaller,
+  parseLatestJson,
+  releasePage,
+  scanActivity,
+  updateRoute,
+  type LatestRelease,
+  type ScanActivity,
+  type UpdateRoute,
+} from "@/lib/updates";
+
+/** Inert until the real updater public key replaces the placeholder in tauri.conf.json. */
+export const UPDATES_ENABLED = IS_NATIVE && !tauriConf.plugins.updater.pubkey.startsWith("TODO");
+
+/** null: not asked yet (no request is ever made until the user says yes). */
+const optInStore = createLocalStorageStore<"on" | "off" | null>(
+  "ami-update-check",
+  null,
+  (raw) => (raw === "on" || raw === "off" ? raw : null),
+  (v) => v ?? "",
+);
+
+interface UpdateState {
+  latest: LatestRelease | null;
+  route: UpdateRoute;
+  bundle: string | null;
+  /** Installed by a store: the store updates the app, the in-app check is hidden */
+  hidden: boolean;
+  phase: "idle" | "working" | "permission" | "error";
+  progress: number | null;
+}
+
+let state: UpdateState = { latest: null, route: "none", bundle: null, hidden: false, phase: "idle", progress: null };
+const listeners = new Set<() => void>();
+const update = (patch: Partial<UpdateState>) => {
+  state = { ...state, ...patch };
+  listeners.forEach((fn) => fn());
+};
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+};
+const IDLE: ScanActivity = { busy: false, scanned: false };
+
+let envPromise: Promise<[string | null, string | null]> | null = null;
+/** Bundle type (desktop) and installer package (Android), read once; no network. */
+const installEnv = () => (envPromise ??= Promise.all([nativeBundleType(), androidInstaller()]));
+
+const timeout = () => AbortSignal.timeout(30_000);
+
+/** One check: latest.json through window.fetch, i.e. the native path and the configured proxy. */
+async function checkNow(): Promise<void> {
+  const [bundle, installer] = await installEnv();
+  if (isStoreInstaller(installer)) return update({ hidden: true });
+  try {
+    const res = await fetch(LATEST_JSON_URL, { signal: timeout() });
+    if (!res.ok) return;
+    const latest = parseLatestJson(await res.json());
+    if (!latest || !isNewer(latest.version, process.env.NEXT_PUBLIC_APP_VERSION ?? "")) return update({ latest: null });
+    const route = updateRoute(detectOs(navigator.userAgent), bundle, installer, latest);
+    update({ latest: route === "none" ? null : latest, route, bundle });
+  } catch {
+    /* offline or proxy down: the next check tries again */
+  }
+}
+
+/** Checks at startup and every 24 h while the app is open, only when opted in. */
+export function useUpdateChecker(): void {
+  const optIn = useSyncExternalStore(optInStore.subscribe, optInStore.getSnapshot, () => null);
+  useEffect(() => {
+    if (!UPDATES_ENABLED) return;
+    void installEnv().then(([, installer]) => update({ hidden: isStoreInstaller(installer) }));
+  }, []);
+  useEffect(() => {
+    if (!UPDATES_ENABLED || optIn !== "on") {
+      update({ latest: null });
+      return;
+    }
+    void checkNow();
+    const id = setInterval(() => void checkNow(), CHECK_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [optIn]);
+}
+
+/** The newer release to offer; null when none, opted out, or while a scan or wallet audit runs. */
+export function useUpdateOffer(): LatestRelease | null {
+  const s = useSyncExternalStore(subscribe, () => state, () => state);
+  const activity = useSyncExternalStore(scanActivity.subscribe, scanActivity.get, () => IDLE);
+  const optIn = useSyncExternalStore(optInStore.subscribe, optInStore.getSnapshot, () => null);
+  return UPDATES_ENABLED && optIn === "on" && !s.hidden && !activity.busy ? s.latest : null;
+}
+
+/** SHA-256 from the release's SHA256SUMS, which must agree with latest.json, then the Kotlin download. */
+async function downloadApk(latest: LatestRelease): Promise<void> {
+  const apk = latest.android;
+  if (!apk) throw new Error("No APK in the release");
+  const res = await fetch(new URL("SHA256SUMS", apk.url).href, { signal: timeout() });
+  if (!res.ok) throw new Error(`SHA256SUMS: HTTP ${res.status}`);
+  const sha = hashFromSums(await res.text(), decodeURIComponent(apk.url.slice(apk.url.lastIndexOf("/") + 1)));
+  if (!sha || sha !== apk.sha256) throw new Error("SHA256SUMS does not match latest.json");
+  await downloadAndroidUpdate(apk.url, sha);
+}
+
+async function applyUpdate(): Promise<void> {
+  const { latest, route, phase } = state;
+  if (!latest) return;
+  if (route === "download") return openExternal(releasePage(latest.version));
+  update({ phase: "working", progress: null });
+  try {
+    if (route === "updater") {
+      // Returns only if the release disappeared in between; otherwise the app relaunches
+      await installDesktopUpdate((progress) => update({ progress }));
+      update({ phase: "idle" });
+      return;
+    }
+    // Back from the "install unknown apps" screen: the APK is usually still in the cache
+    let result: "started" | "permission" | null = null;
+    if (phase === "permission") result = await installAndroidUpdate().catch(() => null);
+    if (!result) {
+      await downloadApk(latest);
+      result = await installAndroidUpdate();
+    }
+    update({ phase: result === "permission" ? "permission" : "idle" });
+  } catch {
+    update({ phase: "error" });
+  }
+}
+
+/** Calm inline question after the first successful scan; never shown during a scan. */
+export function UpdatePrompt() {
+  const { t } = useTranslation();
+  const optIn = useSyncExternalStore(optInStore.subscribe, optInStore.getSnapshot, () => "off" as const);
+  const s = useSyncExternalStore(subscribe, () => state, () => state);
+  const activity = useSyncExternalStore(scanActivity.subscribe, scanActivity.get, () => IDLE);
+  if (!UPDATES_ENABLED || optIn !== null || s.hidden || !activity.scanned || activity.busy) return null;
+  return (
+    <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 border-b border-hairline bg-surface-1/60 text-[13px]">
+      <RefreshCw size={15} className="shrink-0 text-bitcoin" aria-hidden="true" />
+      <p className="flex-1 min-w-[12rem] text-muted">
+        <span className="font-medium text-foreground">{t("native.updates.askTitle", { defaultValue: "Check for new versions?" })}</span>{" "}
+        {t("native.updates.askBody", {
+          defaultValue: "Once a day, am-i.exposed can ask GitHub for the latest version number, through the proxy when one is set. Nothing else is sent. Settings can change this later.",
+        })}
+      </p>
+      <div className="flex gap-2">
+        <button type="button" onClick={() => optInStore.set("on")} className="rounded-md px-3 min-h-[32px] font-medium bg-bitcoin/10 text-bitcoin border border-bitcoin/30 hover:bg-bitcoin/15">
+          {t("native.updates.askYes", { defaultValue: "Check daily" })}
+        </button>
+        <button type="button" onClick={() => optInStore.set("off")} className="rounded-md px-3 min-h-[32px] text-muted hover:text-foreground hover:bg-surface-inset">
+          {t("native.updates.askNo", { defaultValue: "No thanks" })}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Quiet dot on the status bar version (desktop) and the Settings tab (phone). */
+export function UpdateDot({ className = "" }: { className?: string }) {
+  return <span className={`size-1.5 rounded-full bg-bitcoin ${className}`} aria-hidden="true" />;
+}
+
+/** Settings, Updates: the opt-in switch, and the offered version with its notes and the update button. */
+export function UpdatesSetting() {
+  const { t } = useTranslation();
+  const optIn = useSyncExternalStore(optInStore.subscribe, optInStore.getSnapshot, () => null);
+  const s = useSyncExternalStore(subscribe, () => state, () => state);
+  const offer = useUpdateOffer();
+  if (!UPDATES_ENABLED || s.hidden) return null;
+  const on = optIn === "on";
+  const version = offer?.version ?? "";
+  const label =
+    s.phase === "working"
+      ? s.progress !== null
+        ? t("native.updates.progress", { percent: Math.round(s.progress * 100), defaultValue: "Downloading... {{percent}}%" })
+        : t("native.updates.working", { defaultValue: "Downloading..." })
+      : s.route === "download"
+        ? s.bundle === "deb"
+          ? t("native.updates.downloadDeb", { defaultValue: "Download .deb" })
+          : t("native.updates.openRelease", { defaultValue: "Open the release page" })
+        : s.phase === "permission"
+          ? t("native.updates.install", { defaultValue: "Install" })
+          : t("native.updates.button", { version, defaultValue: "Update to {{version}}" });
+  return (
+    <div className="rounded-xl border border-card-border bg-surface-inset/60">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        onClick={() => optInStore.set(on ? "off" : "on")}
+        className="w-full flex items-center gap-3 px-4 py-3 min-h-[56px] text-left cursor-pointer"
+      >
+        <RefreshCw size={18} className="shrink-0 text-muted" aria-hidden="true" />
+        <span className="flex-1 min-w-0">
+          <span className="block text-sm text-foreground">{t("native.updates.title", { defaultValue: "Check for updates" })}</span>
+          <span className="block text-xs text-muted">
+            {t("native.updates.desc", {
+              defaultValue: "Once a day, asks GitHub for the latest version, through the proxy when one is set. Off: the app never contacts GitHub.",
+            })}
+          </span>
+        </span>
+        <span className={`shrink-0 inline-flex h-6 w-11 items-center rounded-full p-0.5 transition-colors ${on ? "bg-bitcoin" : "bg-muted/40"}`} aria-hidden="true">
+          <span className={`size-5 rounded-full bg-white transition-transform ${on ? "translate-x-5" : ""}`} />
+        </span>
+      </button>
+      {offer && (
+        <div className="border-t border-card-border px-4 py-3 space-y-2">
+          <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <UpdateDot />
+            {t("native.updates.available", { version, defaultValue: "Version {{version}} is available" })}
+          </p>
+          {offer.notes && (
+            <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-surface-1/60 p-2 text-xs text-muted">{offer.notes}</div>
+          )}
+          {s.route === "android" && (
+            <p className="text-xs text-muted">
+              {s.phase === "permission"
+                ? t("native.updates.permissionNow", { defaultValue: "Allow installs from am-i.exposed in the screen that opened, then come back and tap Install." })
+                : t("native.updates.permissionFirst", { defaultValue: "The first time, Android asks to allow installs from am-i.exposed. Android installs the update only if it is signed with the same key as this app." })}
+            </p>
+          )}
+          {s.phase === "error" && (
+            <p role="alert" className="text-xs text-severity-high">
+              {t("native.updates.failed", { defaultValue: "The update could not be completed. The current version keeps running." })}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => void applyUpdate()}
+            disabled={s.phase === "working"}
+            className="inline-flex items-center gap-2 rounded-lg px-4 min-h-[40px] text-sm font-semibold bg-bitcoin text-black hover:bg-bitcoin/90 disabled:opacity-70"
+          >
+            {s.phase === "working" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+            {label}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

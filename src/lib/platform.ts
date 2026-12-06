@@ -254,3 +254,77 @@ export function setPrivacyScreen(on: boolean): Promise<boolean> {
 export function hapticTick(): void {
   void androidExtras("tick");
 }
+
+/** The configured SOCKS5 proxy (native), for requests that do not go through window.fetch. */
+export function nativeProxy(): string | null {
+  return IS_NATIVE ? normalizeSocksProxy(readStorage(SOCKS_PROXY_KEY)) : null;
+}
+
+/** Tauri bundle the desktop app runs from (appimage, deb, nsis, msi, app...); null in dev builds or on failure. */
+export async function nativeBundleType(): Promise<string | null> {
+  if (!IS_NATIVE || IS_MOBILE_APP) return null;
+  try {
+    const { getBundleType } = await import("@tauri-apps/api/app");
+    return (await getBundleType()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Android app: package that installed it (a store, the system installer or the app itself); null if unknown. */
+export async function androidInstaller(): Promise<string | null> {
+  if (!IS_MOBILE_APP) return null;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const r = await invoke<{ installer?: string }>("plugin:android-extras|installer");
+    return r.installer || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Desktop one-click update: tauri-plugin-updater fetches latest.json, downloads the
+ * bundle (through the proxy when set), checks its minisign signature against the key
+ * compiled into the app, installs it and the app relaunches. A failed check throws and
+ * the current version keeps running. False: no newer version found.
+ */
+export async function installDesktopUpdate(onProgress?: (fraction: number | null) => void): Promise<boolean> {
+  const { check } = await import("@tauri-apps/plugin-updater");
+  const proxy = nativeProxy();
+  const update = await check(proxy ? { proxy } : undefined);
+  if (!update) return false;
+  let total = 0;
+  let done = 0;
+  await update.downloadAndInstall((e) => {
+    if (e.event === "Started") total = e.data.contentLength ?? 0;
+    else if (e.event === "Progress") {
+      done += e.data.chunkLength;
+      onProgress?.(total ? done / total : null);
+    }
+  });
+  // Windows: the installer already closed the app. macOS and Linux: start the new version.
+  const { relaunch } = await import("@tauri-apps/plugin-process");
+  await relaunch();
+  return true;
+}
+
+/**
+ * Android: the APK is downloaded by the Kotlin plugin into the app's cache, through the
+ * proxy when set, and rejected unless its SHA-256 matches. Streaming in Kotlin keeps a
+ * 50 MB file out of the webview's memory and the IPC bridge.
+ */
+export async function downloadAndroidUpdate(url: string, sha256: string): Promise<void> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("plugin:android-extras|download", { url, sha256, proxy: nativeProxy() });
+}
+
+/**
+ * Android: hands the downloaded APK to the system package installer. "permission": the
+ * "install unknown apps" screen opened instead; the user allows it and taps again.
+ */
+export async function installAndroidUpdate(): Promise<"started" | "permission"> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const r = await invoke<{ needsPermission?: boolean }>("plugin:android-extras|install");
+  return r.needsPermission ? "permission" : "started";
+}

@@ -81,6 +81,13 @@ How it is wired:
 
 `.github/workflows/apps.yml` runs on every `v*` tag: it creates a draft release with notes from `CHANGELOG.md`, builds the bundles on Linux, Windows and macOS and the Android APK, uploads them, adds `SHA256SUMS`, its PGP signature and provenance attestations, then publishes the release. A `vX.Y.Z-rc.N` tag does the same but leaves a draft pre-release for testing. A manual run (`workflow_dispatch`) builds the bundles as workflow artifacts without a release. The full process, key setup included: [SIGNING.md](../SIGNING.md).
 
+## Updates
+
+Opt-in (asked once after the first successful scan, Settings > Check for updates). Off, the app never contacts GitHub. On, it fetches `latest.json` from the latest release at startup and every 24 h, through the configured SOCKS proxy. Desktop (NSIS, MSI, .app, AppImage) updates in one click with `tauri-plugin-updater`, which checks the bundle's minisign signature against `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`; a `.deb` install gets a link to the release page; Android downloads the APK, checks its SHA-256 against `SHA256SUMS` and opens the system installer (hidden when a store installed the app). Release candidates are never offered.
+
+- **Maintainer setup:** a dedicated updater key, made once with `pnpm tauri signer generate -w am-i-exposed-updater.key`. Put its public key (the `.pub` file content) in `plugins.updater.pubkey`, replacing the `TODO-UPDATER-PUBKEY` placeholder: while the placeholder is there the apps offer no update check. Add the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the private key file content) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and keep an offline copy of the key: apps already installed accept only updates signed with it.
+- **Release side:** with the secrets set, `apps.yml` builds the updater `.sig` files, verifies every one against the public key (`scripts/latest-json.mjs verify`) and, for a final release only, uploads `latest.json` last. Without the secrets the run warns and publishes no `latest.json`.
+
 ## Android
 
 The same app builds as an APK (`src-tauri/gen/android`, committed; Tauri regenerates only the ignored parts). Below the `sm` breakpoint the shell switches to a bottom tab bar and an app bar with an Up arrow; the Tor option teaches Orbot (official sources only, see `ORBOT_LINKS` in `BackendSetup.tsx`).

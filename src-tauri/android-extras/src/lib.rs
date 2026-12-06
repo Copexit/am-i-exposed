@@ -1,4 +1,5 @@
 //! Android-only extras: system share sheet, privacy screen (FLAG_SECURE),
+//! opt-in self-update (download, SHA-256 check, package installer),
 //! haptic tick. The commands live in Kotlin (android/); the webview invokes
 //! them directly as `plugin:android-extras|<command>`. Desktop: not registered.
 

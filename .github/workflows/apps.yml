@@ -3,7 +3,9 @@ name: Apps
 # Builds the Tauri apps: desktop (Linux, Windows, macOS) and Android (APK).
 # - push of a v* tag: builds and attaches them to that tag's GitHub Release
 #   with notes from CHANGELOG.md, SHA256SUMS, its PGP signature (when the
-#   release key secrets are set) and build provenance attestations.
+#   release key secrets are set) and build provenance attestations. With the
+#   updater key secrets set, the desktop bundles get minisign .sig files and a
+#   final release gets latest.json (the apps' opt-in update check), uploaded last.
 # - workflow_dispatch: builds them as workflow artifacts only (no release).
 
 on:
@@ -69,7 +71,8 @@ jobs:
           - os: windows-latest
             args: --bundles msi,nsis
           - os: macos-latest
-            args: --target universal-apple-darwin --bundles dmg
+            # app: the updater bundle (.app.tar.gz) is made from it
+            args: --target universal-apple-darwin --bundles app,dmg
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
@@ -99,22 +102,44 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Updater signatures (.sig next to each NSIS, MSI, AppImage and .app.tar.gz) with the
+      # dedicated updater key (secrets TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD).
+      # Without it the bundles are built unsigned for the updater and the run says so.
+      - name: Updater artifacts
+        shell: bash
+        env:
+          TAURI_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_KEY" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: no updater signatures"
+          else
+            echo 'TAURI_CONFIG={"bundle":{"createUpdaterArtifacts":true}}' >> "$GITHUB_ENV"
+          fi
+
       # Tag builds: create/update a draft release and upload the bundles to it
       - name: Build and upload to the release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.id }}
           args: ${{ matrix.args }}
+          # latest.json is built by the publish job, after every file exists (Android included)
+          includeUpdaterJson: false
 
       # Manual runs: build only, keep the bundles as workflow artifacts
       - name: Build
         if: "!startsWith(github.ref, 'refs/tags/v')"
         uses: tauri-apps/tauri-action@v0
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           args: ${{ matrix.args }}
+          includeUpdaterJson: false
 
       - name: Upload bundles
         if: "!startsWith(github.ref, 'refs/tags/v')"
@@ -224,14 +249,17 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # scripts/latest-json.mjs and the updater public key (tauri.conf.json)
+      - uses: actions/checkout@v4
+
       - name: Download release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir assets
           gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" --dir assets
-          # A re-run downloads the earlier SHA256SUMS (and signature) too: never hash them into it
-          cd assets && rm -f SHA256SUMS SHA256SUMS.asc && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS
+          # A re-run downloads the earlier SHA256SUMS (signature, latest.json) too: never hash them into it
+          cd assets && rm -f SHA256SUMS SHA256SUMS.asc latest.json && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS
 
       - uses: actions/attest-build-provenance@v2
         with:
@@ -256,6 +284,26 @@ jobs:
           gpg --batch --verify assets/SHA256SUMS.asc assets/SHA256SUMS
           rm -rf "$GNUPGHOME"
 
+      # Every updater .sig must verify against the public key compiled into the apps, or
+      # nothing is published. Final releases then get latest.json (release candidates never do).
+      - name: Verify updater signatures, build latest.json
+        env:
+          TAURI_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$TAURI_KEY" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: no latest.json, the apps are offered no update"
+            exit 0
+          fi
+          node scripts/latest-json.mjs verify assets
+          if [[ "$TAG" == *-* ]]; then exit 0; fi
+          gh release view "$TAG" --repo "$REPO" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          node scripts/latest-json.mjs manifest assets "${TAG#v}" "$RUNNER_TEMP/notes.md" \
+            "https://github.com/$REPO/releases/download/$TAG" > "$RUNNER_TEMP/latest.json"
+          cat "$RUNNER_TEMP/latest.json"
+
       - name: Upload SHA256SUMS and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -263,6 +311,10 @@ jobs:
           gh release upload "${{ github.ref_name }}" assets/SHA256SUMS --clobber --repo "${{ github.repository }}"
           if [ -f assets/SHA256SUMS.asc ]; then
             gh release upload "${{ github.ref_name }}" assets/SHA256SUMS.asc --clobber --repo "${{ github.repository }}"
+          fi
+          # Last: a version is offered to the apps only once every file it points to exists
+          if [ -f "$RUNNER_TEMP/latest.json" ]; then
+            gh release upload "${{ github.ref_name }}" "$RUNNER_TEMP/latest.json" --clobber --repo "${{ github.repository }}"
           fi
           # Release candidates stay drafts (collaborators only) until published by hand
           if [[ "${{ github.ref_name }}" != *-* ]]; then
