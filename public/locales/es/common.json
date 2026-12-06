@@ -2312,7 +2312,7 @@
   "wallet.origin.unknown": "Origen desconocido",
   "wallet.graphCapped": "Se muestran las {{max}} transacciones principales por valor de salida de la billetera. El resto se omite.",
   "wallet.hostedSlowNote": "Usando la API pública - esto puede tardar varios minutos. Para escaneos más rápidos, conecta una instancia personal de mempool.",
-  "wallet.localApiBanner": "API local - las consultas de direcciones se mantienen privadas",
+  "wallet.localApiBanner": "Tu propio servidor - las consultas de direcciones van solo a él",
   "wallet.nDustUtxos": "{{count}} UTXOs de polvo",
   "wallet.noTxs": "No se encontraron transacciones.",
   "wallet.receive_label": "recepción",

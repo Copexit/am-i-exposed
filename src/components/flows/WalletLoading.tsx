@@ -63,7 +63,7 @@ export function WalletLoading({ query, phase, progress, traceProgress, isLocalAp
       {isLocalApi && (
         <p className="flex items-center gap-2 text-[13px] text-severity-good mb-6">
           <ShieldCheck size={14} aria-hidden="true" />
-          {t("wallet.localApiBanner", { defaultValue: "Local API - address queries stay private" })}
+          {t("wallet.localApiBanner", { defaultValue: "Your own server - address queries go only to it" })}
         </p>
       )}
 

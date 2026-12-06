@@ -20,7 +20,7 @@ const detect = vi.hoisted(() => vi.fn(async () => "signet"));
 vi.mock("@/lib/api/detect-network", () => ({ detectAddressNetwork: detect }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
 
-import { useWalletAnalysis } from "../useWalletAnalysis";
+import { resetWalletStoreForTests, useWalletAnalysis } from "../useWalletAnalysis";
 
 vi.setConfig({ testTimeout: 30_000 });
 const BASE = NETWORK_CONFIG.mainnet.mempoolBaseUrl;
@@ -33,7 +33,7 @@ beforeEach(async () => {
   chain.current.mine(10);
   vi.stubGlobal("fetch", vi.fn(async () => new Response(String(chain.current.tip))));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); saveAnalysisSettings(DEFAULT_ANALYSIS_SETTINGS); });
+afterEach(() => { cleanup(); resetWalletStoreForTests(); vi.unstubAllGlobals(); saveAnalysisSettings(DEFAULT_ANALYSIS_SETTINGS); });
 
 async function scan(opts?: { fullRescan?: boolean }) {
   const hook = renderHook(() => useWalletAnalysis());

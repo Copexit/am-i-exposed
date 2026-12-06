@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isXpubPrivacyAcked } from "@/components/wallet/XpubPrivacyWarning";
 import { useNetwork } from "@/context/NetworkContext";
 import { isPlaceholder } from "@/lib/backup/wallet-vault";
-import { resolvePlaceholder } from "@/hooks/walletVault";
+import { lockedPlaceholder, resolvePlaceholder } from "@/hooks/walletVault";
+import { activeWalletQuery } from "@/hooks/useWalletAnalysis";
+import { setHash } from "@/lib/hash-nav";
 
 const subscribeNoop = () => () => {};
 
@@ -112,6 +114,11 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
           }
           xpub = key;
         }
+        // Already running or shown (back from another page): reattach, no restart, no second warning
+        if (activeWalletQuery() === xpub) {
+          setPendingHashDismissed(true);
+          return;
+        }
         // Guard: show privacy warning if using a third-party API
         if (isThirdPartyRef.current && !isXpubPrivacyAcked()) {
           setPendingXpubRef.current(xpub);
@@ -141,7 +148,10 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
     // Only process initial hash after API status settles
     if (apiReady && !initialHashProcessedRef.current) {
       initialHashProcessedRef.current = true;
-      handleHash();
+      // Back on Scan with a wallet scan still running (or done) from before: show it again
+      const running = activeWalletQuery();
+      if (!window.location.hash && running) setHash(`xpub=${encodeURIComponent(lockedPlaceholder(running) ?? running)}`, { replace: true });
+      else handleHash();
     }
 
     return () => window.removeEventListener("hashchange", handleHash);

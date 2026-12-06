@@ -2310,7 +2310,7 @@
   "wallet.origin.unknown": "Unbekannte Herkunft",
   "wallet.graphCapped": "Es werden die {{max}} wichtigsten Transaktionen nach Output-Wert der Wallet angezeigt. Der Rest wird ausgelassen.",
   "wallet.hostedSlowNote": "Öffentliche API wird verwendet - dies kann mehrere Minuten dauern. Für schnellere Scans eine eigene Mempool-Instanz verbinden.",
-  "wallet.localApiBanner": "Lokale API - Adressabfragen bleiben privat",
+  "wallet.localApiBanner": "Eigener Server - Adressabfragen gehen nur an ihn",
   "wallet.nDustUtxos": "{{count}} Dust-UTXOs",
   "wallet.noTxs": "Keine Transaktionen gefunden.",
   "wallet.receive_label": "Empfang",
