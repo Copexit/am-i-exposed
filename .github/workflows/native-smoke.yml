@@ -116,6 +116,20 @@ jobs:
           sleep 3
           TAURI_APP="$root\\src-tauri\\target\\debug\\am-i-exposed.exe" npx playwright test -c playwright.smoke.config.ts
 
+      - name: Diagnose WebView2 start (on failure)
+        if: failure()
+        shell: bash
+        run: |
+          # "DevToolsActivePort file doesn't exist": does the app start and open its debug port on its own?
+          reg query "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv || true
+          ./msedgedriver.exe --version || true
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222" ./src-tauri/target/debug/am-i-exposed.exe > app.log 2>&1 &
+          pid=$!
+          sleep 20
+          curl -s --max-time 5 http://127.0.0.1:9222/json/version || echo "no debug port"
+          kill $pid 2>/dev/null && echo "app still running" || echo "app had exited"
+          cat app.log
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
