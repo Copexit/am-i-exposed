@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Check, Loader2, Database } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { IS_MOBILE_APP } from "@/lib/platform";
 import {
   getFilterStatus,
   getFullFilterStatus,
@@ -21,6 +20,7 @@ export function EntityFilterStatus() {
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   // Auto-load core entity filter when settings panel renders
   useEffect(() => { void loadEntityFilter().then(() => forceUpdate((n) => n + 1)); }, []);
@@ -43,11 +43,13 @@ export function EntityFilterStatus() {
 
   const handleLoadFull = useCallback(async () => {
     setLoading(true);
+    setFailed(false);
     setProgress({ loaded: 0, total: 0 });
     try {
-      await loadFullEntityFilter((loaded, total) => {
+      const full = await loadFullEntityFilter((loaded, total) => {
         setProgress({ loaded, total });
       });
+      setFailed(full === null);
     } catch {
       // silently fail - filter is optional
     }
@@ -58,12 +60,14 @@ export function EntityFilterStatus() {
 
   const handleUpdateFull = useCallback(async () => {
     setLoading(true);
+    setFailed(false);
     setProgress({ loaded: 0, total: 0 });
     try {
-      await updateFullEntityData((loaded, total) => {
+      const full = await updateFullEntityData((loaded, total) => {
         setProgress({ loaded, total });
       });
-      setUpdateAvailable(false);
+      setUpdateAvailable(full === null);
+      setFailed(full === null);
     } catch {
       // silently fail
     }
@@ -114,7 +118,7 @@ export function EntityFilterStatus() {
             })}
           </p>
 
-          {!fullLoaded && fullStatus !== "unavailable" && !isDownloading && !IS_MOBILE_APP && (
+          {!fullLoaded && fullStatus !== "unavailable" && !isDownloading && (
             <button
               onClick={handleLoadFull}
               className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium rounded-lg bg-bitcoin/10 text-bitcoin border border-bitcoin/20 hover:bg-bitcoin/20 hover:border-bitcoin/40 transition-all cursor-pointer"
@@ -146,6 +150,12 @@ export function EntityFilterStatus() {
                 />
               </div>
             </div>
+          )}
+
+          {failed && !isDownloading && (
+            <p role="alert" className="text-[10px] text-severity-high">
+              {t("settings.entityDownloadFailed", { defaultValue: "Download failed. Check the connection and try again." })}
+            </p>
           )}
 
           {fullLoaded && !updateAvailable && (

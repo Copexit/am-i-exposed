@@ -27,6 +27,8 @@ if (mode === "build") {
   for (const dir of readdirSync("out", { recursive: true, withFileTypes: true })) {
     if (/^(opengraph|twitter)-image/.test(dir.name)) rmSync(join(dir.parentPath, dir.name), { recursive: true, force: true });
   }
-  // Phones ship the core entity data only (95 MB less); the full set stays a desktop option
-  if (mobile) for (const f of ["entity-index-full.bin", "entity-filter-full.bin"]) rmSync(join("out", "data", f), { force: true });
+  // Entity data is never embedded in the binary: Rust memory-maps it (src-tauri/src/entity.rs).
+  // The core index ships as a bundle resource (desktop) or in the library (Android);
+  // the full data is a download from the website on request (Settings).
+  rmSync(join("out", "data"), { recursive: true, force: true });
 }

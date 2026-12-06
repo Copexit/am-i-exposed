@@ -34,7 +34,7 @@ pub struct Req {
 }
 
 impl Http {
-    fn client(&self, proxy: Option<&str>) -> Result<reqwest::Client, String> {
+    pub(crate) fn client(&self, proxy: Option<&str>) -> Result<reqwest::Client, String> {
         let key = proxy.unwrap_or_default();
         let mut clients = self.clients.lock().unwrap();
         if let Some(c) = clients.get(key) {

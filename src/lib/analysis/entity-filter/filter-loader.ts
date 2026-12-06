@@ -25,6 +25,8 @@ import {
   checkForFullDataUpdate as checkForFullDataUpdateImpl,
   updateFullEntityData as updateFullEntityDataImpl,
 } from "./data-updater";
+import { IS_NATIVE } from "@/lib/platform";
+import { downloadNativeFull, nativeCoreIndex, nativeFullUpdateAvailable, openNativeFull } from "./native-entity";
 
 // Re-export entity index lookup functions
 export { lookupEntityName, lookupEntityCategory } from "./entity-index";
@@ -229,7 +231,8 @@ async function loadCore(): Promise<AddressFilter | null> {
   filterStatus = "loading";
 
   try {
-    const buffer = await fetchArrayBuffer(CORE_INDEX_PATH);
+    // Native apps: the core ships with the app and comes from Rust (native-entity.ts)
+    const buffer = IS_NATIVE ? await nativeCoreIndex() : await fetchArrayBuffer(CORE_INDEX_PATH);
     if (!buffer) {
       filterStatus = "unavailable";
       return null;
@@ -247,6 +250,14 @@ async function loadCore(): Promise<AddressFilter | null> {
     // Create index-backed filter (no Bloom needed for core)
     filterInstance = createIndexBackedFilter(index);
     filterStatus = "ready";
+    // Native apps: full data downloaded earlier is used from the start (memory-mapped, instant)
+    if (IS_NATIVE && !fullFilterInstance) {
+      const full = await openNativeFull(filterInstance).catch(() => null);
+      if (full && !fullFilterInstance) {
+        fullFilterInstance = full;
+        fullFilterStatus = "ready";
+      }
+    }
     return filterInstance;
   } catch {
     filterStatus = "error";
@@ -282,6 +293,8 @@ async function loadFull(): Promise<AddressFilter | null> {
   const generation = fullGeneration;
   const stale = () => generation !== fullGeneration;
   fullFilterStatus = "loading";
+
+  if (IS_NATIVE) return loadFullNative(stale);
 
   try {
     // Download both files concurrently with merged progress
@@ -349,13 +362,36 @@ async function loadFull(): Promise<AddressFilter | null> {
   }
 }
 
+/**
+ * Native apps: download the full data into the app data folder; it stays in Rust
+ * and never enters this heap. A failure (offline, proxy down) can be retried.
+ */
+async function loadFullNative(stale: () => boolean): Promise<AddressFilter | null> {
+  try {
+    const filter = await downloadNativeFull(await loadEntityFilter(), (loaded, total) => {
+      if (!stale()) for (const listener of fullProgressListeners) listener(loaded, total);
+    });
+    if (stale()) return loadFullEntityFilter();
+    fullFilterInstance = filter;
+    fullFilterStatus = "ready";
+    return filter;
+  } catch {
+    if (stale()) return loadFullEntityFilter();
+    fullFilterStatus = "idle";
+    fullPromise = null;
+    return null;
+  } finally {
+    if (!stale()) fullProgressListeners.clear();
+  }
+}
+
 // ───────────────── Data update check ─────────────────
 
 /**
  * Check if the server has newer full entity data than what's cached.
  * Delegates to data-updater module.
  */
-export const checkForFullDataUpdate = checkForFullDataUpdateImpl;
+export const checkForFullDataUpdate = IS_NATIVE ? nativeFullUpdateAvailable : checkForFullDataUpdateImpl;
 
 /**
  * Force re-download of full entity data (clears cache, re-fetches).

@@ -27,6 +27,9 @@ boltzmann-rs = { path = "../boltzmann-rs", features = ["parallel"] }
 # one HTTP stack, and the socks feature also reaches the updater (updates over Tor)
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "socks", "gzip", "system-proxy"] }
 serde = { version = "1", features = ["derive"] }
+# Entity data (src/entity.rs): memory-mapped files, SHA-256 check of downloads
+memmap2 = "0.9"
+sha2 = "0.11"
 # generate_context! embeds the plugins config (updater) as JSON
 serde_json = "1"
 tokio = { version = "1", default-features = false, features = ["sync", "macros"] }

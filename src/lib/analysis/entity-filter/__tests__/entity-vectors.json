@@ -1,0 +1,318 @@
+{
+  "core": {
+    "127rB32uMuwEwnUyqukbLyUsYbQ7iJxoQj": {
+      "name": "Binance",
+      "category": "exchange"
+    },
+    "12g6THxtxcUNYaG6vNeAC5BswAmvsjfGZf": {
+      "name": "Coinbase",
+      "category": "exchange"
+    },
+    "12XaFVJQ4xZ17dRHaFaMGKTmDAk8FnXL3z": {
+      "name": "Kraken",
+      "category": "exchange"
+    },
+    "12MgqwKBNFHUPCLr8hMA3CTGyM6ttu3w4d": {
+      "name": "Bitfinex",
+      "category": "exchange"
+    },
+    "3Nxwenay9Z8Lc9JBiywExpnEFiLp6Afp8v": null,
+    "14qcrQ9LQUU6rJKcYfeWSghwDa8RuoST3v": {
+      "name": "Gemini",
+      "category": "exchange"
+    },
+    "3BMEX1xjUV1uCEvADhGZzK4Ebvkpoercqa": {
+      "name": "BitMEX",
+      "category": "exchange"
+    },
+    "13jTtHxBPFwZkaCdm6BwJMMJkqvTpBZccw": {
+      "name": "OKX",
+      "category": "exchange"
+    },
+    "16HF73ZyEz5r3pVU2SoDHuyMtLzEFQWBAb": {
+      "name": "Bybit",
+      "category": "exchange"
+    },
+    "12YqQZocTEU9r7vvFuTBezMEpHg84BavS5": {
+      "name": "KuCoin",
+      "category": "exchange"
+    },
+    "1HpED4bHtNYMB5Bxb9PaMFVMHDWhmf7X8Y": {
+      "name": "Gate.io",
+      "category": "exchange"
+    },
+    "35hK24tcLEWcgNA4JxpvbkNkoAcDGqQPsP": null,
+    "12sVjMtAQw4YwqUbbyNghQ23yypp9hUEJQ": {
+      "name": "Bittrex",
+      "category": "exchange"
+    },
+    "17A16QmavnUfCW11DAApiJxp7ARnxN5pGX": null,
+    "12HnxiXEeKUVjQRbMVTytsGWnzHd5LdGCt": null,
+    "3Ps5e6qiLqWJXHWRSwcTSp6qHVRivhvCWa": {
+      "name": "Celsius",
+      "category": "exchange"
+    },
+    "3PFJQaCaxMUjeJbBHHLi5XjAFX6NXLGF6d": {
+      "name": "BlockFi",
+      "category": "exchange"
+    },
+    "1A5PFH8NdhLy1raKXKxFoqUgMAPUaqivqp": null,
+    "338pPddYVS7FcUDM67yG7XP9jEVZi3wZpH": null,
+    "bc1q7t9fxfaakmtk8pj7tdxjvwsng6y9x76czuaf5h": {
+      "name": "Crypto.com",
+      "category": "exchange"
+    },
+    "1Ay8vMC7R1UbyCCZRVULMV7iQpHSAbguJP": {
+      "name": "BitcoinTalk",
+      "category": "unknown"
+    },
+    "3FuhQLprN9s9MR3bZzR5da7mw75fuahsaU": {
+      "name": "Reddit",
+      "category": "unknown"
+    },
+    "11527fVg2u2PHknTgUc1nNiYHyc9uThX7B": {
+      "name": "Bitso",
+      "category": "exchange"
+    },
+    "112HrcBxpm78Y1EFh1K6cRApjb21GN7wDA": {
+      "name": "Mercado Bitcoin",
+      "category": "exchange"
+    },
+    "1AKRwJFzbu8ZQe2iFWm9mMEc6Xb7GdTQpo": null,
+    "112az8jzKnqjevhKjJopPfpZmPUmCwyW8w": {
+      "name": "Paxful",
+      "category": "exchange"
+    },
+    "112fMFUowpg8ZfprFFuLgeYQH92hEYxWQq": null,
+    "3Ck4e1729g5EgPSLzMGaMz2WQYH5JZXNaQ": null,
+    "12T8i8tpeczk5JGf8ppZf1w6SFBRwEa9y4": {
+      "name": "CoinDCX",
+      "category": "exchange"
+    },
+    "1GDn5X4R5vjdSvFPrq1MJubXFkMHVcFJZv": {
+      "name": "Bitget",
+      "category": "exchange"
+    },
+    "13uZyaPbt4rTwYQ8xWFySVUzWH3pk2P5c7": {
+      "name": "MEXC",
+      "category": "exchange"
+    },
+    "3PiGxVdpMjWSsH8X8BypdwcsmPW5cmE4Ta": {
+      "name": "Phemex",
+      "category": "exchange"
+    },
+    "336xGpGweq1wtY4kRTuA4w6d7yDkBU9czU": {
+      "name": "Coincheck",
+      "category": "exchange"
+    },
+    "134SMxxas6b5Ng1h9nr3cS8P8K4Pk5hKzt": {
+      "name": "CoinSpot",
+      "category": "exchange"
+    },
+    "16zXVL256Go3Li9mmBT3ffFVHfZemkgvhd": {
+      "name": "Coinkite",
+      "category": "payment"
+    },
+    "12KkeeRkiNS13GMbg7zos9KRn9ggvZtZgx": {
+      "name": "Mt. Gox",
+      "category": "unknown"
+    },
+    "1HyYMMCdCcHnfjwMW2jE4cv9qVkVDFUzVa": {
+      "name": "QuadrigaCX",
+      "category": "unknown"
+    },
+    "13tJC2oeXWFmA9fKcjHvQJP664auqBGQJE": {
+      "name": "Cryptopia",
+      "category": "exchange"
+    },
+    "3AvdnSwV9DQZ848V6ozQVhNZAXFznt8W59": null,
+    "12fm9v1Hn6Pm5KrQm6sCX8AyfkhLbhgmZJ": {
+      "name": "CEX.IO",
+      "category": "exchange"
+    },
+    "BC1Q7T9FXFAAKMTK8PJ7TDXJVWSNG6Y9X76CZUAF5H": null,
+    "bc1qvectornomatch000000000000000000000000": null,
+    "bc1qvectornomatch000000000000000000000001": null,
+    "bc1qvectornomatch000000000000000000000002": null,
+    "bc1qvectornomatch000000000000000000000003": null,
+    "bc1qvectornomatch000000000000000000000004": null,
+    "bc1qvectornomatch000000000000000000000005": null,
+    "bc1qvectornomatch000000000000000000000006": null,
+    "bc1qvectornomatch000000000000000000000007": null,
+    "bc1qvectornomatch000000000000000000000008": null,
+    "bc1qvectornomatch000000000000000000000009": null
+  },
+  "full": {
+    "127rB32uMuwEwnUyqukbLyUsYbQ7iJxoQj": {
+      "name": "Binance",
+      "category": "exchange"
+    },
+    "12g6THxtxcUNYaG6vNeAC5BswAmvsjfGZf": {
+      "name": "Coinbase",
+      "category": "exchange"
+    },
+    "12XaFVJQ4xZ17dRHaFaMGKTmDAk8FnXL3z": {
+      "name": "Kraken",
+      "category": "exchange"
+    },
+    "12MgqwKBNFHUPCLr8hMA3CTGyM6ttu3w4d": {
+      "name": "Bitfinex",
+      "category": "exchange"
+    },
+    "3Nxwenay9Z8Lc9JBiywExpnEFiLp6Afp8v": {
+      "name": "BitcoinTalk",
+      "category": "unknown"
+    },
+    "14qcrQ9LQUU6rJKcYfeWSghwDa8RuoST3v": {
+      "name": "Gemini",
+      "category": "exchange"
+    },
+    "3BMEX1xjUV1uCEvADhGZzK4Ebvkpoercqa": {
+      "name": "BitMEX",
+      "category": "exchange"
+    },
+    "13jTtHxBPFwZkaCdm6BwJMMJkqvTpBZccw": {
+      "name": "OKX",
+      "category": "exchange"
+    },
+    "16HF73ZyEz5r3pVU2SoDHuyMtLzEFQWBAb": {
+      "name": "Bybit",
+      "category": "exchange"
+    },
+    "12YqQZocTEU9r7vvFuTBezMEpHg84BavS5": {
+      "name": "KuCoin",
+      "category": "exchange"
+    },
+    "1HpED4bHtNYMB5Bxb9PaMFVMHDWhmf7X8Y": {
+      "name": "Gate.io",
+      "category": "exchange"
+    },
+    "35hK24tcLEWcgNA4JxpvbkNkoAcDGqQPsP": {
+      "name": "BitcoinTalk",
+      "category": "unknown"
+    },
+    "12sVjMtAQw4YwqUbbyNghQ23yypp9hUEJQ": {
+      "name": "Bittrex",
+      "category": "exchange"
+    },
+    "17A16QmavnUfCW11DAApiJxp7ARnxN5pGX": {
+      "name": "Poloniex",
+      "category": "exchange"
+    },
+    "12HnxiXEeKUVjQRbMVTytsGWnzHd5LdGCt": null,
+    "3Ps5e6qiLqWJXHWRSwcTSp6qHVRivhvCWa": {
+      "name": "Celsius",
+      "category": "exchange"
+    },
+    "3PFJQaCaxMUjeJbBHHLi5XjAFX6NXLGF6d": {
+      "name": "BlockFi",
+      "category": "exchange"
+    },
+    "1A5PFH8NdhLy1raKXKxFoqUgMAPUaqivqp": {
+      "name": "Reddit",
+      "category": "unknown"
+    },
+    "338pPddYVS7FcUDM67yG7XP9jEVZi3wZpH": null,
+    "bc1q7t9fxfaakmtk8pj7tdxjvwsng6y9x76czuaf5h": {
+      "name": "Crypto.com",
+      "category": "exchange"
+    },
+    "1Ay8vMC7R1UbyCCZRVULMV7iQpHSAbguJP": {
+      "name": "BitcoinTalk",
+      "category": "unknown"
+    },
+    "3FuhQLprN9s9MR3bZzR5da7mw75fuahsaU": {
+      "name": "Reddit",
+      "category": "unknown"
+    },
+    "11527fVg2u2PHknTgUc1nNiYHyc9uThX7B": {
+      "name": "Bitso",
+      "category": "exchange"
+    },
+    "112HrcBxpm78Y1EFh1K6cRApjb21GN7wDA": {
+      "name": "Mercado Bitcoin",
+      "category": "exchange"
+    },
+    "1AKRwJFzbu8ZQe2iFWm9mMEc6Xb7GdTQpo": {
+      "name": "Luno",
+      "category": "exchange"
+    },
+    "112az8jzKnqjevhKjJopPfpZmPUmCwyW8w": {
+      "name": "Paxful",
+      "category": "exchange"
+    },
+    "112fMFUowpg8ZfprFFuLgeYQH92hEYxWQq": {
+      "name": null,
+      "category": null
+    },
+    "3Ck4e1729g5EgPSLzMGaMz2WQYH5JZXNaQ": null,
+    "12T8i8tpeczk5JGf8ppZf1w6SFBRwEa9y4": {
+      "name": "CoinDCX",
+      "category": "exchange"
+    },
+    "1GDn5X4R5vjdSvFPrq1MJubXFkMHVcFJZv": {
+      "name": "Bitget",
+      "category": "exchange"
+    },
+    "13uZyaPbt4rTwYQ8xWFySVUzWH3pk2P5c7": {
+      "name": "MEXC",
+      "category": "exchange"
+    },
+    "3PiGxVdpMjWSsH8X8BypdwcsmPW5cmE4Ta": {
+      "name": "Phemex",
+      "category": "exchange"
+    },
+    "336xGpGweq1wtY4kRTuA4w6d7yDkBU9czU": {
+      "name": "Coincheck",
+      "category": "exchange"
+    },
+    "134SMxxas6b5Ng1h9nr3cS8P8K4Pk5hKzt": {
+      "name": "CoinSpot",
+      "category": "exchange"
+    },
+    "16zXVL256Go3Li9mmBT3ffFVHfZemkgvhd": {
+      "name": "Coinkite",
+      "category": "payment"
+    },
+    "12KkeeRkiNS13GMbg7zos9KRn9ggvZtZgx": {
+      "name": "Mt. Gox",
+      "category": "unknown"
+    },
+    "1HyYMMCdCcHnfjwMW2jE4cv9qVkVDFUzVa": {
+      "name": "QuadrigaCX",
+      "category": "unknown"
+    },
+    "13tJC2oeXWFmA9fKcjHvQJP664auqBGQJE": {
+      "name": "Cryptopia",
+      "category": "exchange"
+    },
+    "3AvdnSwV9DQZ848V6ozQVhNZAXFznt8W59": null,
+    "12fm9v1Hn6Pm5KrQm6sCX8AyfkhLbhgmZJ": {
+      "name": "CEX.IO",
+      "category": "exchange"
+    },
+    "BC1Q7T9FXFAAKMTK8PJ7TDXJVWSNG6Y9X76CZUAF5H": null,
+    "bc1qvectornomatch000000000000000000000000": null,
+    "bc1qvectornomatch000000000000000000000001": null,
+    "bc1qvectornomatch000000000000000000000002": null,
+    "bc1qvectornomatch000000000000000000000003": null,
+    "bc1qvectornomatch000000000000000000000004": null,
+    "bc1qvectornomatch000000000000000000000005": null,
+    "bc1qvectornomatch000000000000000000000006": null,
+    "bc1qvectornomatch000000000000000000000007": null,
+    "bc1qvectornomatch000000000000000000000008": null,
+    "bc1qvectornomatch000000000000000000000009": null,
+    "1Vector570": {
+      "name": null,
+      "category": null
+    },
+    "1Vector1783": {
+      "name": null,
+      "category": null
+    },
+    "1Vector2086": {
+      "name": null,
+      "category": null
+    }
+  }
+}
