@@ -75,9 +75,9 @@ function useCustomBackendChain(customUrl: string | null): { chain: BackendChain 
     void idbChainStore.get(genesisCacheKey(customUrl)).then((stored) => {
       if (stored && !ac.signal.aborted) setCheck((c) => (c?.url === customUrl ? c : { url: customUrl, stored }));
     }, () => {});
-    // A few tries: through built-in Tor the first ones fail while it is still connecting (up to ~30 s)
+    // Apps, a few tries: through built-in Tor the first ones fail while it is still connecting (up to ~30 s)
     void (async () => {
-      for (let i = 0; i < 4 && !ac.signal.aborted; i++) {
+      for (let i = 0; i < (IS_NATIVE ? 4 : 1) && !ac.signal.aborted; i++) {
         if (i > 0) await new Promise((r) => setTimeout(r, 10_000));
         if (ac.signal.aborted) return;
         if (await detectBackendChain(customUrl, { store: idbChainStore, refresh: true, signal: ac.signal })) return;
