@@ -12,6 +12,7 @@
  */
 import { Address, OutScript, RawTx, NETWORK, TEST_NETWORK } from "@scure/btc-signer";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { bech32, bech32m } from "@scure/base";
 import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
 import { describeScript, scriptAsm, type BtcNetwork } from "@/lib/bitcoin/tx-convert";
 import { chainFromGenesis } from "./backend-network";
@@ -29,7 +30,7 @@ type TxStatus = MempoolTransaction["status"];
 export const ELECTRUM_GAPS = {
   price: "/v1/historical-price: no fiat prices (amounts show without a fiat value)",
   addressPrefix: "/address-prefix: no address autocomplete",
-  testMempoolAccept: "/txs/test: no pre-broadcast policy check (the broadcast itself still reports a rejection)",
+  testMempoolAccept: "/txs/test: checked locally (version, size, dust, missing or spent inputs, fee below the relay fee); scripts and signatures are not, so a pass answers 404 instead of \"would accept\"",
   explorer: "no block explorer pages: links fall back to mempool.space behind the leave-app prompt",
 } as const;
 
@@ -71,7 +72,18 @@ export function scriptHash(script: Uint8Array | string): string {
 }
 
 export function addressScript(address: string): Uint8Array {
-  const net = /^(bc1|[13])/i.test(address) ? NETWORK : TEST_NETWORK;
+  // Segwit from the bech32 words: scure's OutScript rejects a taproot key off the curve, a valid (unspendable) address
+  if (/^(bc|tb|bcrt)1/i.test(address)) {
+    const m = bech32m.decodeUnsafe(address);
+    const b = m ? undefined : bech32.decodeUnsafe(address);
+    const [version = -1, ...rest] = (m ?? b)?.words ?? [];
+    // v0 is bech32, v1-16 bech32m (BIP350)
+    if (version < 0 || version > 16 || (version === 0) !== Boolean(b)) throw new Error("Invalid address");
+    const program = bech32.fromWords(rest);
+    if (program.length < 2 || program.length > 40 || (version === 0 && program.length !== 20 && program.length !== 32)) throw new Error("Invalid address");
+    return Uint8Array.from([version ? 0x50 + version : 0, program.length, ...program]);
+  }
+  const net = /^[13]/.test(address) ? NETWORK : TEST_NETWORK;
   return OutScript.encode(Address(net).decode(address));
 }
 
@@ -176,6 +188,14 @@ function setPrevout(vin: MempoolVin, out: MempoolVout): void {
   }
 }
 
+/** Core's GetDustThreshold at the default 3000 sat/kvB: (output size + spending input size) * 3. */
+export function dustThreshold(scriptHex: string): number {
+  const s = hexToBytes(scriptHex);
+  const isWitness = s.length >= 4 && s.length <= 42 && (s[0] === 0 || (s[0]! >= 0x51 && s[0]! <= 0x60)) && s[1] === s.length - 2;
+  const outSize = 8 + (s.length < 0xfd ? 1 : 3) + s.length;
+  return (outSize + (isWitness ? 32 + 4 + 1 + 26 + 4 : 32 + 4 + 1 + 107 + 4)) * 3;
+}
+
 interface HistoryItem { tx_hash: string; height: number }
 interface UnspentItem { tx_hash: string; tx_pos: number; height: number; value: number }
 
@@ -275,23 +295,62 @@ export function createElectrumBackend(transport: ElectrumTransport) {
     return value;
   }
 
-  /** Height of a tx from the history of one of its scripts (Electrum has no tx->block lookup). */
-  async function heightOf(tx: MempoolTransaction): Promise<number> {
-    const scripts = [
-      ...tx.vout.filter((o) => o.scriptpubkey && o.scriptpubkey_type !== "op_return").map((o) => o.scriptpubkey),
-      ...tx.vin.flatMap((v) => (v.prevout ? [v.prevout.scriptpubkey] : [])),
-    ];
-    for (const s of scripts.slice(0, 2)) {
-      const hit = (await history(scriptHash(s))).find((h) => h.tx_hash === tx.txid);
+  const outScripts = (tx: MempoolTransaction) => tx.vout.filter((o) => o.scriptpubkey && o.scriptpubkey_type !== "op_return").map((o) => o.scriptpubkey);
+  const prevoutScripts = (tx: MempoolTransaction) => tx.vin.flatMap((v) => (v.prevout ? [v.prevout.scriptpubkey] : []));
+
+  /**
+   * Height of a tx from the history of one of these scripts (Electrum has no tx->block
+   * lookup). A script the server refuses (history over its limit) is skipped; null when
+   * no history answered.
+   */
+  async function scriptHeight(txid: string, scripts: string[]): Promise<number | null> {
+    let answered = 0;
+    for (const s of [...new Set(scripts)].slice(0, 10)) {
+      const hist = await history(scriptHash(s)).catch(() => null);
+      if (!hist) continue;
+      const hit = hist.find((h) => h.tx_hash === txid);
       if (hit) return hit.height;
+      if (++answered >= 2) break;
     }
-    return 0;
+    return answered ? 0 : null;
+  }
+
+  /**
+   * Height from the output scripts (`early`, started before the parents were fetched),
+   * then the prevout scripts, then a verbose `transaction.get` (Fulcrum, electrs). Else an
+   * error: a confirmed tx must never pass for unconfirmed.
+   */
+  async function heightOf(tx: MempoolTransaction, early?: Promise<number | null>): Promise<number> {
+    const h = early
+      ? ((await early) ?? (await scriptHeight(tx.txid, prevoutScripts(tx))))
+      : await scriptHeight(tx.txid, [...outScripts(tx), ...prevoutScripts(tx)]);
+    if (h !== null) return h;
+    const v = await verboseHeight(tx.txid).catch(() => null);
+    if (v !== null) return v;
+    throw new ElectrumError("Too many history entries on every script of this transaction (server limit)");
+  }
+
+  /** Height from `transaction.get` verbose (bitcoind's confirmations), checked against the header. */
+  async function verboseHeight(txid: string): Promise<number | null> {
+    const [v, tip] = await Promise.all([
+      call<{ confirmations?: number; blockhash?: string }>("blockchain.transaction.get", [txid, true]),
+      call<{ height: number }>("blockchain.headers.subscribe"),
+    ]);
+    if (!v || typeof v !== "object") return null; // a server that ignores `verbose`
+    if (!v.confirmations) return v.blockhash ? null : 0;
+    const h0 = tip.height - v.confirmations + 1;
+    for (const h of [h0, h0 - 1, h0 + 1]) { // a block found between the two answers
+      if ((await blockHeaders([h])[0]!).hash === v.blockhash) return h;
+    }
+    return null;
   }
 
   /** Full mempool-shape transactions: prevouts from parent txs, fee, status. */
   async function fullTxs(items: { txid: string; height?: number }[]): Promise<MempoolTransaction[]> {
     const { net } = await chain();
     const txs = await Promise.all(rawTxs(items.map((i) => i.txid)).map(async (p, i) => decodeTx(await p, net, items[i]!.txid)));
+    // Heights from the output scripts in parallel with the parents: one round trip less
+    const early = txs.map((t, i) => (items[i]!.height === undefined ? scriptHeight(t.txid, outScripts(t)) : null));
     const parentIds = txs.flatMap((t) => t.vin.filter((v) => !v.is_coinbase).map((v) => v.txid));
     const parents = new Map<string, MempoolTransaction | null>();
     await Promise.all(
@@ -315,7 +374,7 @@ export function createElectrumBackend(transport: ElectrumTransport) {
       const outSum = t.vout.reduce((s, o) => s + o.value, 0);
       t.fee = known && !t.vin.every((v) => v.is_coinbase) ? inSum - outSum : 0;
     }
-    const heights = await Promise.all(txs.map((t, i) => items[i]!.height ?? heightOf(t)));
+    const heights = await Promise.all(txs.map((t, i) => items[i]!.height ?? heightOf(t, early[i] ?? undefined)));
     const st = await statuses(heights);
     txs.forEach((t, i) => {
       t.status = st[i]!;
@@ -364,14 +423,20 @@ export function createElectrumBackend(transport: ElectrumTransport) {
     return { address, chain_stats: chainStats, mempool_stats: mempoolStats };
   }
 
-  /** mempool.space pages: 25 per page, `after` = last txid of the previous page (confirmed only). */
+  /**
+   * mempool.space pages: the first has up to 50 mempool txs and 50 confirmed ones, each
+   * `/txs/chain/:after` page 25 confirmed txs after `after`.
+   */
   async function getAddressTxs(address: string, after?: string): Promise<MempoolTransaction[]> {
-    let hist = await addressHistory(address);
+    const hist = await addressHistory(address);
+    let page: HistoryItem[];
     if (after) {
       const i = hist.findIndex((h) => h.tx_hash === after);
-      hist = i < 0 ? [] : hist.slice(i + 1).filter((h) => h.height > 0);
+      page = i < 0 ? [] : hist.slice(i + 1).filter((h) => h.height > 0).slice(0, 25);
+    } else {
+      page = [...hist.filter((h) => h.height <= 0).slice(0, 50), ...hist.filter((h) => h.height > 0).slice(0, 50)];
     }
-    return fullTxs(hist.slice(0, 25).map((h) => ({ txid: h.tx_hash, height: h.height })));
+    return fullTxs(page.map((h) => ({ txid: h.tx_hash, height: h.height })));
   }
 
   async function getAddressUtxos(address: string): Promise<MempoolUtxo[]> {
@@ -382,8 +447,9 @@ export function createElectrumBackend(transport: ElectrumTransport) {
 
   /**
    * Spent or not is exact (listunspent of each output's script). The spending tx is
-   * searched in that script's history, newest OUTSPEND_CANDIDATE_CAP candidates only:
-   * a heavily reused script can leave a spent output without its spender.
+   * searched in that script's history: mempool txs, then confirmed ones from the funding
+   * block on (spenders mostly follow soon), OUTSPEND_CANDIDATE_CAP candidates only. A
+   * heavily reused script can leave a spent output without its spender.
    */
   async function getTxOutspends(txid: string): Promise<MempoolOutspend[]> {
     const tx = await getTransaction(txid);
@@ -397,13 +463,16 @@ export function createElectrumBackend(transport: ElectrumTransport) {
       if (u instanceof ElectrumError) throw u;
       return !(u ?? []).some((e) => e.tx_hash === txid && e.tx_pos === x.n);
     });
-    const hists = await Promise.all(spent.map((x) => history(x.sh)));
+    // A history over the server limit leaves that output spent without its spender
+    const hists = await Promise.all(spent.map((x) => history(x.sh).catch((): HistoryItem[] => [])));
     const { net } = await chain();
     await Promise.all(
       spent.map(async (x, i) => {
-        const cands = newestFirst(hists[i]!)
-          .filter((h) => h.tx_hash !== txid && (h.height <= 0 || h.height >= height))
-          .slice(0, OUTSPEND_CANDIDATE_CAP);
+        const others = hists[i]!.filter((h) => h.tx_hash !== txid);
+        const cands = [
+          ...others.filter((h) => h.height <= 0),
+          ...others.filter((h) => h.height >= height).sort((a, b) => a.height - b.height),
+        ].slice(0, OUTSPEND_CANDIDATE_CAP);
         result[x.n] = { spent: true };
         const raws = await Promise.all(rawTxs(cands.map((c) => c.tx_hash)).map((p) => p.catch(() => null)));
         for (const [j, h] of raws.entries()) {
@@ -436,6 +505,40 @@ export function createElectrumBackend(transport: ElectrumTransport) {
     return { fastestFee, halfHourFee, hourFee, economyFee, minimumFee };
   }
 
+  /**
+   * Local stand-in for `/txs/test` (Electrum has no testmempoolaccept): the policy checks
+   * that need no script execution. Returns a rejection reason, or null when none was found
+   * (signatures and scripts are not verified, so a pass is not "would accept").
+   */
+  async function policyReject(hex: string): Promise<string | null> {
+    const { net } = await chain();
+    const tx = decodeTx(hex, net);
+    if (tx.version < 1 || tx.version > 3) return "version";
+    if (tx.weight > 400_000) return "tx-size";
+    // Dust at the default 3 sat/vB dust relay fee (Core's GetDustThreshold); v3 may carry ephemeral dust
+    if (tx.version !== 3 && tx.vout.some((o) => o.scriptpubkey_type !== "op_return" && o.value < dustThreshold(o.scriptpubkey))) return "dust";
+    const ins = tx.vin.filter((v) => !v.is_coinbase);
+    const parents = await Promise.all(rawTxs(ins.map((v) => v.txid)).map((p, i) => p.then((h) => decodeTx(h, net, ins[i]!.txid), (e: unknown) => {
+      if (e instanceof ElectrumError && e.notFound) return null;
+      throw e;
+    })));
+    const prevouts = ins.map((v, i) => parents[i]?.vout[v.vout]);
+    if (prevouts.some((o) => !o)) return "missing-inputs";
+    // Spent already (chain or mempool): the outpoint is no longer in its script's unspent list
+    const unspent = await calls<UnspentItem[]>(prevouts.map((o) => ({ method: "blockchain.scripthash.listunspent", params: [scriptHash(o!.scriptpubkey)] })));
+    const spent = ins.some((v, i) => {
+      const u = unspent[i];
+      return !(u instanceof ElectrumError) && !(u ?? []).some((e) => e.tx_hash === v.txid && e.tx_pos === v.vout);
+    });
+    if (spent) return "missing-inputs";
+    const fee = prevouts.reduce((s, o) => s + o!.value, 0) - tx.vout.reduce((s, o) => s + o.value, 0);
+    if (fee < 0) return "bad-txns-in-belowout";
+    const relay = await call<unknown>("blockchain.relayfee").catch(() => 0);
+    const satPerKvB = typeof relay === "number" ? Math.round(relay * 1e8) : 0;
+    if (fee < Math.ceil((satPerKvB * Math.ceil(tx.weight / 4)) / 1000)) return "min relay fee not met";
+    return null;
+  }
+
   async function getTxStatus(txid: string): Promise<TxStatus> {
     const { net } = await chain();
     const tx = decodeTx(await rawTxs([txid])[0]!, net, txid);
@@ -453,6 +556,7 @@ export function createElectrumBackend(transport: ElectrumTransport) {
     getAddressUtxos,
     getTxOutspends,
     getRecommendedFees,
+    policyReject,
     tipHeight: async () => (await call<{ height: number }>("blockchain.headers.subscribe")).height,
     broadcast: (hex: string) => call<string>("blockchain.transaction.broadcast", [hex]),
   };
@@ -473,6 +577,13 @@ export async function routeElectrum(backend: ElectrumBackend, method: string, pa
   const m = (re: string) => new RegExp(`^${re}$`).exec(p);
   let r: RegExpExecArray | null;
   try {
+    if (method === "POST" && p === "/txs/test" && body) {
+      const [hex] = JSON.parse(body) as unknown[];
+      if (typeof hex !== "string") return notFound();
+      // A pass is a 404: unverified scripts, so never "your node would accept it"
+      const reason = await backend.policyReject(hex.trim()).catch(() => null);
+      return reason ? json([{ allowed: false, "reject-reason": reason }]) : notFound();
+    }
     if (method === "POST") {
       if (p !== "/tx" || !body) return notFound();
       try {
@@ -497,6 +608,8 @@ export async function routeElectrum(backend: ElectrumBackend, method: string, pa
     return notFound(); // ELECTRUM_GAPS
   } catch (e) {
     if (e instanceof ElectrumError && e.notFound) return notFound();
+    // A history over the server's limit ("Too many history entries"): final, as esplora's 400 for >500 UTXOs, never retried
+    if (e instanceof ElectrumError && /too (many|large)/i.test(e.message)) return new Response(e.message, { status: 400 });
     // An address the decoder rejects (wrong network, bad checksum), as esplora answers it
     if (!(e instanceof ElectrumError) && p.startsWith("/address/")) return new Response("Invalid address", { status: 400 });
     throw e;

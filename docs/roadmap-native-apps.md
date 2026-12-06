@@ -381,18 +381,43 @@ Limits: phase 1 does not see a sweep of an old address with no change output (th
 | mempool path | Electrum source | Gap |
 |---|---|---|
 | `/tx/:txid` | `transaction.get` + parents (prevouts) + a script history (height) + `block.header` | Exact match with mempool.space on every mainnet fixture (ASM, inner scripts, fee, weight) |
-| `/tx/:txid/hex`, `/status` | `transaction.get`, script history, header | none |
-| `/tx/:txid/outspends` | `listunspent` per output (spent flag exact), spender from that script's history | Slower; spender searched in the newest 50 candidates only, else `{spent: true}` without txid |
+| `/tx/:txid/hex`, `/status` | `transaction.get`, script history (else verbose `transaction.get`), header | none |
+| `/tx/:txid/outspends` | `listunspent` per output (spent flag exact), spender from that script's history | Slower; spender searched in 50 candidates (mempool, then from the funding block on), else `{spent: true}` without txid |
 | `/address/:a` | history + raw txs | Funded/spent counts and sums from the newest 500 txs; `tx_count` exact |
-| `/address/:a/txs`, `/txs/chain/:last` | history (newest first) + full txs | Each page fetches its parents: slower than esplora |
+| `/address/:a/txs`, `/txs/chain/:last` | history + full txs; first page 50 mempool + 50 confirmed, then 25 per page, as mempool.space | Order inside one block can differ from esplora's; each page fetches its parents (slower) |
 | `/address/:a/utxo` | `listunspent` + headers | none |
 | `/blocks/tip/height`, `/block-height/0` | `headers.subscribe`, `block.header(0)` | none |
 | `/v1/fees/recommended` | `estimatefee` 1/3/6/144 blocks, `relayfee` | Node estimates, coarser than mempool.space's projected blocks |
 | `POST /tx` | `transaction.broadcast` | none (node RPC code kept for the rejection reason) |
-| `/v1/historical-price` | none | 404: no fiat values |
-| `/address-prefix` | none | 404: no address autocomplete |
-| `/txs/test` | none | 404: no pre-broadcast policy check |
+| `POST /txs/test` | computed locally: parents, `listunspent`, `relayfee` | Partial: version, size, dust, missing or spent inputs and a fee below the relay fee are rejected; scripts and signatures are not verified, so a pass answers 404 (no "your node would accept it") |
+| `/v1/historical-price` | none | 404: no fiat values (asking mempool.space would leak the tx times the user keeps on their own server) |
+| `/address-prefix` | none | 404: no address autocomplete (Electrum indexes script hashes, not address strings) |
 | explorer links | none | Fall back to mempool.space behind the leave-app prompt |
+
+**Real-server parity (2026-12-06, `pnpm parity:electrum`).** `scripts/electrum-parity.parity.ts` (network, never in `pnpm test` or CI) runs `electrum.ts` over a Node TLS transport against `electrum.blockstream.info:50002` (electrs-esplora) and `mempool.space:60602` / `:40002` (signet, testnet4; mempool-electrs), diffs every REST path above field by field with the live mempool.space API for the examples in `docs/testing-reference.md`, then runs the app's own `runTxidAnalysis`, `runAddressAnalysis` and the wallet scan + `auditWallet` on both backends (fiat prices blocked on both sides). Fixed after the first run: the first address page (25 txs made the client page to 100, so address findings differed), outspend spenders of reused scripts, tx height when a script's history is refused, off-curve taproot addresses (answered 400). Results with the fixes:
+
+| path / field | status |
+|---|---|
+| `/block-height/0`, `/blocks/tip/height` | match (mainnet, signet, testnet4) |
+| `/tx/:txid` (18 mainnet examples + recent signet/testnet4 txs): every field incl. ASM, inner scripts, witness, fee, weight, size, status | match; `sigops` is not produced (not in `MempoolTransaction`, read by nothing) |
+| `/tx/:txid/hex`, `/status` | match |
+| `/tx/:txid/outspends` `spent` | match |
+| `/tx/:txid/outspends` `txid`, `vin`, `status` | match except outputs to heavily reused scripts: bare multisig `60a20bd9` output 2 (spender beyond 50 candidates) and `aefda8a7` output 8 (the server refuses that script's history) |
+| `/address/:a` `tx_count` | match |
+| `/address/:a` funded/spent counts and sums | match up to 500 txs (STATS_TX_CAP), lower above |
+| `/address/:a/txs`, `/txs/chain/:last` members and every tx field | match |
+| `/address/:a/txs/chain/:last` order | can differ inside one block (esplora orders by its index key, Electrum by block position) |
+| `/address/:a/utxo` | match (order-free) |
+| any path touching a script with more history than the server allows | 400 with the server's message. Public servers cap it (mempool-electrs 500, electrs-esplora "Too many history entries"; Fulcrum `max_history` default 125k); a user's own electrs/Fulcrum has no or a high limit. A tx whose scripts are all refused takes its height from a verbose `transaction.get` (Fulcrum, electrs with bitcoind) |
+
+Analysis on both backends (grade, score, finding ids and impacts), default settings:
+
+- **Same grade, score and findings on all 18 txs, 5 addresses (incl. the fresh one) and the zpub wallet audit** (83 addresses scanned on each side, C 57).
+- Before the fixes: `8bae12b5` D 47 vs C 52 and the Bisq address (`temporal-burst-*`, `recurring-payment-pattern`) differed from the address page size; `655c533b` F 15 vs F 24 (`peel-chain`, `chain-forward-peel`) from the missed outspend spender; the fresh taproot address failed.
+- Left: on 5 txs (`60a20bd9`, `8cbe3322`, `40b88e16`, `19a79be3`, `8c047658`) Electrum adds `chain-trace-partial` (0 points, but the result is flagged partial and not cached): an Electrum tx costs about three round trips (tx, then parents and output-script history together, then the header), so the 30 s chain trace budget runs out on a slow public server. With a longer budget (Analysis settings, `PARITY_TRACE_TIMEOUT=120`) those match too; at 30 s the missing layers once cost `60a20bd9` its `chain-coinjoin-ancestry` (+5). The same budget also makes mempool.space runs vary (`40b88e16` `chain-forward-peel` appears on some runs on either side).
+- Unavoidable: fiat prices (blocked on both sides here) and the outspend spender of heavily reused scripts (above).
+
+Run it: `pnpm parity:electrum` (about 30 min; `PARITY_ONLY=paths|analysis|wallet`, `PARITY_FILTER=<txid or address prefixes>`, `ELECTRUM_MAINNET=ssl://host:port` for another server, `PARITY_HEAVY=1` adds the WikiLeaks and Satoshi addresses). The report is printed and written to `$TMPDIR/electrum-parity-report.txt`. The Rust transport has its own real-server check: `cd src-tauri && cargo test --lib -- --ignored smoke_real_server --nocapture` (`ELECTRUM_SMOKE=ssl://host:port`).
 
 **Bitcoin Core RPC (not built):** needs `getrawtransaction` with `txindex` (verbosity 2 adds prevouts from undo data, plus block hash and time), no address index in Core, so addresses and wallets require `scantxoutset` (UTXOs only, slow, no history) or an imported watch-only descriptor wallet (`importdescriptors` + `listtransactions`, rescan cost); RPC auth (cookie or user/password) over HTTP via `http_fetch`, never exposed beyond LAN/Tor; `estimatesmartfee`, `sendrawtransaction`, `testmempoolaccept` (fills the `/txs/test` gap). A tx-only adapter is cheap; address scans are the hard part.
 
