@@ -8,11 +8,31 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 ## [Unreleased]
 
 ### Added
-- Native apps (Tauri v2): Linux, Windows and macOS desktop apps and an Android app, built by CI and attached to each release with SHA256SUMS, a PGP signature and build provenance attestations.
-- First-run backend choice in the apps: own node, Tor (Orbot guide on Android) or public mempool.space with an explicit warning. Nothing external is requested before a choice.
-- App shell: sidebar with Recent scans and Bookmarks (desktop), bottom tab bar (phones), breadcrumbs, find in page, context menus on txids and addresses, bottom sheets with drag to dismiss, Android Back handling.
-- Android: system share sheet for the share card, opt-in privacy screen, haptic feedback.
-- Tip jar in the apps (Support), opened only by the user.
+
+**am-i.exposed is now an app: Linux, Windows, macOS and Android.** The same privacy engine as the website, running on your device, with no browser in between, no server to trust, Tor built in, and your own node or Electrum server one tap away.
+
+Private by default
+- **Tor built in, on by default.** No Orbot, no Tor Browser, nothing to install: the app connects through its own Tor (Arti), and the public backend is reached at mempool.space's onion address. A progress screen shows the circuit being built, with a clearly labeled way to continue without Tor.
+- **Your own server, any way you reach it.** One screen, two questions: which server (your own mempool, your own Electrum server, or mempool.space) and how to reach it (built-in Tor, Orbot or external Tor, or direct). `.onion` addresses always go through Tor; home-network addresses go direct. A route diagram shows exactly who sees what.
+- **Electrum backend.** Point the app at electrs or Fulcrum, on your Umbrel, Start9 or anywhere, no mempool instance needed. Tested against real servers: the same grades, scores and findings as mempool.space on every documented example, wallet audits included.
+- **Encrypted storage and app lock.** Recent scans, bookmarks and watched wallets live in an encrypted database (SQLCipher), unlocked by fingerprint, face or screen lock on Android and by the system keyring or a passphrase on desktop. One switch wipes everything.
+- **Privacy screen (Android)**: hides the app in recent apps and blocks screenshots. **Clipboard clearing**: an address, txid or xpub copied from the app is cleared after 60 s unless something else was copied since.
+- Nothing is requested from any server until a backend is chosen, and there is no telemetry of any kind.
+
+Faster and deeper
+- **Native Boltzmann.** The Link Probability Matrix is computed in multi-threaded Rust: a 9x9 CoinJoin in about 0.2 s, 10x10 in about 2 s, exact, on a phone too.
+- **Entity data in the app.** Known-entity detection runs locally from compact data files that update separately, so the desktop package shrank from 92 MB to 12 MB.
+- **CoinJoin Observatory without a middleman.** The apps query coordinator stats directly instead of through a relay.
+
+Part of your system
+- **Check before you pay.** Optionally open `bitcoin:` payment links in am-i.exposed first: the destination is checked (sanctions, reuse, history) before you continue to your wallet.
+- **Watch a wallet.** Saved wallet scans can be watched for new activity, with system notifications. On desktop the watch keeps running in the tray and can start at login; on Android it checks whenever the app is opened.
+- **Deep links** (`am-i-exposed://tx/...`, `am-i-exposed://address/...`), a native QR scanner, the system share sheet, haptic feedback and Android Back handling.
+- **App shell made for each platform:** sidebar with Recent scans and Bookmarks, find in page, context menus on txids and addresses, save dialogs and window state on desktop; a bottom tab bar and drag-to-dismiss sheets on phones.
+
+Verifiable
+- Every app is built by CI from the tagged source and attached to the release with SHA256SUMS, a PGP signature and build provenance attestations.
+- Tip jar (Support), opened only by the user, with a dismissable reminder on the Scan screen now and then.
 
 ### Fixed
 - Graph: dragging a box on a touch screen no longer also pans the view.
