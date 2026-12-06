@@ -194,7 +194,7 @@ pub fn prepare_boltzmann(
 ///
 /// Each worker calls this with its `worker_index` (0-based) and `total_workers`.
 /// Phase 1+2 run internally, then a `DfsState` is created restricted to the
-/// worker's assigned slice of root branches.
+/// worker's root branches (worker k of N: k, k+N, k+2N, ...).
 ///
 /// `fees_maker` and `fees_taker` are provided explicitly (not computed from ratio)
 /// so each worker can independently handle both dual-run passes.
@@ -259,17 +259,12 @@ pub fn prepare_boltzmann_ranged(
             Some((matches, mat_in_agg_cmbn)) => {
                 let it_gt = in_agg.full_mask();
                 let total = mat_in_agg_cmbn.get(&it_gt).map_or(0, |v| v.len());
-                let n = total_workers as usize;
-                let idx = worker_index as usize;
-                let branch_start = idx * total / n;
-                let branch_end = ((idx + 1) * total / n).min(total);
-                let count = branch_end - branch_start;
-
-                let dfs = DfsState::new_ranged(
+                // Worker k takes root branches k, k+N, k+2N, ...
+                let dfs = DfsState::new_strided(
                     &in_agg, &out_agg, matches, mat_in_agg_cmbn,
-                    branch_start, count,
+                    worker_index as usize, (total_workers as usize).max(1), total,
                 );
-                (total as u32, count as u32, Some(dfs))
+                (total as u32, dfs.total_root_branches, Some(dfs))
             }
             None => (0, 0, None),
         };
