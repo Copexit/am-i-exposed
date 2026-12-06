@@ -514,6 +514,21 @@ html[data-native] body {
 /* Film grain is a web flourish */
 html[data-native] body::after { display: none; }
 /* The only scroll container: the content pane */
+/* Own title bar (desktop, decorations off): window buttons on Linux and Windows. macOS
+   keeps its native buttons, floated over the top left (tauri.macos.conf.json
+   trafficLightPosition), so the sidebar and a collapsed layout leave them room. */
+.native-window-controls, .native-drag-strip { display: none; }
+html[data-native][data-os="linux"] .native-window-controls,
+html[data-native][data-os="windows"] .native-window-controls { display: flex; }
+html[data-native][data-os="linux"] .native-titlebar,
+html[data-native][data-os="windows"] .native-titlebar { padding-right: 8.75rem; }
+html[data-native]:is([data-os="linux"], [data-os="windows"], [data-os="macos"]):has([aria-modal="true"]) .native-drag-strip { display: block; }
+html[data-native][data-os="macos"] .native-sidebar { padding-top: 2.75rem; }
+html[data-native][data-os="macos"] .native-collapsed .native-titlebar { padding-left: 5rem; }
+@media (max-width: 639px) {
+  html[data-native][data-os="macos"] .native-titlebar { padding-left: 5rem; }
+}
+
 html[data-native] .native-pane {
   overflow-y: auto;
   overscroll-behavior: contain;

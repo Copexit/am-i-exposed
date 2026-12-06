@@ -6,7 +6,7 @@ import { SiteFooter } from "@/components/chrome/SiteFooter";
 import { PrivacyNotice } from "@/components/chrome/PrivacyNotice";
 import { MempoolDownDialog, NetworkUnverifiedNotice } from "@/components/MempoolDownDialog";
 import { BackendSetup } from "@/components/native/BackendSetup";
-import { NativeShell } from "@/components/native/NativeShell";
+import { NativeShell, WindowChrome } from "@/components/native/NativeShell";
 import { AppLockGate } from "@/components/native/AppLock";
 import { TorConnecting } from "@/components/native/TorConnecting";
 
@@ -22,11 +22,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     <>
       {IS_NATIVE ? (
         // The backend window and the Tor screen wait for the lock too: open beside it they took its focus
-        <AppLockGate>
-          <NativeShell>{children}</NativeShell>
-          <TorConnecting />
-          <BackendSetup />
-        </AppLockGate>
+        <>
+          <AppLockGate>
+            <NativeShell>{children}</NativeShell>
+            <TorConnecting />
+            <BackendSetup />
+          </AppLockGate>
+          {/* Outside the lock gate: the window can be moved and closed from every screen */}
+          <WindowChrome />
+        </>
       ) : (
         <>
           <SiteHeader />

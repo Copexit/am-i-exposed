@@ -275,10 +275,10 @@ function FailedScreen({ code, onRetry }: { code: string; onRetry: () => void }) 
   const { t } = useTranslation();
   const lost = code === "keyring-missing" || code === "invalidated" || code === "wrong-key";
   return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-background p-6">
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-background p-6" role="dialog" aria-modal="true" aria-labelledby="app-lock-failed-title">
       <div className="w-full max-w-sm space-y-4 text-center">
         <AppMark />
-        <h1 className="text-base font-semibold text-foreground">{t("native.lock.failedTitle", { defaultValue: "Saved data cannot be opened" })}</h1>
+        <h1 id="app-lock-failed-title" className="text-base font-semibold text-foreground">{t("native.lock.failedTitle", { defaultValue: "Saved data cannot be opened" })}</h1>
         <p className="text-sm text-muted">
           {lost
             ? t("native.lock.keyLost", { defaultValue: "The key of the saved data is gone (system keychain or screen lock changed). The data cannot be recovered; wiping it starts over." })

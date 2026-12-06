@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { BookOpen, ChevronLeft, ChevronRight, Heart, Info, Network, Radar, ScanSearch, Search, Settings, X } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Copy, Heart, Info, Minus, Network, Radar, ScanSearch, Search, Settings, Square, X } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
 import { useChainTip } from "@/hooks/useChainTip";
 import { SettingsBody } from "@/components/ApiSettings";
@@ -341,15 +341,16 @@ export function NativeShell({ children }: { children: ReactNode }) {
   useNativeMenu(actions, updateOffer?.version ?? null);
 
   return (
-    <div className="native-shell h-full flex flex-col">
+    <div className={`native-shell h-full flex flex-col ${sidebar ? "" : "native-collapsed"}`}>
       <div className="flex-1 min-h-0 flex">
         <nav
+          data-tauri-drag-region
           aria-label={t("common.mainNavigation", { defaultValue: "Main navigation" })}
-          className={`${sidebar ? "w-52" : "w-14"} shrink-0 hidden sm:flex flex-col border-r border-hairline bg-surface-1/60 py-3 transition-[width] duration-150`}
+          className={`native-sidebar ${sidebar ? "w-52" : "w-14"} shrink-0 hidden sm:flex flex-col border-r border-hairline bg-surface-1/60 py-3 transition-[width] duration-150`}
         >
-          <div className={`flex items-center gap-2 px-4 pb-4 ${sidebar ? "" : "justify-center px-0"}`}>
+          <div data-tauri-drag-region className={`flex items-center gap-2 px-4 pb-4 ${sidebar ? "" : "justify-center px-0"}`}>
             {/* eslint-disable-next-line @next/next/no-img-element -- static export, local SVG */}
-            <img src="/icon.svg" alt="" width={22} height={22} className="rounded-md" />
+            <img src="/icon.svg" alt="" width={22} height={22} className="rounded-md pointer-events-none" />
             {sidebar && (
               <span className="text-[14px] font-semibold tracking-tight text-foreground whitespace-nowrap">
                 am-i.<span className="text-bitcoin">exposed</span>
@@ -393,7 +394,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="flex-1 min-w-0 flex flex-col relative">
-          <div data-print-hide className="h-11 shrink-0 flex items-center gap-1 px-3 border-b border-hairline">
+          <div data-print-hide data-tauri-drag-region className="native-titlebar h-11 shrink-0 flex items-center gap-1 px-3 border-b border-hairline">
             {crumbs.length > 1 && (
               <span className="sm:hidden -ml-2">
                 <ToolbarButton touch label={t("native.toolbar.up", { defaultValue: "Up" })} onClick={() => (settingsOpen ? setSettingsOpen(false) : go(crumbs[crumbs.length - 2]!.href!))}>
@@ -598,6 +599,61 @@ function SidebarButton({ active, collapsed, onClick, label, children }: { active
 }
 
 /** `touch`: the phone app bar's 44px tap target */
+/**
+ * The app's own window frame on desktop (decorations off, tauri.conf.json): window buttons
+ * at the top right (Linux, Windows; macOS keeps its native ones, phones have none, CSS),
+ * above every screen including the lock and Tor screens, and a drag strip along the top
+ * edge while a full-window dialog covers the top bar (the bar itself is the drag region).
+ */
+export function WindowChrome() {
+  return (
+    <>
+      <div data-tauri-drag-region aria-hidden="true" className="native-drag-strip fixed inset-x-0 top-0 h-9 z-[1100]" />
+      <WindowControls />
+    </>
+  );
+}
+
+function WindowControls() {
+  const { t } = useTranslation();
+  const [maximized, setMaximized] = useState(false);
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
+      const w = getCurrentWindow();
+      const sync = async () => setMaximized(await w.isMaximized());
+      await sync();
+      const unlisten = await w.onResized(() => void sync());
+      if (gone) unlisten();
+      else off = unlisten;
+    });
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, []);
+  const act = (fn: "minimize" | "toggleMaximize" | "close") => () =>
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow()[fn]());
+  const base = "h-11 w-11 inline-flex items-center justify-center text-muted transition-colors duration-150";
+  const minimize = t("native.window.minimize", { defaultValue: "Minimize" });
+  const maximize = maximized ? t("native.window.restore", { defaultValue: "Restore" }) : t("native.window.maximize", { defaultValue: "Maximize" });
+  const close = t("native.window.close", { defaultValue: "Close" });
+  return (
+    <div className="native-window-controls fixed top-0 right-0 z-[1101] items-stretch">
+      <button type="button" onClick={act("minimize")} aria-label={minimize} title={minimize} className={`${base} hover:bg-surface-inset hover:text-foreground`}>
+        <Minus size={15} aria-hidden="true" />
+      </button>
+      <button type="button" onClick={act("toggleMaximize")} aria-label={maximize} title={maximize} className={`${base} hover:bg-surface-inset hover:text-foreground`}>
+        {maximized ? <Copy size={13} className="-scale-x-100" aria-hidden="true" /> : <Square size={12} aria-hidden="true" />}
+      </button>
+      <button type="button" onClick={act("close")} aria-label={close} title={close} className={`${base} hover:bg-severity-critical hover:text-white`}>
+        <X size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 function ToolbarButton({ label, onClick, shortcut, touch = false, children }: { label: string; onClick: () => void; shortcut?: string; touch?: boolean; children: ReactNode }) {
   // Tooltip shows the keyboard shortcut (Cmd on macOS, Ctrl elsewhere)
   const keys = shortcut && (typeof navigator !== "undefined" && detectOs(navigator.userAgent) === "macos" ? `\u2318${shortcut}` : `Ctrl+${shortcut}`);
