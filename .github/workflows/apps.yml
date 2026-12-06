@@ -49,12 +49,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-        # --generate-notes appends GitHub's list of merged pull requests to the changelog section
+        # The changelog section, then GitHub's list of pull requests merged since the
+        # last stable version tag (an explicit start: the default reached back years).
+        # The id comes from the create response: listing releases right after creating
+        # one can miss the new draft.
         run: |
-          pre=""; [[ "$TAG" == *-* ]] && pre="--prerelease"
-          gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || gh release create "$TAG" --repo "$REPO" --draft $pre --verify-tag \
-            --title "am-i-exposed $TAG" --notes-file notes.md --generate-notes
-          echo "id=$(gh api "repos/$REPO/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)" >> "$GITHUB_OUTPUT"
+          id=$(gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)
+          if [ -z "$id" ]; then
+            prev=$(gh api "repos/$REPO/tags" --paginate --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$TAG" | sort -V | tail -1)
+            gh api -X POST "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" -f previous_tag_name="$prev" --jq .body > generated.md
+            printf '\n\n' >> notes.md && cat generated.md >> notes.md
+            pre=false; [[ "$TAG" == *-* ]] && pre=true
+            id=$(gh api -X POST "repos/$REPO/releases" -f tag_name="$TAG" -f name="am-i-exposed $TAG" \
+              -F draft=true -F prerelease=$pre -F body=@notes.md --jq .id)
+          fi
+          test -n "$id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
   build:
     needs: create-release
