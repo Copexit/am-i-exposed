@@ -20,7 +20,6 @@
     "android-extras:allow-wipe",
     "android-extras:allow-link",
     "android-extras:allow-linkhandler",
-    "android-extras:allow-clipmark",
     "android-extras:allow-clipclear",
     "barcode-scanner:allow-scan",
     "barcode-scanner:allow-cancel",

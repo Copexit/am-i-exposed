@@ -1,5 +1,5 @@
 const COMMANDS: &[&str] = &[
-    "share", "secure", "tick", "installer", "download", "install", "link", "linkhandler", "clipmark", "clipclear",
+    "share", "secure", "tick", "installer", "download", "install", "link", "linkhandler", "clipclear",
     "unwrap", "authenticate", "protect", "wipe",
 ];
 

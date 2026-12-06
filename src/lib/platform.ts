@@ -414,9 +414,9 @@ export const BITCOIN_HANDLER_KEY = "ami-bitcoin-handler";
 
 /**
  * Apps: clears the clipboard after `ms` if it still holds what was just copied.
- * Desktop compares the text in Rust (never returned to the page). Android compares
- * the clip's timestamp and never reads the clip; it cannot touch the clipboard
- * from the background, so a clear that falls due there waits until the app is back.
+ * The text is compared natively (Rust on desktop, Kotlin on Android) and never
+ * returned to the page. Android allows clipboard access only to the app in front,
+ * so a clear that falls due in the background waits until the app is back.
  */
 export function scheduleClipboardClear(text: string, ms: number): void {
   if (!IS_NATIVE) return;
@@ -426,9 +426,7 @@ export function scheduleClipboardClear(text: string, ms: number): void {
       setTimeout(() => void invoke("clipboard_clear_if", { expected: text }).catch(() => {}), ms);
       return;
     }
-    const { stamp } = await invoke<{ stamp: number }>("plugin:android-extras|clipmark");
-    if (!stamp) return;
-    const clear = () => void invoke("plugin:android-extras|clipclear", { stamp }).catch(() => {});
+    const clear = () => void invoke("plugin:android-extras|clipclear", { expected: text }).catch(() => {});
     setTimeout(() => {
       if (document.visibilityState === "visible") return clear();
       const onVisible = () => {

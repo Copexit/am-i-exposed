@@ -68,8 +68,8 @@ class DownloadArgs {
 
 @InvokeArg
 class ClipArgs {
-    /** ClipDescription timestamp returned by clipmark */
-    var stamp: Long = 0
+    /** What the app copied: compared here, never returned to the page */
+    var expected: String = ""
 }
 
 /** Only this repository's release files are downloaded. */
@@ -453,28 +453,19 @@ class ExtrasPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
-    private fun clipStamp(): Long {
-        if (Build.VERSION.SDK_INT < 26) return 0
-        val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        return cm.primaryClipDescription?.timestamp ?: 0
-    }
-
-    /** Timestamp of the clip just copied, from its description: the clip itself is never read. */
-    @Command
-    fun clipmark(invoke: Invoke) {
-        val ret = JSObject()
-        ret.put("stamp", clipStamp())
-        invoke.resolve(ret)
-    }
-
-    /** Clears the clipboard if it still holds the clip marked by clipmark (same timestamp). */
+    /**
+     * Clears the clipboard if it still holds what the app copied (compared here, like the
+     * desktop's clipboard_clear_if). Only while the app is in front: Android allows
+     * clipboard access to the focused app only.
+     */
     @Command
     fun clipclear(invoke: Invoke) {
         val args = invoke.parseArgs(ClipArgs::class.java)
         val ret = JSObject()
-        val same = args.stamp != 0L && clipStamp() == args.stamp
+        val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val current = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+        val same = args.expected.isNotEmpty() && current == args.expected
         if (same) {
-            val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
         }
         ret.put("cleared", same)
