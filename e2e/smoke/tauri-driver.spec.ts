@@ -120,14 +120,20 @@ test("launch, first-run backend window, one scan", async () => {
       if (failed[0]) throw new Error(`store: ${await text(failed[0])}`);
       return null;
     });
+    console.log(`step ${step}: ${state}`);
     if (state === "scan") break;
     if (state === "lock") {
       for (const input of await find("[aria-labelledby='app-lock-title'] input[type='password']")) await type(input, PASSPHRASE);
       await click((await find("[aria-labelledby='app-lock-title'] button[type='submit']"))[0]!);
-      await new Promise((r) => setTimeout(r, 1500)); // Argon2id
+      // Argon2id in a debug build is slow: wait until the lock screen is gone
+      await waitFor("the store to open", async () => (await find("[aria-labelledby='app-lock-title']")).length === 0, 180_000);
+      console.log(`step ${step}: passphrase set`);
       continue;
     }
     sawBackend = true;
+    console.log(`step ${step}: backend window`);
+    // Tor is preselected on first run: pick the own node
+    await click((await find("//*[@role='radio'][contains(normalize-space(), 'My own node')]"))[0]!);
     await type((await find("input[placeholder='http://umbrel.local:3006/api']"))[0]!, backend);
     await click((await find(button("Test connection")))[0]!);
     const status = await waitFor("connection test", async () => (await find("[role='status']"))[0]);

@@ -21,8 +21,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <>
       {IS_NATIVE ? (
+        // The backend window and the Tor screen wait for the lock too: open beside it they took its focus
         <AppLockGate>
           <NativeShell>{children}</NativeShell>
+          <TorConnecting />
+          <BackendSetup />
         </AppLockGate>
       ) : (
         <>
@@ -37,8 +40,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
       <MempoolDownDialog />
       <NetworkUnverifiedNotice />
-      {IS_NATIVE && <TorConnecting />}
-      {IS_NATIVE && <BackendSetup />}
     </>
   );
 }
