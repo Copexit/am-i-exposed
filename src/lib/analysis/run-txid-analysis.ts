@@ -29,6 +29,7 @@ import type { AnalysisState } from "@/lib/analysis/analysis-state";
 import type { TraceLayer } from "@/lib/analysis/chain/recursive-trace";
 import type { BoltzmannWorkerResult } from "@/lib/analysis/boltzmann-pool";
 import type { Finding, ScoringResult } from "@/lib/types";
+import { nativeProxy } from "@/lib/platform";
 
 /** Low-severity marker added when an optional enrichment fetch failed. */
 export const ANALYSIS_INCOMPLETE_FINDING: Finding = {
@@ -205,6 +206,7 @@ export async function runTxidAnalysis(
     parentTx,
     childTx,
     outspends,
+    overTor: nativeProxy() !== null,
   });
 
   if (controller.signal.aborted) {

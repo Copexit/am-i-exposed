@@ -32,6 +32,8 @@ interface ChainTraceParams {
   parentTx: MempoolTransaction | null;
   childTx: MempoolTransaction | null;
   outspends: MempoolOutspend[] | null;
+  /** Requests go through Tor (native apps): each round trip takes seconds, so the trace gets more time and parallelism. */
+  overTor?: boolean;
 }
 
 /** Result of the chain analysis phase. */
@@ -99,7 +101,10 @@ export function buildTraceBarrier(
  * Returns the trace layers (may be empty if depth is 0 or tracing times out).
  */
 export async function runChainTrace(params: ChainTraceParams): Promise<ChainTraceResult> {
-  const { tx, settings, api, controller, onProgress, parentTx, childTx, outspends } = params;
+  const { tx, settings, api, controller, onProgress, parentTx, childTx, outspends, overTor = false } = params;
+  // ponytail: fixed Tor factors (measured on a Pixel 7a: the default 30 s budget ran out at 4 parallel requests); per-route RTT measurement if they misfit
+  const budgetFactor = overTor ? 3 : 1;
+  const concurrency = overTor ? 2 * TRACE_CONCURRENCY : TRACE_CONCURRENCY;
 
   let backwardLayers: TraceLayer[] = [];
   let forwardLayers: TraceLayer[] = [];
@@ -113,7 +118,7 @@ export async function runChainTrace(params: ChainTraceParams): Promise<ChainTrac
 
   // Split timeout into two phases so forward tracing always gets a chance;
   // time the backward phase leaves unused goes to the forward phase
-  const halfTimeout = Math.max(settings.timeout * 500, 2000); // ms, at least 2s each
+  const halfTimeout = Math.max(settings.timeout * 500 * budgetFactor, 2000); // ms, at least 2s each
   // Report the budget actually enforced (the 2s floor can exceed a tiny setting)
   // and when it started, so the loader never shows a limit the trace does not keep.
   // Forward gets whatever backward leaves unused, so the total never exceeds it.
@@ -166,7 +171,7 @@ export async function runChainTrace(params: ChainTraceParams): Promise<ChainTrac
         (p) => updateFetchProgress("tracing-backward", p.currentDepth, p.txsFetched),
         existingParents,
         entityBarrier,
-        TRACE_CONCURRENCY,
+        concurrency,
       );
       backwardLayers = backResult.layers;
       // traceBackward swallows per-branch errors; a timeout or failed fetch still means partial
@@ -207,7 +212,7 @@ export async function runChainTrace(params: ChainTraceParams): Promise<ChainTrac
         existingChildren,
         outspends ?? undefined,
         entityBarrier,
-        TRACE_CONCURRENCY,
+        concurrency,
       );
       forwardLayers = fwdResult.layers;
       forwardFailed = fwdResult.aborted || fwdResult.failedFetches > 0;
