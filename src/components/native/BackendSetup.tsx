@@ -773,7 +773,7 @@ function OrbotGuide() {
       <p className="font-medium text-foreground">{t("native.setup.orbotTitle", { defaultValue: "Tor on Android: Orbot" })}</p>
       <ol className="list-decimal pl-4 space-y-1">
         <li>{t("native.setup.orbotStep1", { defaultValue: "Install Orbot from one of the official sources below." })}</li>
-        <li>{t("native.setup.orbotStep2", { defaultValue: "Open Orbot and press Start. Its VPN mode is not needed: this app uses Orbot's SOCKS proxy." })}</li>
+        <li>{t("native.setup.orbotStep2", { defaultValue: "Open Orbot and connect. To skip its device-wide VPN, first turn on Power User Mode in Orbot's settings: this app only needs Orbot's SOCKS proxy." })}</li>
         <li>{t("native.setup.orbotStep3", { defaultValue: "Come back here and press Test connection. The proxy below is Orbot's default." })}</li>
       </ol>
       <ul className="grid grid-cols-2 gap-2 pt-1">
