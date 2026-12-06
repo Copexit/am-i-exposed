@@ -470,9 +470,13 @@ export async function listenNativeLinks(onLink: (url: string) => void): Promise<
   };
   takeAndroid();
   document.addEventListener("visibilitychange", onVisible);
+  // The system chooser is see-through: picked while the app was in front, the app never
+  // became hidden, but it gets the window focus back
+  window.addEventListener("focus", takeAndroid);
   return () => {
     unlisten();
     document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener("focus", takeAndroid);
   };
 }
 
