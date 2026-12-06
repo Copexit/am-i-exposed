@@ -4051,5 +4051,9 @@
   "native.lock.mismatch": "Die Passphrasen stimmen nicht überein",
   "native.lock.createButton": "Passphrase festlegen",
   "native.setup.saveChange": "Speichern",
-  "native.lock.hintMobile": "Mit Fingerabdruck, Gesicht oder Displaysperre."
+  "native.lock.hintMobile": "Mit Fingerabdruck, Gesicht oder Displaysperre.",
+  "native.supportCard.title": "Kostenlos, Open Source, ohne Werbung und Tracking",
+  "native.supportCard.body": "am-i.exposed lebt von Trinkgeldern. Wenn es dir geholfen hat, halten ein paar Sats es am Laufen.",
+  "native.supportCard.support": "Unterstützen",
+  "native.supportCard.notNow": "Nicht jetzt"
 }

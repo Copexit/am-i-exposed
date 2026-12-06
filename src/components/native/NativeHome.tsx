@@ -7,6 +7,7 @@ import { ScanHistory } from "@/components/ScanHistory";
 import { EXAMPLES, truncateId } from "@/lib/constants";
 import { getTxHeuristicSteps } from "@/lib/analysis/heuristic-steps";
 import type { HomeProps } from "@/components/home/Home";
+import { SupportCard } from "./SupportCard";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
@@ -86,6 +87,8 @@ export function NativeHome({
           )}
         </section>
       )}
+
+      <SupportCard />
     </div>
   );
 }

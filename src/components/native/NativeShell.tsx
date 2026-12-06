@@ -21,6 +21,7 @@ import { BitcoinHandlerSetting, ClipboardClearSetting, useNativeLinks } from "./
 import { AppLockSettings, WipeButton } from "./AppLock";
 import { WalletWatchSettings, useWalletWatcher } from "./WalletWatch";
 import { TipDetails } from "@/components/TipJar";
+import { OPEN_SUPPORT_EVENT } from "./SupportCard";
 import { COINOS_PAY_URL } from "@/lib/constants";
 import { SheetPanel } from "./SheetPanel";
 import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
@@ -308,6 +309,13 @@ export function NativeShell({ children }: { children: ReactNode }) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   });
+
+  // The Scan screen's occasional support card opens the same sheet
+  useEffect(() => {
+    const open = () => setSupportOpen(true);
+    window.addEventListener(OPEN_SUPPORT_EVENT, open);
+    return () => window.removeEventListener(OPEN_SUPPORT_EVENT, open);
+  }, []);
 
   const actions: MenuActions = {
     newScan: () => {

@@ -4057,5 +4057,9 @@
   "native.lock.mismatch": "As frases-senha não coincidem",
   "native.lock.createButton": "Definir a frase-senha",
   "native.setup.saveChange": "Salvar",
-  "native.lock.hintMobile": "Use a impressão digital, o rosto ou o bloqueio de tela."
+  "native.lock.hintMobile": "Use a impressão digital, o rosto ou o bloqueio de tela.",
+  "native.supportCard.title": "Grátis, de código aberto, sem anúncios nem rastreio",
+  "native.supportCard.body": "O am-i.exposed mantém-se com gorjetas. Se te ajudou, alguns sats mantêm-no vivo.",
+  "native.supportCard.support": "Apoiar",
+  "native.supportCard.notNow": "Agora não"
 }

@@ -4051,5 +4051,9 @@
   "native.lock.mismatch": "The passphrases do not match",
   "native.lock.createButton": "Set the passphrase",
   "native.setup.saveChange": "Save",
-  "native.lock.hintMobile": "Use fingerprint, face or the screen lock."
+  "native.lock.hintMobile": "Use fingerprint, face or the screen lock.",
+  "native.supportCard.title": "Free, open source, no ads, no tracking",
+  "native.supportCard.body": "am-i.exposed is kept going by tips. If it helped, a few sats keep it maintained.",
+  "native.supportCard.support": "Support",
+  "native.supportCard.notNow": "Not now"
 }

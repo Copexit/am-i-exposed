@@ -4317,5 +4317,9 @@
   "native.lock.mismatch": "Hasła nie są zgodne",
   "native.lock.createButton": "Ustaw hasło",
   "native.setup.saveChange": "Zapisz",
-  "native.lock.hintMobile": "Użyj odcisku palca, twarzy lub blokady ekranu."
+  "native.lock.hintMobile": "Użyj odcisku palca, twarzy lub blokady ekranu.",
+  "native.supportCard.title": "Darmowy, otwartoźródłowy, bez reklam i śledzenia",
+  "native.supportCard.body": "am-i.exposed utrzymuje się z napiwków. Jeśli pomógł, kilka satsów pozwala go dalej rozwijać.",
+  "native.supportCard.support": "Wesprzyj",
+  "native.supportCard.notNow": "Nie teraz"
 }

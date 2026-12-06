@@ -4057,5 +4057,9 @@
   "native.lock.mismatch": "Las frases de contraseña no coinciden",
   "native.lock.createButton": "Establecer la frase de contraseña",
   "native.setup.saveChange": "Guardar",
-  "native.lock.hintMobile": "Usa la huella, la cara o el bloqueo de pantalla."
+  "native.lock.hintMobile": "Usa la huella, la cara o el bloqueo de pantalla.",
+  "native.supportCard.title": "Gratis, de código abierto, sin anuncios ni rastreo",
+  "native.supportCard.body": "am-i.exposed se mantiene gracias a las propinas. Si te ha ayudado, unos pocos sats lo mantienen vivo.",
+  "native.supportCard.support": "Apoyar",
+  "native.supportCard.notNow": "Ahora no"
 }
