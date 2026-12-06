@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
+import { mkdirSync, writeFileSync } from "fs";
 import { fixtureRouter } from "../native/tauri-mock";
 
 /**
@@ -67,12 +68,27 @@ async function find(selector: string): Promise<string[]> {
   return shown;
 }
 
+/** What the window shows (text, URL) plus a screenshot in test-results/, for a failure report. */
+async function pageState(): Promise<string> {
+  try {
+    const png = await wd<string>("GET", `/session/${session}/screenshot`);
+    mkdirSync("test-results", { recursive: true });
+    writeFileSync("test-results/smoke-timeout.png", Buffer.from(png, "base64"));
+  } catch {
+    // A screenshot is a bonus
+  }
+  return wd<string>("POST", `/session/${session}/execute/sync`, {
+    script: "return location.href + '\\n' + document.body.innerText.slice(0, 3000)",
+    args: [],
+  }).catch((e: unknown) => `(page unreadable: ${String(e)})`);
+}
+
 async function waitFor<T>(what: string, fn: () => Promise<T | null | undefined | false>, ms = 60_000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
     const v = await fn().catch(() => null);
     if (v) return v;
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}\n--- page ---\n${await pageState()}`);
     await new Promise((r) => setTimeout(r, 500));
   }
 }

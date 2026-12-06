@@ -70,5 +70,7 @@ jobs:
         if: failure()
         with:
           name: playwright-report-smoke
-          path: playwright-report/
+          path: |
+            playwright-report/
+            test-results/
           retention-days: 14
