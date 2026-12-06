@@ -105,6 +105,11 @@ export function AppLockGate({ children }: { children: ReactNode }) {
     void open();
   }, [open]);
 
+  // A hidden login start (tray watch) cannot open a store that needs the user: show the window
+  useEffect(() => {
+    if (phase.s !== "opening" && phase.s !== "open") void showNativeWindow({ force: true });
+  }, [phase.s]);
+
   // Idle timer and (Android) background lock, only while the lock is on
   useEffect(() => {
     if (phase.s !== "open" || !lockOn) return;

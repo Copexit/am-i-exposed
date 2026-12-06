@@ -118,7 +118,7 @@ const INITIAL_STATE: WalletAnalysisState = {
 };
 
 /** Chain tip height, uncached and best-effort. */
-async function fetchTipHeight(baseUrl: string, signal: AbortSignal): Promise<number | null> {
+export async function fetchTipHeight(baseUrl: string, signal: AbortSignal): Promise<number | null> {
   try {
     const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/blocks/tip/height`, { signal, headers: { Accept: "text/plain" } });
     const n = res.ok ? parseInt((await res.text()).trim(), 10) : NaN;

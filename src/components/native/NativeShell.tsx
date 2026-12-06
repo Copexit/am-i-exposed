@@ -20,6 +20,7 @@ import { SidebarHistory } from "./SidebarHistory";
 import { PrivacyScreenSetting, usePrivacyScreen } from "./PrivacyScreen";
 import { IntegrationsSettings, useNativeLinks } from "./Integrations";
 import { AppLockSettings } from "./AppLock";
+import { WalletWatchSettings, useWalletWatcher } from "./WalletWatch";
 import { TipDetails } from "@/components/TipJar";
 import { COINOS_PAY_URL } from "@/lib/constants";
 import { SheetPanel } from "./SheetPanel";
@@ -54,6 +55,12 @@ export function NativeShell({ children }: { children: ReactNode }) {
   useUpdateChecker();
   // am-i-exposed://tx|address/... and opted-in bitcoin: links open a scan
   useNativeLinks((hash) => {
+    setSettingsOpen(false);
+    if (window.location.pathname === "/") setHash(hash);
+    else router.push(`/#${hash}`);
+  });
+  // Wallet watch: the wallet of a notification opens like a link
+  useWalletWatcher((hash) => {
     setSettingsOpen(false);
     if (window.location.pathname === "/") setHash(hash);
     else router.push(`/#${hash}`);
@@ -681,6 +688,7 @@ function SettingsPane({ onClose, onSupport }: { onClose: () => void; onSupport: 
         <NativeBackendSettings />
         <PrivacyScreenSetting />
         <IntegrationsSettings />
+        <WalletWatchSettings />
         <AppLockSettings />
         <UpdatesSetting />
         <Suspense fallback={<div className="h-48" aria-busy="true" />}>

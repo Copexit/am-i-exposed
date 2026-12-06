@@ -12,6 +12,7 @@
     "allow-tor-status",
     "allow-tor-proxy",
     "allow-tor-wipe",
+    "allow-launched-hidden",
     "allow-boltzmann-compute",
     "allow-boltzmann-cancel",
     "allow-store-open",

@@ -45,7 +45,7 @@ export function useNativeLinks(open: (hash: string) => void): void {
   }, []);
 }
 
-function SwitchRow({ icon, title, desc, on, busy, onToggle, children }: {
+export function SwitchRow({ icon, title, desc, on, busy, onToggle, children }: {
   icon: ReactNode;
   title: string;
   desc: string;

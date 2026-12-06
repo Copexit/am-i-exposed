@@ -11,6 +11,7 @@ const COMMANDS: &[&str] = &[
     "tor_status",
     "tor_proxy",
     "tor_wipe",
+    "launched_hidden",
     "boltzmann_compute",
     "boltzmann_cancel",
     "startup_link",
