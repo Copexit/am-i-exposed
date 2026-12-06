@@ -11,7 +11,7 @@ import { SettingsBody } from "@/components/ApiSettings";
 import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
 import { setHash } from "@/lib/hash-nav";
 import { isNavActive } from "@/components/chrome/nav";
-import { confirmDialog, detectOs, isExternalHref, openExternal, setNativeZoom, showNativeWindow } from "@/lib/platform";
+import { BUILTIN_TOR_PROXY, confirmDialog, detectOs, isExternalHref, openExternal, setNativeZoom, showNativeWindow } from "@/lib/platform";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useLocationHash } from "@/components/chrome/useLocationHash";
 import { crumbsFor, type Crumb } from "./breadcrumbs";
@@ -24,7 +24,7 @@ import { TipDetails } from "@/components/TipJar";
 import { COINOS_PAY_URL } from "@/lib/constants";
 import { SheetPanel } from "./SheetPanel";
 import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
-import { NativeBackendSettings, backendChoiceStore, proxyStore } from "./BackendSetup";
+import { NativeBackendSettings, backendChoiceStore, proxyStore, useTorStatus } from "./BackendSetup";
 import { useNativeMenu, type MenuActions } from "./useNativeMenu";
 import { UpdateDot, UpdatePrompt, UpdatesSetting, useUpdateChecker, useUpdateOffer } from "./Updates";
 
@@ -604,8 +604,13 @@ function StatusBar({ onOpenSettings, update }: { onOpenSettings: () => void; upd
   const tip = useChainTip();
   const choice = useSyncExternalStore(backendChoiceStore.subscribe, backendChoiceStore.getSnapshot, () => null);
   const proxy = useSyncExternalStore(proxyStore.subscribe, proxyStore.getSnapshot, () => null);
+  const tor = useTorStatus();
   const backend =
-    choice === "custom"
+    tor && !tor.ready
+      ? tor.error
+        ? { label: t("native.tor.statusError", { defaultValue: "Tor not connected" }), dot: "bg-severity-high", title: tor.error }
+        : { label: t("native.tor.statusConnecting", { progress: tor.progress, defaultValue: "Tor {{progress}}%" }), dot: "bg-severity-medium" }
+      : choice === "custom"
       ? { label: t("native.status.ownNode", { defaultValue: "Own node" }), dot: "bg-severity-good" }
       : choice === "tor"
         ? { label: t("native.status.tor", { defaultValue: "Tor" }), dot: "bg-severity-good" }
@@ -614,7 +619,7 @@ function StatusBar({ onOpenSettings, update }: { onOpenSettings: () => void; upd
           : { label: t("native.status.noBackend", { defaultValue: "No backend" }), dot: "bg-muted" };
   return (
     <footer className="h-[26px] shrink-0 flex items-center gap-4 px-3 border-t border-hairline bg-surface-1/60 text-[11px] text-muted">
-      <button type="button" onClick={onOpenSettings} className="flex items-center gap-1.5 hover:text-foreground transition-colors">
+      <button type="button" onClick={onOpenSettings} title={"title" in backend ? backend.title : undefined} className="flex items-center gap-1.5 hover:text-foreground transition-colors">
         <span className={`size-1.5 rounded-full ${backend.dot}`} aria-hidden="true" />
         {backend.label}
       </button>
@@ -624,7 +629,7 @@ function StatusBar({ onOpenSettings, update }: { onOpenSettings: () => void; upd
           {t("native.status.block", { height: tip.toLocaleString(), defaultValue: "Block {{height}}" })}
         </span>
       )}
-      {proxy && <span className="num">{t("native.status.proxy", { defaultValue: "Proxy on" })}</span>}
+      {proxy && proxy !== BUILTIN_TOR_PROXY && <span className="num">{t("native.status.proxy", { defaultValue: "Proxy on" })}</span>}
       {update ? (
         <button
           type="button"

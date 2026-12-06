@@ -41,6 +41,7 @@ describe("normalizeSocksProxy", () => {
     ["socks5h://127.0.0.1:9050", "socks5h://127.0.0.1:9050"],
     [" SOCKS5H://LocalHost:9150/ ", "socks5h://localhost:9150"],
     ["socks5://[::1]:9050", "socks5h://[::1]:9050"],
+    ["builtin-tor", "builtin-tor"],
   ])("accepts %j", (input, expected) => {
     expect(normalizeSocksProxy(input)).toBe(expected);
   });

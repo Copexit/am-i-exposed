@@ -87,6 +87,27 @@ describe("installNativeFetch", () => {
     await expect(fetch("https://mempool.space/api/tx/abc", { signal: ctrl.signal })).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it("built-in Tor on: every external request, entity download and update download uses the Tor proxy", async () => {
+    localStorage.setItem("ami-backend-choice", "tor");
+    localStorage.setItem("ami-socks-proxy", "builtin-tor");
+    for (const url of ["http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api/tx/x", "https://mempool.space/api/v1/fees/recommended", "https://am-i.exposed/data/entity-data.json"]) {
+      await fetch(url);
+      expect(lastReq()).toMatchObject({ url, proxy: "builtin-tor" });
+    }
+    const { nativeProxy, resolvedProxy } = await import("../platform");
+    expect(nativeProxy()).toBe("builtin-tor");
+    // Downloads outside http.rs get Arti's real port from Rust, or fail with its error
+    invoke.mockImplementationOnce(async () => "socks5h://127.0.0.1:41234");
+    await expect(resolvedProxy()).resolves.toBe("socks5h://127.0.0.1:41234");
+    expect(invoke).toHaveBeenLastCalledWith("tor_proxy");
+    invoke.mockImplementationOnce(async () => {
+      throw "Built-in Tor is still connecting";
+    });
+    await expect(resolvedProxy()).rejects.toBe("Built-in Tor is still connecting");
+    localStorage.setItem("ami-socks-proxy", "socks5h://127.0.0.1:9050");
+    await expect(resolvedProxy()).resolves.toBe("socks5h://127.0.0.1:9050");
+  });
+
   it("network errors stay plain Errors (a TypeError reads as a browser block in the UI)", async () => {
     invoke.mockImplementationOnce(async () => {
       throw "error sending request";

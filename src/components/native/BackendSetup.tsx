@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Check, Globe, Loader2, Server, Shield, X } from "lucide-react";
 import { SheetPanel } from "./SheetPanel";
@@ -12,12 +12,17 @@ import { detectBackendChain, isSupportedChain } from "@/lib/api/backend-network"
 import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
 import {
   BACKEND_CHOICE_KEY,
+  BUILTIN_TOR_PROXY,
   SOCKS_PROXY_KEY,
   allowSetupOrigin,
   installNativeFetch,
   normalizeSocksProxy,
   parseBackendChoice,
+  torStart,
+  torStatus,
+  torStop,
   type BackendChoice,
+  type TorStatus,
 } from "@/lib/platform";
 
 // Before any component renders or fetches: route requests through Rust, and
@@ -57,7 +62,7 @@ export function reopenBackendSetup(): void {
   setReopened(true);
 }
 
-type Test = { state: "idle" } | { state: "checking" } | { state: "ok"; label: string } | { state: "error"; message: string };
+type Test = { state: "idle" } | { state: "checking"; tor?: number } | { state: "ok"; label: string } | { state: "error"; message: string };
 
 /**
  * First-run window of the native apps. Nothing external is requested until a
@@ -76,7 +81,14 @@ function BackendSetupDialog() {
   const [option, setOption] = useState<BackendChoice>(() => backendChoiceStore.getSnapshot() ?? "custom");
   const [url, setUrl] = useState(() => (backendChoiceStore.getSnapshot() === "custom" ? (customApiStore.getSnapshot() ?? "") : ""));
   const [onionUrl, setOnionUrl] = useState(ONION_API);
-  const [proxy, setProxy] = useState(() => proxyStore.getSnapshot() ?? DEFAULT_PROXY);
+  const [builtin, setBuiltin] = useState(() => {
+    const p = proxyStore.getSnapshot();
+    return p === null || p === BUILTIN_TOR_PROXY;
+  });
+  const [proxy, setProxy] = useState(() => {
+    const p = proxyStore.getSnapshot();
+    return p && p !== BUILTIN_TOR_PROXY ? p : DEFAULT_PROXY;
+  });
   const [accepted, setAccepted] = useState(false);
   const [test, setTest] = useState<Test>({ state: "idle" });
   const titleId = useId();
@@ -91,6 +103,8 @@ function BackendSetupDialog() {
   const cancel = () => {
     if (savedProxy) proxyStore.set(savedProxy);
     else proxyStore.remove();
+    // A test may have started the built-in Tor
+    if (savedProxy !== BUILTIN_TOR_PROXY) void torStop().catch(() => {});
     setTest({ state: "idle" });
     setReopened(false);
   };
@@ -110,9 +124,17 @@ function BackendSetupDialog() {
       setTest({ state: "error", message: t("native.setup.invalidUrl", { defaultValue: "Enter a full http:// or https:// API address, e.g. http://umbrel.local:3006/api" }) });
       return;
     }
-    if (option === "tor") {
+    if (option === "tor" && builtin) {
+      proxyStore.set(BUILTIN_TOR_PROXY);
+      setTest({ state: "checking", tor: 0 });
+      const err = await waitForTor((tor) => setTest({ state: "checking", tor }));
+      if (err) {
+        setTest({ state: "error", message: err === "timeout" ? t("native.tor.timeout", { defaultValue: "Tor is taking too long to connect. Check the internet connection, then test again." }) : t("native.tor.failed", { detail: err, defaultValue: "Tor could not connect. Check the internet connection, then test again. Details: {{detail}}" }) });
+        return;
+      }
+    } else if (option === "tor") {
       const p = normalizeSocksProxy(proxy);
-      if (!p) {
+      if (!p || p === BUILTIN_TOR_PROXY) {
         setTest({ state: "error", message: t("native.setup.invalidProxy", { defaultValue: "Enter a SOCKS5 proxy such as socks5h://127.0.0.1:9050" }) });
         return;
       }
@@ -137,14 +159,16 @@ function BackendSetupDialog() {
       setTest({
         state: "error",
         message:
-          option === "tor" && isAndroid()
+          option === "tor" && !builtin && isAndroid()
             ? t("native.setup.orbotDown", { defaultValue: "No answer through Orbot. Check that Orbot is installed and started, then test again." })
             : t("native.setup.failed", { detail, defaultValue: "Connection failed: {{detail}}" }),
       });
     }
   }
 
-  function save(): void {
+  async function save(): Promise<void> {
+    // Built-in Tor runs only while it is the chosen route
+    if (option !== "tor" || !builtin) await torStop().catch(() => {});
     if (option === "public") {
       customApiStore.remove();
       proxyStore.remove();
@@ -278,7 +302,35 @@ function BackendSetupDialog() {
 
         {option === "tor" && (
           <div className="space-y-3">
-            {isAndroid() && <OrbotGuide />}
+            <div role="radiogroup" aria-label={t("native.tor.mode", { defaultValue: "Tor connection" })} className="grid grid-cols-2 gap-2">
+              {[
+                { on: true, label: t("native.tor.builtin", { defaultValue: "Built-in Tor" }) },
+                { on: false, label: isAndroid() ? t("native.tor.externalOrbot", { defaultValue: "External Tor (Orbot)" }) : t("native.tor.external", { defaultValue: "External Tor" }) },
+              ].map((m) => (
+                <button
+                  key={String(m.on)}
+                  type="button"
+                  role="radio"
+                  aria-checked={builtin === m.on}
+                  onClick={() => {
+                    setBuiltin(m.on);
+                    setTest({ state: "idle" });
+                  }}
+                  className={`min-h-[44px] rounded-lg border px-2 text-xs font-medium cursor-pointer ${builtin === m.on ? "border-bitcoin/60 bg-bitcoin/10 text-foreground" : "border-card-border text-muted hover:bg-surface-inset"}`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            {builtin && (
+              <p className="text-xs text-muted leading-relaxed">
+                {t("native.tor.builtinDesc", {
+                  defaultValue: "Tor runs inside the app: nothing else to install. The first connection takes up to a minute. Every request goes through Tor; while Tor is connecting, requests wait and fail rather than go out directly.",
+                })}
+              </p>
+            )}
+            {!builtin && isAndroid() && <OrbotGuide />}
+            {!builtin && (
             <label className="block space-y-1.5">
               <span className="text-xs font-medium text-foreground">{t("native.setup.proxyLabel", { defaultValue: "Tor SOCKS5 proxy" })}</span>
               <input
@@ -298,6 +350,7 @@ function BackendSetupDialog() {
                 </span>
               )}
             </label>
+            )}
             <label className="block space-y-1.5">
               <span className="text-xs font-medium text-foreground">{t("native.setup.onionLabel", { defaultValue: "Onion API URL" })}</span>
               <input
@@ -358,12 +411,14 @@ function BackendSetupDialog() {
               className="flex-1 inline-flex items-center justify-center gap-2 text-sm font-medium rounded-lg px-4 py-3 border border-card-border bg-surface-inset hover:border-bitcoin/40 text-foreground disabled:opacity-40 transition-colors cursor-pointer"
             >
               {test.state === "checking" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-              {t("native.setup.test", { defaultValue: "Test connection" })}
+              {test.state === "checking" && test.tor !== undefined
+                ? t("native.tor.connecting", { progress: test.tor, defaultValue: "Connecting to Tor: {{progress}}%" })
+                : t("native.setup.test", { defaultValue: "Test connection" })}
             </button>
           )}
           <button
             type="button"
-            onClick={save}
+            onClick={() => void save()}
             disabled={!canSave}
             className="flex-1 text-sm font-semibold rounded-lg px-4 py-3 bg-bitcoin hover:bg-bitcoin/90 text-black disabled:bg-surface-inset disabled:text-muted disabled:border disabled:border-card-border disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
@@ -398,7 +453,8 @@ export function NativeBackendSettings() {
       : choice === "tor"
         ? t("native.setup.torTitle", { defaultValue: "Through Tor" })
         : t("native.setup.publicTitle", { defaultValue: "Public mempool.space" });
-  const detail = choice === "tor" ? (api ?? "mempool.space onion") + (proxy ? ` via ${proxy}` : "") : choice === "custom" ? api : null;
+  const via = proxy === BUILTIN_TOR_PROXY ? t("native.tor.builtin", { defaultValue: "Built-in Tor" }) : proxy;
+  const detail = choice === "tor" ? (api ?? "mempool.space onion") + (via ? ` via ${via}` : "") : choice === "custom" ? api : null;
   const Icon = choice === "custom" ? Server : choice === "tor" ? Shield : Globe;
   return (
     <button
@@ -415,6 +471,49 @@ export function NativeBackendSettings() {
       <span className="shrink-0 text-xs font-medium text-bitcoin">{t("native.settings.changeShort", { defaultValue: "Change" })}</span>
     </button>
   );
+}
+
+/** Starts the built-in Tor and waits until it is connected: null, "timeout" or the error text. */
+async function waitForTor(onProgress: (percent: number) => void, timeoutMs = 120_000): Promise<string | null> {
+  try {
+    await torStart();
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      const s = await torStatus();
+      if (s.ready) return null;
+      if (s.error) return s.error;
+      onProgress(s.progress);
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return "timeout";
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+/** Built-in Tor status while it is the chosen route (polled until connected); null otherwise. */
+export function useTorStatus(): TorStatus | null {
+  const proxy = useSyncExternalStore(proxyStore.subscribe, proxyStore.getSnapshot, () => null);
+  const [status, setStatus] = useState<TorStatus | null>(null);
+  const on = proxy === BUILTIN_TOR_PROXY;
+  useEffect(() => {
+    if (!on) return;
+    let stop = false;
+    const tick = async () => {
+      const s = await torStatus().catch(() => null);
+      if (stop) return;
+      setStatus(s);
+      if (s?.ready) return;
+      // A failed bootstrap (offline at launch) is retried every 10 s
+      if (s?.error) void torStart().catch(() => {});
+      setTimeout(() => void tick(), s?.error ? 10_000 : 1000);
+    };
+    void tick();
+    return () => {
+      stop = true;
+    };
+  }, [on]);
+  return on ? status : null;
 }
 
 function isAndroid(): boolean {

@@ -11,8 +11,14 @@ export const IS_MOBILE_APP = IS_NATIVE && process.env.NEXT_PUBLIC_NATIVE_TARGET 
 
 /** First-run backend choice (native only): nothing external is requested until it is saved. */
 export const BACKEND_CHOICE_KEY = "ami-backend-choice";
-/** Optional SOCKS5 proxy (native only), e.g. socks5h://127.0.0.1:9050 for Tor. */
+/** Optional SOCKS5 proxy (native only), e.g. socks5h://127.0.0.1:9050 for Tor, or BUILTIN_TOR_PROXY. */
 export const SOCKS_PROXY_KEY = "ami-socks-proxy";
+/**
+ * Proxy value for the built-in Tor (Arti, src-tauri/src/tor.rs). Rust swaps it for
+ * Arti's local SOCKS port and fails the request while Tor is off or connecting:
+ * never a direct connection.
+ */
+export const BUILTIN_TOR_PROXY = "builtin-tor";
 
 export type BackendChoice = "custom" | "tor" | "public";
 
@@ -23,10 +29,11 @@ export function parseBackendChoice(raw: string): BackendChoice | null {
 /**
  * Accepts socks5:// or socks5h:// with a host and port and always returns
  * socks5h:// (or null): host names are resolved by the proxy, never locally, so
- * lookups do not leak outside Tor and .onion addresses work.
+ * lookups do not leak outside Tor and .onion addresses work. BUILTIN_TOR_PROXY passes as is.
  */
 export function normalizeSocksProxy(input: string): string | null {
   const s = input.trim().replace(/\/+$/, "");
+  if (s === BUILTIN_TOR_PROXY) return s;
   const m = /^(socks5h?):\/\/([a-z0-9.-]+|\[[0-9a-f:]+\]):(\d{1,5})$/i.exec(s);
   const [, scheme, host, portText] = m ?? [];
   if (!scheme || !host || !portText) return null;
@@ -130,6 +137,7 @@ async function nativeFetch(input: RequestInfo | URL, init: RequestInit | undefin
 export function installNativeFetch(): void {
   if (!IS_NATIVE || installed || typeof window === "undefined") return;
   installed = true;
+  if (nativeProxy() === BUILTIN_TOR_PROXY) void torStart().catch(() => {});
   const webFetch = window.fetch.bind(window);
 
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -290,6 +298,36 @@ export function nativeProxy(): string | null {
   return IS_NATIVE ? normalizeSocksProxy(readStorage(SOCKS_PROXY_KEY)) : null;
 }
 
+/**
+ * The proxy as a real SOCKS URL, for downloads that do not go through http.rs (desktop
+ * updater, Android APK): built-in Tor resolves to its local port, and throws while it
+ * is not connected, so the download fails instead of going out directly.
+ */
+export async function resolvedProxy(): Promise<string | null> {
+  const proxy = nativeProxy();
+  if (proxy !== BUILTIN_TOR_PROXY) return proxy;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("tor_proxy");
+}
+
+export type TorStatus = { on: boolean; ready: boolean; progress: number; error: string | null };
+
+/** Start the built-in Tor (or retry a failed bootstrap); returns at once, see torStatus. */
+export async function torStart(): Promise<void> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("tor_start");
+}
+
+export async function torStop(): Promise<void> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("tor_stop");
+}
+
+export async function torStatus(): Promise<TorStatus> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<TorStatus>("tor_status");
+}
+
 /** Tauri bundle the desktop app runs from (appimage, deb, nsis, msi, app...); null in dev builds or on failure. */
 export async function nativeBundleType(): Promise<string | null> {
   if (!IS_NATIVE || IS_MOBILE_APP) return null;
@@ -321,7 +359,7 @@ export async function androidInstaller(): Promise<string | null> {
  */
 export async function installDesktopUpdate(onProgress?: (fraction: number | null) => void): Promise<boolean> {
   const { check } = await import("@tauri-apps/plugin-updater");
-  const proxy = nativeProxy();
+  const proxy = await resolvedProxy();
   const update = await check(proxy ? { proxy } : undefined);
   if (!update) return false;
   let total = 0;
@@ -346,7 +384,7 @@ export async function installDesktopUpdate(onProgress?: (fraction: number | null
  */
 export async function downloadAndroidUpdate(url: string, sha256: string): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
-  await invoke("plugin:android-extras|download", { url, sha256, proxy: nativeProxy() });
+  await invoke("plugin:android-extras|download", { url, sha256, proxy: await resolvedProxy() });
 }
 
 /**
@@ -613,6 +651,7 @@ export async function setStoreProtection(on: boolean, opts: { passphrase?: strin
 export async function wipeNativeData(): Promise<void> {
   await writeChain;
   await storeInvoke("store_wipe");
+  await storeInvoke("tor_wipe");
   if (IS_MOBILE_APP) await storeInvoke("plugin:android-extras|wipe");
   mirror = null;
   try {
