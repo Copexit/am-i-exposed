@@ -12,6 +12,7 @@ import { MempoolDownDialog, NetworkUnverifiedNotice } from "@/components/Mempool
 import { IS_NATIVE } from "@/lib/platform";
 import { BackendSetup } from "@/components/native/BackendSetup";
 import { NativeShell } from "@/components/native/NativeShell";
+import { AppLockGate } from "@/components/native/AppLock";
 import { NATIVE_PREPAINT } from "@/lib/platform";
 import "./globals.css";
 
@@ -138,7 +139,9 @@ export default function RootLayout({
           <LangAttributeSync />
           <NetworkProvider>
             {IS_NATIVE ? (
-              <NativeShell>{children}</NativeShell>
+              <AppLockGate>
+                <NativeShell>{children}</NativeShell>
+              </AppLockGate>
             ) : (
               <>
                 <SiteHeader />

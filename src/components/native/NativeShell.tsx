@@ -18,6 +18,7 @@ import { crumbsFor, type Crumb } from "./breadcrumbs";
 import { topModal } from "./top-modal";
 import { SidebarHistory } from "./SidebarHistory";
 import { PrivacyScreenSetting, usePrivacyScreen } from "./PrivacyScreen";
+import { AppLockSettings } from "./AppLock";
 import { TipDetails } from "@/components/TipJar";
 import { COINOS_PAY_URL } from "@/lib/constants";
 import { SheetPanel } from "./SheetPanel";
@@ -667,6 +668,7 @@ function SettingsPane({ onClose, onSupport }: { onClose: () => void; onSupport: 
         {/* Where lookups go: the setting that matters most, first */}
         <NativeBackendSettings />
         <PrivacyScreenSetting />
+        <AppLockSettings />
         <UpdatesSetting />
         <Suspense fallback={<div className="h-48" aria-busy="true" />}>
           <SettingsBody onClose={onClose} />

@@ -358,3 +358,149 @@ export async function installAndroidUpdate(): Promise<"started" | "permission"> 
   const r = await invoke<{ needsPermission?: boolean }>("plugin:android-extras|install");
   return r.needsPermission ? "permission" : "started";
 }
+
+// ---------- Encrypted store (roadmap 6.4) ----------
+
+/**
+ * localStorage keys that hold user data: in the apps they live in the encrypted
+ * store (src-tauri/src/store.rs, namespace "local") and are read synchronously
+ * from a copy loaded at unlock. Settings stay in localStorage (needed before unlock).
+ */
+export const SECURE_LOCAL_KEYS: readonly string[] = ["bookmarks", "recent-scans", "ami-saved-graphs", "ami-wallet-vault"];
+/** "1" while the app lock is on (native). The key protection itself lives in Rust / the Android Keystore. */
+export const APP_LOCK_KEY = "ami-app-lock";
+
+let mirror: Map<string, string> | null = null;
+let writeChain: Promise<unknown> = Promise.resolve();
+
+async function storeInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(cmd, args);
+}
+
+/** Writes in call order (commands run concurrently in Rust, so two quick writes could swap). */
+function queueWrite(ns: string, entries: [string, string | null][]): Promise<void> {
+  const p = writeChain.then(() => storeInvoke<void>("store_write", { ns, entries }));
+  writeChain = p.catch(() => {});
+  return p;
+}
+
+function secureKey(key: string): boolean {
+  return IS_NATIVE && SECURE_LOCAL_KEYS.includes(key);
+}
+
+/**
+ * localStorage for the keys in SECURE_LOCAL_KEYS: the encrypted store in the apps,
+ * plain localStorage on the web (same exceptions as localStorage there).
+ */
+export const storage = {
+  getItem(key: string): string | null {
+    if (secureKey(key)) return mirror?.get(key) ?? null;
+    return localStorage.getItem(key);
+  },
+  setItem(key: string, value: string): void {
+    if (!secureKey(key)) return localStorage.setItem(key, value);
+    if (!mirror) throw new Error("store locked");
+    mirror.set(key, value);
+    void queueWrite("local", [[key, value]]).catch(() => {});
+  },
+  removeItem(key: string): void {
+    if (!secureKey(key)) return localStorage.removeItem(key);
+    mirror?.delete(key);
+    void queueWrite("local", [[key, null]]).catch(() => {});
+  },
+};
+
+/** Async key-value namespaces of the encrypted store (response cache, saved wallets). Native only. */
+export const nativeStore = {
+  get: (ns: string, k: string) => storeInvoke<string | null>("store_get", { ns, k }),
+  getAll: (ns: string) => storeInvoke<[string, string][]>("store_get_all", { ns }),
+  write: queueWrite,
+  clear: (ns: string) => queueClear(ns),
+  count: (ns: string) => storeInvoke<number>("store_count", { ns }),
+  evict: (ns: string, max: number) => storeInvoke<number>("store_evict", { ns, max }),
+};
+
+function queueClear(ns: string): Promise<void> {
+  const p = writeChain.then(() => storeInvoke<void>("store_clear", { ns }));
+  writeChain = p.catch(() => {});
+  return p;
+}
+
+export type StoreMode = "key" | "passphrase" | "keyring";
+
+/** A rejected store or Keystore call as an Error carrying its short code ("passphrase", "wrong-key", "auth"...). */
+function asCodeError(e: unknown): Error {
+  return e instanceof Error ? e : new Error(String(e));
+}
+
+/**
+ * Opens the encrypted store and loads the synchronous copy. Android: the key comes
+ * from the Keystore (a biometric / device credential prompt titled `title` when the
+ * lock is on). Desktop: the OS keychain, or the passphrase. Rejects with a code from
+ * store.rs ("passphrase", "no-keyring", "wrong-key"...) or the Kotlin plugin ("auth"
+ * when the prompt was dismissed, "invalidated", "no-credential").
+ */
+export async function openStore(opts: { passphrase?: string; title?: string } = {}): Promise<StoreMode> {
+  try {
+    const key = IS_MOBILE_APP ? (await storeInvoke<{ key: string }>("plugin:android-extras|unwrap", { title: opts.title })).key : undefined;
+    const mode = await storeInvoke<StoreMode>("store_open", { key, passphrase: opts.passphrase });
+    mirror = new Map(await nativeStore.getAll("local"));
+    return mode;
+  } catch (e) {
+    throw asCodeError(e);
+  }
+}
+
+/** App lock unlock (the store stays open): biometric / device credential prompt (Android), passphrase (desktop). */
+export async function verifyUnlock(opts: { passphrase?: string; title?: string }): Promise<boolean> {
+  if (IS_MOBILE_APP) {
+    return storeInvoke("plugin:android-extras|authenticate", { title: opts.title }).then(() => true, () => false);
+  }
+  return storeInvoke<boolean>("store_verify", { passphrase: opts.passphrase ?? "" }).catch(() => false);
+}
+
+/**
+ * Turns the key protection of the app lock on or off. Android: after a prompt, the
+ * store key is rewrapped by a Keystore key that needs (or not) authentication.
+ * Desktop: on = the passphrase protects the store; off = a key in the OS keychain.
+ */
+export async function setStoreProtection(on: boolean, opts: { passphrase?: string; title?: string }): Promise<void> {
+  try {
+    if (IS_MOBILE_APP) await storeInvoke("plugin:android-extras|protect", { on, title: opts.title });
+    else await storeInvoke("store_set_passphrase", { passphrase: on ? opts.passphrase : null });
+  } catch (e) {
+    throw asCodeError(e);
+  }
+}
+
+/** Wipe all data: the store and its key (keychain entry or Keystore key), then the webview's storage. */
+export async function wipeNativeData(): Promise<void> {
+  await writeChain;
+  await storeInvoke("store_wipe");
+  if (IS_MOBILE_APP) await storeInvoke("plugin:android-extras|wipe");
+  mirror = null;
+  try {
+    localStorage.clear();
+    sessionStorage.clear();
+  } catch {
+    /* unavailable */
+  }
+  await Promise.all(["aie-cache", "aie-wallets"].map(deleteIdb));
+  if (typeof caches !== "undefined") await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
+}
+
+/** Deletes an IndexedDB database; resolves whatever happens (missing, blocked). */
+export function deleteIdb(name: string): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === "undefined" || indexedDB === null) return resolve();
+    const req = indexedDB.deleteDatabase(name);
+    req.onsuccess = req.onerror = req.onblocked = () => resolve();
+  });
+}
+
+/** For tests: set or drop the synchronous copy. */
+export function _resetStoreForTest(entries?: [string, string][]): void {
+  mirror = entries ? new Map(entries) : null;
+  writeChain = Promise.resolve();
+}

@@ -49,7 +49,7 @@ Self-hosted mempool instances backed by `romanz/electrs` (Umbrel's default) retu
 
 ## Data on disk
 
-Settings, the saved backend, the response cache and saved wallets live in the webview profile of the app (localStorage and IndexedDB), like on the website:
+Saved wallets, bookmarks (with labels), scan history, saved graphs, the wallet lock vault and the response cache live in an encrypted SQLite database (SQLCipher, `store.db` in the app data folder, `src-tauri/src/store.rs`). Its key is 32 random bytes kept in the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service); with "Lock the app" on, or on Linux without Secret Service, a passphrase (Argon2id, salt in `store.salt`) replaces the keychain entry. Android keeps the key wrapped by an Android Keystore key, which needs fingerprint, face or the screen lock while the app lock is on. Data from older versions moves into the store once, at the first start, and the plain copies are deleted. Settings and the saved backend stay in the webview profile (localStorage), since they are needed before unlock:
 
 | System | Folder |
 |---|---|
@@ -57,7 +57,7 @@ Settings, the saved backend, the response cache and saved wallets live in the we
 | Windows | `%LOCALAPPDATA%\exposed.ami.app\` |
 | macOS | `~/Library/WebKit/exposed.ami.app/` and `~/Library/Caches/exposed.ami.app/` |
 
-Deleting the folder wipes everything. The app sends no telemetry, crash reports or update checks.
+Settings > Wipe all data deletes the store, its keychain entry or Keystore key, the webview storage and caches, then restarts at the first-run window. Deleting the folder also wipes everything (the keychain entry `am-i-exposed / store-key` stays behind). The app sends no telemetry, crash reports or update checks.
 
 ## Development
 

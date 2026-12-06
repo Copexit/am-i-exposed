@@ -3,6 +3,7 @@ use tauri::Manager;
 
 mod boltzmann;
 mod http;
+mod store;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -50,6 +51,8 @@ pub fn run() {
         // External requests (the user's backend, Observatory APIs) go through Rust:
         // no CORS or mixed-content limits, optional SOCKS5 proxy for Tor.
         .manage(http::Http::default())
+        // Encrypted store (SQLCipher) for saved wallets, bookmarks, history, cache
+        .manage(store::Store::default())
         // External links open in the system browser.
         .plugin(tauri_plugin_opener::init())
         // Native save dialogs and yes/no prompts; fs writes only to the path the user picked.
@@ -60,7 +63,17 @@ pub fn run() {
             http::http_fetch,
             http::http_cancel,
             boltzmann::boltzmann_compute,
-            boltzmann::boltzmann_cancel
+            boltzmann::boltzmann_cancel,
+            store::store_open,
+            store::store_verify,
+            store::store_set_passphrase,
+            store::store_get,
+            store::store_get_all,
+            store::store_write,
+            store::store_clear,
+            store::store_count,
+            store::store_evict,
+            store::store_wipe
         ]);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_android_extras::init());

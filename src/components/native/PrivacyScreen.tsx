@@ -5,15 +5,20 @@ import { useTranslation } from "react-i18next";
 import { EyeOff } from "lucide-react";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
 import { IS_MOBILE_APP, setPrivacyScreen } from "@/lib/platform";
+import { appLockStore } from "./AppLock";
 
 const privacyScreenStore = createLocalStorageStore<boolean>("ami-privacy-screen", false, (raw) => raw === "1", (v) => (v ? "1" : ""));
 
-/** Applies the privacy screen at start and whenever it changes (phone app only). */
+/**
+ * Applies the privacy screen at start and whenever it changes (phone app only).
+ * Always on while the app lock is on: the recent apps thumbnail is taken before the lock screen can paint.
+ */
 export function usePrivacyScreen(): void {
   useEffect(() => {
     if (!IS_MOBILE_APP) return;
-    const apply = () => void setPrivacyScreen(privacyScreenStore.getSnapshot());
+    const apply = () => void setPrivacyScreen(privacyScreenStore.getSnapshot() || appLockStore.getSnapshot());
     apply();
+    // Both stores notify through the same storage event
     return privacyScreenStore.subscribe(apply);
   }, []);
 }
