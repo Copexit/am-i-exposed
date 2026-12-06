@@ -363,6 +363,26 @@ Until built-in Tor ships (6.5), the Android Tor option relies on Orbot, and the 
 - Bitcoin Core RPC (with `txindex`) as a second adapter, later.
 - The backend window gains "Electrum server" (`ssl://host:50002`, `tcp://host:50001`, `.onion`).
 
+**Status: Electrum built (branch `n4/electrum`).** `src-tauri/src/electrum.rs` moves raw JSON-RPC (pipelined, pooled connection, SOCKS5 with remote DNS, TLS with web roots or a trust-on-first-use pin; `TLS_UNTRUSTED:<fp>` / `TLS_CHANGED:<fp>` errors drive the prompt). `src/lib/api/electrum.ts` answers the mempool REST paths from Electrum calls; the native fetch hook routes `ssl://` / `tcp://` URLs there, so the API client, chain detection (genesis header), broadcast, tip polling and the analysis are unchanged. The backend is stored as a "custom" choice with the Electrum URL; pins live in `ami-electrum-pins`.
+
+| mempool path | Electrum source | Gap |
+|---|---|---|
+| `/tx/:txid` | `transaction.get` + parents (prevouts) + a script history (height) + `block.header` | Exact match with mempool.space on every mainnet fixture (ASM, inner scripts, fee, weight) |
+| `/tx/:txid/hex`, `/status` | `transaction.get`, script history, header | none |
+| `/tx/:txid/outspends` | `listunspent` per output (spent flag exact), spender from that script's history | Slower; spender searched in the newest 50 candidates only, else `{spent: true}` without txid |
+| `/address/:a` | history + raw txs | Funded/spent counts and sums from the newest 500 txs; `tx_count` exact |
+| `/address/:a/txs`, `/txs/chain/:last` | history (newest first) + full txs | Each page fetches its parents: slower than esplora |
+| `/address/:a/utxo` | `listunspent` + headers | none |
+| `/blocks/tip/height`, `/block-height/0` | `headers.subscribe`, `block.header(0)` | none |
+| `/v1/fees/recommended` | `estimatefee` 1/3/6/144 blocks, `relayfee` | Node estimates, coarser than mempool.space's projected blocks |
+| `POST /tx` | `transaction.broadcast` | none (node RPC code kept for the rejection reason) |
+| `/v1/historical-price` | none | 404: no fiat values |
+| `/address-prefix` | none | 404: no address autocomplete |
+| `/txs/test` | none | 404: no pre-broadcast policy check |
+| explorer links | none | Fall back to mempool.space behind the leave-app prompt |
+
+**Bitcoin Core RPC (not built):** needs `getrawtransaction` with `txindex` (verbosity 2 adds prevouts from undo data, plus block hash and time), no address index in Core, so addresses and wallets require `scantxoutset` (UTXOs only, slow, no history) or an imported watch-only descriptor wallet (`importdescriptors` + `listtransactions`, rescan cost); RPC auth (cookie or user/password) over HTTP via `http_fetch`, never exposed beyond LAN/Tor; `estimatesmartfee`, `sendrawtransaction`, `testmempoolaccept` (fills the `/txs/test` gap). A tx-only adapter is cheap; address scans are the hard part.
+
 ### 6.9 Hardware wallets for PSBT signing (with the v3 watch-only coin selection)
 
 - USB communication with hardware signers from Rust (e.g. the `async-hwi` crate: Ledger, Trezor, Coldcard, Jade, BitBox) so the v3 PSBT can be signed without exporting files. Android: USB OTG later; QR (BC-UR) stays the universal path.

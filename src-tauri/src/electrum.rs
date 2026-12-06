@@ -449,6 +449,33 @@ mod tests {
         (url, h)
     }
 
+    /// Manual: `ELECTRUM_SMOKE=ssl://host:50002 cargo test --lib electrum -- --ignored --nocapture`.
+    /// Uses a public example txid from docs/testing-reference.md; prints sizes only.
+    #[tokio::test]
+    #[ignore]
+    async fn smoke_real_server() {
+        let url = std::env::var("ELECTRUM_SMOKE").unwrap_or_else(|_| "ssl://electrum.blockstream.info:50002".into());
+        let pin = std::env::var("ELECTRUM_PIN").ok();
+        let e = Electrum::default();
+        let txid = "323df21f0b0756f98336437aa3d2fb87e02b59f1946b714a7b09df04d429dec2";
+        let calls = vec![
+            ("blockchain.headers.subscribe".to_string(), json!([])),
+            ("blockchain.block.header".to_string(), json!([0])),
+            ("blockchain.transaction.get".to_string(), json!([txid])),
+            ("blockchain.estimatefee".to_string(), json!([6])),
+        ];
+        match e.call(&url, None, pin.as_deref(), &calls).await {
+            Ok(r) => {
+                println!("tip: {}", r[0]["result"]["height"]);
+                println!("genesis header: {} hex chars", r[1]["result"].as_str().map_or(0, str::len));
+                println!("tx: {} hex chars", r[2]["result"].as_str().map_or(0, str::len));
+                println!("estimatefee(6): {}", r[3]["result"]);
+                assert!(r[2]["result"].as_str().is_some_and(|h| h.len() > 100));
+            }
+            Err(err) => panic!("{err}"),
+        }
+    }
+
     #[tokio::test]
     async fn pipelines_matches_by_id_and_reconnects() {
         // 1 server.version + 2 calls, then the server drops the connection

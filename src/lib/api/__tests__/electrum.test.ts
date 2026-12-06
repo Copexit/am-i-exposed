@@ -7,7 +7,6 @@ import {
   addressScript,
   createElectrumBackend,
   decodeTx,
-  normalizeElectrumUrl,
   parseHeader,
   parseTlsError,
   routeElectrum,
@@ -15,6 +14,7 @@ import {
   type ElectrumCall,
   type ElectrumResponse,
 } from "../electrum";
+import { normalizeElectrumUrl } from "../normalize-api-url";
 import type { MempoolTransaction, MempoolVin } from "../types";
 
 const GENESIS_HEADER =

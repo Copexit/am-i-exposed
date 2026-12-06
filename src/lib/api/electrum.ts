@@ -8,13 +8,14 @@
  * chain detection, broadcast, tip polling and the analysis run unchanged.
  *
  * Gaps (Electrum has no such data) answer 404, which every caller already
- * treats as "not available": see ELECTRUM_GAPS and docs/electrum-backend.md.
+ * treats as "not available": see ELECTRUM_GAPS and docs/roadmap-native-apps.md (6.8).
  */
 import { Address, OutScript, RawTx, NETWORK, TEST_NETWORK } from "@scure/btc-signer";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
 import { describeScript, scriptAsm, type BtcNetwork } from "@/lib/bitcoin/tx-convert";
 import { chainFromGenesis } from "./backend-network";
+import { normalizeElectrumUrl } from "./normalize-api-url";
 import type { MempoolAddress, MempoolOutspend, MempoolTransaction, MempoolUtxo, MempoolVin, MempoolVout } from "./types";
 
 export type ElectrumCall = { method: string; params: unknown[] };
@@ -39,18 +40,6 @@ const OUTSPEND_CANDIDATE_CAP = 50;
 const CHUNK = 100;
 const HISTORY_TTL_MS = 30_000;
 const RAW_CACHE_MAX = 5_000;
-
-export function isElectrumUrl(url: string): boolean {
-  return /^(ssl|tcp):\/\//i.test(url);
-}
-
-/** `ssl://host:port` / `tcp://host:port` (port required), lowercased, or null. */
-export function normalizeElectrumUrl(input: string): string | null {
-  const m = /^(ssl|tcp):\/\/([a-z0-9.-]+|\[[0-9a-f:]+\]):(\d{1,5})\/?$/i.exec(input.trim());
-  const [, scheme, host, port] = m ?? [];
-  if (!scheme || !host || !port || +port < 1 || +port > 65535) return null;
-  return `${scheme.toLowerCase()}://${host.toLowerCase()}:${+port}`;
-}
 
 /** Server part of a request URL (`ssl://host:port/tx/...` -> `ssl://host:port`). */
 function serverOf(url: string): { server: string; path: string } | null {
@@ -554,7 +543,9 @@ export function nativeTransport(server: string, proxy: string | null): ElectrumT
       return await invoke<ElectrumResponse[]>("electrum_call", { url: server, proxy, pin: electrumPin(server), calls: list });
     } catch (err) {
       const message = String(err);
-      if (parseTlsError(message)?.kind === "changed") window.dispatchEvent(new CustomEvent(ELECTRUM_TLS_EVENT));
+      const tls = parseTlsError(message);
+      // Only during use: the backend window's own test shows the prompt itself
+      if (tls?.kind === "changed") window.dispatchEvent(new CustomEvent(ELECTRUM_TLS_EVENT, { detail: { ...tls, server } }));
       throw new ElectrumError(message);
     }
   };
