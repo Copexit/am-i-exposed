@@ -18,8 +18,12 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
-tauri-plugin-http = { version = "2", features = ["socks"] }
 tauri-plugin-opener = "2"
+# External requests (src/http.rs): the same reqwest the HTTP plugin used, gzip on the wire
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "socks", "gzip", "system-proxy"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["sync", "macros"] }
 
 [profile.release]
 codegen-units = 1

@@ -1,5 +1,7 @@
 use tauri::Manager;
 
+mod http;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -45,7 +47,8 @@ pub fn run() {
         })
         // External requests (the user's backend, Observatory APIs) go through Rust:
         // no CORS or mixed-content limits, optional SOCKS5 proxy for Tor.
-        .plugin(tauri_plugin_http::init())
+        .manage(http::Http::default())
+        .invoke_handler(tauri::generate_handler![http::http_fetch, http::http_cancel])
         // External links open in the system browser.
         .plugin(tauri_plugin_opener::init())
         // Native save dialogs and yes/no prompts; fs writes only to the path the user picked.
