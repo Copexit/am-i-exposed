@@ -13,13 +13,14 @@ function tx(nIn: number, nOut: number) {
 /** isAutoComputable as built for a platform. */
 async function load(platform: { IS_NATIVE: boolean; IS_MOBILE_APP: boolean }) {
   vi.resetModules();
-  vi.doMock("@/lib/platform", () => platform);
+  vi.stubEnv("NEXT_PUBLIC_DESKTOP", platform.IS_NATIVE ? "1" : "");
+  vi.stubEnv("NEXT_PUBLIC_NATIVE_TARGET", platform.IS_MOBILE_APP ? "mobile" : "desktop");
   return (await import("../boltzmann-detection")).isAutoComputable;
 }
 
 describe("Boltzmann auto-compute limit per platform", () => {
   afterEach(() => {
-    vi.doUnmock("@/lib/platform");
+    vi.unstubAllEnvs();
     vi.resetModules();
   });
 

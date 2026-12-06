@@ -5,7 +5,8 @@ import { AnalysisSettingsPanel } from "./AnalysisSettingsPanel";
 import { CacheSettingsPanel } from "./CacheSettingsPanel";
 import { WorkspaceSettingsPanel } from "./WorkspaceSettingsPanel";
 import { EntityFilterStatus } from "./EntityFilterStatus";
-import { IS_NATIVE } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /**
  * The heavier settings sections (API diagnostics, analysis, cache, entity data).

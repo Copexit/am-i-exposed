@@ -12,7 +12,8 @@ import { useTheme } from "@/hooks/useTheme";
 import { COLORS, HUES, hexToRgba } from "@/lib/palette";
 import { Spinner } from "./ui/Spinner";
 import { InputExtras, useFileDrop } from "./InputExtras";
-import { IS_MOBILE_APP } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
 function InputTypeHint({ value, network }: { value: string; network: BitcoinNetwork }) {
   const { t } = useTranslation();

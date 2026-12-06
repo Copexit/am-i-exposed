@@ -10,7 +10,8 @@
 
 import { ApiError } from "@/lib/api/fetch-with-retry";
 import { abortSignalAny, abortSignalTimeout } from "@/lib/abort-signal";
-import { IS_NATIVE } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const UMBREL_TIMEOUT_MS = 45_000;

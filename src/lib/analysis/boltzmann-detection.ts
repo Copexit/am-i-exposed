@@ -9,7 +9,9 @@
 import { countOutputValues, getValuedOutputs } from "./heuristics/tx-utils";
 import { classifyWabiSabi, type WabiSabiTxLike } from "./heuristics/wabisabi";
 import type { BoltzmannWorkerResult } from "./boltzmann-pool";
-import { IS_MOBILE_APP, IS_NATIVE } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
+const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
 /**
  * Auto-compute when total UTXOs (inputs + outputs) is under this threshold.

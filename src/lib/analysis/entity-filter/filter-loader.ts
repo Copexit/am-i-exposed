@@ -25,8 +25,9 @@ import {
   checkForFullDataUpdate as checkForFullDataUpdateImpl,
   updateFullEntityData as updateFullEntityDataImpl,
 } from "./data-updater";
-import { IS_NATIVE } from "@/lib/platform";
 import { downloadNativeFull, nativeCoreIndex, nativeFullUpdateAvailable, openNativeFull } from "./native-entity";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 // Re-export entity index lookup functions
 export { lookupEntityName, lookupEntityCategory } from "./entity-index";

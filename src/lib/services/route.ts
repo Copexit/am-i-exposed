@@ -1,5 +1,7 @@
-import { IS_NATIVE, nativeProxy } from "@/lib/platform";
+import { nativeProxy } from "@/lib/platform";
 import { getService } from "./registry";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 const WORKER_BASE = "https://coinjoin-stats.copexit.workers.dev";
 const UMBREL_BASE = "/tor-proxy";

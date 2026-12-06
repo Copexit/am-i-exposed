@@ -18,7 +18,6 @@ import { getAnalysisSettings, type AnalysisSettings } from "@/hooks/useAnalysisS
 import { getCachedResult, putCachedResult } from "@/lib/api/analysis-cache";
 import { cacheKeyPrefix } from "@/lib/api/cache-policy";
 import { isBackendChainPending } from "@/lib/api/backend-network";
-import { IS_NATIVE } from "@/lib/platform";
 import { prefetchEntities, withEntityPrefetch } from "@/lib/analysis/entity-filter/native-entity";
 import type { HeuristicTranslator } from "@/lib/analysis/heuristics/types";
 
@@ -28,6 +27,8 @@ import {
   makeOfacPreSendResult,
   markAllDone,
 } from "@/lib/analysis/analysis-state";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 // Re-export types that components import from this module
 export type { FetchProgress } from "@/lib/analysis/analysis-state";

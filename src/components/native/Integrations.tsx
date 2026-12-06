@@ -4,14 +4,9 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { useTranslation } from "react-i18next";
 import { ClipboardX, Link2 } from "lucide-react";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
-import {
-  BITCOIN_HANDLER_KEY,
-  CLIPBOARD_CLEAR_KEY,
-  IS_NATIVE,
-  canHandleBitcoinLinks,
-  listenNativeLinks,
-  setBitcoinHandler,
-} from "@/lib/platform";
+import { BITCOIN_HANDLER_KEY, CLIPBOARD_CLEAR_KEY, canHandleBitcoinLinks, listenNativeLinks, setBitcoinHandler } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 const flag = (key: string) => createLocalStorageStore<boolean>(key, false, (raw) => raw === "1", (v) => (v ? "1" : ""));
 const clipboardClearStore = flag(CLIPBOARD_CLEAR_KEY);

@@ -22,7 +22,9 @@ import type { TraceLayer } from "@/lib/analysis/chain/recursive-trace";
 import type { Bip329Record } from "@/lib/wallet/bip329";
 import { cacheKeyPrefix } from "@/lib/api/cache-policy";
 import { getAnalysisSettings } from "@/lib/analysis/settings";
-import { IS_NATIVE, nativeStore } from "@/lib/platform";
+import { nativeStore } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /** Bump when the snapshot layout changes: older snapshots trigger a full rescan (labels are kept). */
 export const SNAPSHOT_VERSION = 1;

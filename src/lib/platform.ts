@@ -3,7 +3,9 @@
  * product; native builds only change how requests leave the app.
  *
  * NEXT_PUBLIC_DESKTOP is inlined at build time, so on the web every
- * `if (IS_NATIVE)` branch (and the Tauri plugin import) is dropped.
+ * `if (IS_NATIVE)` branch (and the Tauri plugin import) is dropped. That
+ * folding works only within a module: other modules declare their own
+ * IS_NATIVE / IS_MOBILE_APP from process.env (enforced in eslint.config.mjs).
  */
 export const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 /** Android/iOS app build (core entity data only, phone conventions) */

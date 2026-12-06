@@ -1,4 +1,6 @@
-import { CLIPBOARD_CLEAR_KEY, IS_NATIVE, hapticTick, scheduleClipboardClear } from "@/lib/platform";
+import { CLIPBOARD_CLEAR_KEY, hapticTick, scheduleClipboardClear } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 const CLEAR_AFTER_MS = 60_000;
 

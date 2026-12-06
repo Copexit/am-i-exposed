@@ -7,7 +7,6 @@
  * useBookmarks().importBookmarks.
  */
 
-import { IS_NATIVE } from "@/lib/platform";
 import { bookmarkStore, mergeBookmarks, mergeGraphs, walletsSkippedByLock, type Bookmark } from "./useBookmarks";
 import { prepareWalletImport, vaultStore } from "./walletVault";
 import { savedGraphStore } from "./useSavedGraphs";
@@ -16,6 +15,8 @@ import { exportSavedWallets, importSavedWallets, SavedWalletError, type SavedWal
 import { sanitizeAnalysisSettings, saveAnalysisSettings } from "@/lib/analysis/settings";
 import { normalizeApiUrl } from "@/lib/api/normalize-api-url";
 import { isSealedEnvelope, type SealedEnvelope } from "@/lib/crypto/envelope";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /**
  * localStorage keys carried in a backup. "Also restore settings" restores all

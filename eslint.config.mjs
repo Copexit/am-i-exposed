@@ -11,6 +11,7 @@ const eslintConfig = defineConfig([
     ".next/**",
     "out/**",
     "out-videos/**",
+    "out-native/**",
     "build/**",
     "coverage/**",
     "next-env.d.ts",
@@ -56,6 +57,27 @@ const eslintConfig = defineConfig([
             {
               group: ["@/hooks/*", "@/components/*", "@/app/*", "@/context/*", "**/hooks/*", "**/components/*", "**/app/*", "**/context/*"],
               message: "src/lib must stay framework-free (shared with the CLI and MCP server).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // Turbopack does not fold an imported constant across modules, so `if (IS_NATIVE)`
+  // with an imported IS_NATIVE keeps native branches in the website bundle. Each
+  // module reads process.env.NEXT_PUBLIC_DESKTOP itself (inlined, then folded).
+  {
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    ignores: ["src/lib/platform.ts", "**/__tests__/**"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/lib/platform", "**/lib/platform", "./platform", "../platform"],
+              importNames: ["IS_NATIVE", "IS_MOBILE_APP"],
+              message: 'Not folded across modules: declare const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1" in this module.',
             },
           ],
         },

@@ -5,10 +5,11 @@ import { SkipLink } from "@/components/chrome/SkipLink";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import { LangAttributeSync } from "@/lib/i18n/LangAttributeSync";
 import { DARK_COLORS, LIGHT_COLORS } from "@/lib/palette";
-import { IS_NATIVE } from "@/lib/platform";
 import { AppShell } from "@/components/chrome/AppShell";
 import { NATIVE_PREPAINT } from "@/lib/platform";
 import "./globals.css";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",

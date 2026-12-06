@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { IS_MOBILE_APP } from "@/lib/platform";
 import { AddressInput } from "@/components/AddressInput";
 import { ScanHistory } from "@/components/ScanHistory";
 import { EXAMPLES, truncateId } from "@/lib/constants";
 import { getTxHeuristicSteps } from "@/lib/analysis/heuristic-steps";
 import type { HomeProps } from "@/components/home/Home";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
 /**
  * Scan screen of the native apps. The website's landing (hero, Analyst Lens,
