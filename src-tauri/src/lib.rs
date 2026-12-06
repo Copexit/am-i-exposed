@@ -1,3 +1,4 @@
+#[cfg(desktop)]
 use tauri::Manager;
 
 mod http;
