@@ -16,7 +16,15 @@ const APP = process.env.TAURI_APP;
 const DRIVER = process.env.TAURI_DRIVER_URL ?? "http://127.0.0.1:4444";
 const LEGACY_TX = "0b6461de422c46a221db99608fcbe0326e4f2325ebf2a47c9faf660ed61ee6a4";
 const PASSPHRASE = "smoke test passphrase";
-const ELEMENT = "element-6066-11e4-a52f-4f735466cecf";
+// W3C names the key element-6066-11e4-a52f-4f735466cecf; take whatever single id the driver sends
+let logged = false;
+const elementId = (el: Record<string, string>): string => {
+  if (!logged) {
+    logged = true;
+    console.log(`element ref: ${JSON.stringify(el)}`);
+  }
+  return el["element-6066-11e4-a52f-4f735466cecf"] ?? el.ELEMENT ?? Object.values(el)[0]!;
+};
 
 test.skip(!APP, "TAURI_APP (path of the debug binary) not set");
 
@@ -62,7 +70,7 @@ async function find(selector: string): Promise<string[]> {
   const found = await wd<Record<string, string>[]>("POST", `/session/${session}/elements`, { using, value: selector });
   const shown: string[] = [];
   for (const el of found) {
-    const id = el[ELEMENT]!;
+    const id = elementId(el);
     if (await wd<boolean>("GET", `/session/${session}/element/${id}/displayed`).catch(() => false)) shown.push(id);
   }
   return shown;
@@ -86,7 +94,8 @@ async function pageState(): Promise<string> {
 /** Every match, displayed or not (the lock screen fails WebKit's displayed check). */
 async function findAll(selector: string): Promise<string[]> {
   const found = await wd<Record<string, string>[]>("POST", `/session/${session}/elements`, { using: "css selector", value: selector });
-  return found.map((el) => el[ELEMENT]!);
+  console.log(`findAll ${selector}: ${found.length}`);
+  return found.map(elementId);
 }
 
 /** The screen in front: lock (z 1000) first, then the backend window, then the Scan screen. */
