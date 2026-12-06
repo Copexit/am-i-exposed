@@ -172,7 +172,8 @@ test("launch, first-run backend window, one scan", async () => {
       return null;
     });
     console.log(`step ${step}: test result: ${result}`);
-    expect(result).toContain("block 880,000");
+    // Grouping follows the system locale (none on the CI runner)
+    expect(result).toMatch(/block 880[,.\s\u00a0]?000/);
     await click((await one(button("Save and continue"))));
     await new Promise((r) => setTimeout(r, 1500));
   }
