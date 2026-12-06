@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-store-count"
+description = "Enables the store_count command without any pre-configured scope."
+commands.allow = ["store_count"]
+
+[[permission]]
+identifier = "deny-store-count"
+description = "Denies the store_count command without any pre-configured scope."
+commands.deny = ["store_count"]

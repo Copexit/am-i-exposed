@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-store-verify"
+description = "Enables the store_verify command without any pre-configured scope."
+commands.allow = ["store_verify"]
+
+[[permission]]
+identifier = "deny-store-verify"
+description = "Denies the store_verify command without any pre-configured scope."
+commands.deny = ["store_verify"]

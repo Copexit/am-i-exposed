@@ -76,10 +76,13 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning {...(IS_NATIVE ? { "data-native": "" } : {})}>
       <head>
-        <meta
-          httpEquiv="Content-Security-Policy"
-          content={`default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https: http://*.onion http://localhost:* http://127.0.0.1:* http://*.local:*${IS_NATIVE ? " ipc: http://ipc.localhost" : ""}; img-src 'self' data:; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'`}
-        />
+        {/* Native: the CSP comes from src-tauri/tauri.conf.json (Tauri adds the inline script hashes) */}
+        {!IS_NATIVE && (
+          <meta
+            httpEquiv="Content-Security-Policy"
+            content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https: http://*.onion http://localhost:* http://127.0.0.1:* http://*.local:*; img-src 'self' data:; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+          />
+        )}
         <meta name="referrer" content="no-referrer" />
         {IS_NATIVE && <script dangerouslySetInnerHTML={{ __html: NATIVE_PREPAINT }} />}
         <meta name="theme-color" content={DARK_COLORS.background} id="meta-theme-color" />

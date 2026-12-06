@@ -1,8 +1,20 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "Desktop only: one-click update (opt-in; signature checked against plugins.updater.pubkey) and relaunch after it",
+  "description": "Main window, desktop only. Menu bar (create the items, set it as the app menu, release them), bundle type (which update path applies), opt-in one-click update (check, download and install; signature checked against plugins.updater.pubkey) and the relaunch after it, window.print() for Print / Save as PDF (macOS routes it through the webview print command), the link of the first launch (startup_link), the opt-in bitcoin: handler (Linux, Windows), clipboard clear after a copy (compared in Rust, the clip is never returned).",
   "platforms": ["linux", "macOS", "windows"],
   "windows": ["main"],
-  "permissions": ["updater:default", "process:allow-restart"]
+  "permissions": [
+    "allow-startup-link",
+    "allow-set-bitcoin-handler",
+    "allow-clipboard-clear-if",
+    "core:menu:allow-new",
+    "core:menu:allow-set-as-app-menu",
+    "core:resources:allow-close",
+    "core:app:allow-bundle-type",
+    "core:webview:allow-print",
+    "updater:allow-check",
+    "updater:allow-download-and-install",
+    "process:allow-restart"
+  ]
 }
