@@ -4,6 +4,19 @@ use crate::backtrack::compute_link_matrix;
 use crate::subset_sum::{compute_in_agg_cmbn, match_agg_by_val, AggregateMatches, Aggregates};
 use crate::types::{BoltzmannResult, LinkerResult};
 
+/// Hooks for a long native run (the WASM worker uses the chunked API instead).
+pub struct Control<'a> {
+    /// Polled with the deadline during the DFS: true ends the run as timed out.
+    pub cancelled: &'a (dyn Fn() -> bool + Sync),
+    /// Overall fraction done (0..1), called after each top-level DFS branch.
+    pub progress: &'a (dyn Fn(f64) + Sync),
+}
+
+impl Control<'static> {
+    /// No cancellation, no progress.
+    pub const NONE: Self = Control { cancelled: &|| false, progress: &|_| {} };
+}
+
 /// Top-level orchestration: compute the Boltzmann analysis for a transaction.
 ///
 /// Mirrors the flow: TxProcessor.processTx() -> TxosLinker.process() ->
@@ -14,6 +27,18 @@ pub fn analyze(
     fees: i64,
     max_cj_intrafees_ratio: f64,
     timeout_ms: u32,
+) -> BoltzmannResult {
+    analyze_with(input_values, output_values, fees, max_cj_intrafees_ratio, timeout_ms, &Control::NONE)
+}
+
+/// [`analyze`] with cancellation and progress.
+pub fn analyze_with(
+    input_values: &[i64],
+    output_values: &[i64],
+    fees: i64,
+    max_cj_intrafees_ratio: f64,
+    timeout_ms: u32,
+    ctl: &Control,
 ) -> BoltzmannResult {
     let start = crate::time::now_ms();
     let deadline = start + timeout_ms as f64;
@@ -51,17 +76,23 @@ pub fn analyze(
         (0, 0)
     };
 
-    // Run without intrafees first
-    let result_no_intra = run_linker(
+    // Run without intrafees first (the first half of the progress when a
+    // second run follows)
+    let has_dual_run = fees_maker > 0;
+    let progress_run0 = |f: f64| (ctl.progress)(if has_dual_run { f * 0.5 } else { f });
+    let result_no_intra = run_linker_with(
         &sorted_inputs, &sorted_outputs, fees, 0, 0, Some(deadline),
+        &Control { cancelled: ctl.cancelled, progress: &progress_run0 },
     );
 
     // If intrafees are available and we got a result, try with intrafees
     let (final_result, actual_fees_maker, actual_fees_taker) =
-        if fees_maker > 0 && !result_no_intra.timed_out {
-            let result_with_intra = run_linker(
+        if has_dual_run && !result_no_intra.timed_out {
+            let progress_run1 = |f: f64| (ctl.progress)(0.5 + f * 0.5);
+            let result_with_intra = run_linker_with(
                 &sorted_inputs, &sorted_outputs, fees,
                 fees_maker, fees_taker, Some(deadline),
+                &Control { cancelled: ctl.cancelled, progress: &progress_run1 },
             );
 
             // Take the result with more combinations
@@ -195,6 +226,19 @@ pub fn run_linker(
     fees_taker: i64,
     deadline_ms: Option<f64>,
 ) -> LinkerResult {
+    run_linker_with(inputs, outputs, fees, fees_maker, fees_taker, deadline_ms, &Control::NONE)
+}
+
+/// [`run_linker`] with cancellation and progress.
+pub fn run_linker_with(
+    inputs: &[i64],
+    outputs: &[i64],
+    fees: i64,
+    fees_maker: i64,
+    fees_taker: i64,
+    deadline_ms: Option<f64>,
+    ctl: &Control,
+) -> LinkerResult {
     let in_agg = Aggregates::new(inputs);
     let out_agg = Aggregates::new(outputs);
 
@@ -212,7 +256,8 @@ pub fn run_linker(
     }
 
     // Phases 3+4: DFS enumeration + matrix finalization
-    compute_link_matrix(&in_agg, &out_agg, &matches, &mat_in_agg_cmbn, deadline_ms)
+    let stop = || deadline_ms.is_some_and(|d| crate::time::now_ms() >= d) || (ctl.cancelled)();
+    compute_link_matrix(&in_agg, &out_agg, &matches, &mat_in_agg_cmbn, &stop, ctl.progress)
 }
 
 /// Detect CoinJoin pattern and compute intrafees.

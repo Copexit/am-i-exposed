@@ -1,3 +1,5 @@
+mod boltzmann;
+
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -50,7 +52,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         // Native save dialogs and yes/no prompts; fs writes only to the path the user picked.
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init());
+        .plugin(tauri_plugin_fs::init())
+        // Boltzmann LPM in Rust on all cores (the website runs it in WASM workers)
+        .invoke_handler(tauri::generate_handler![boltzmann::boltzmann_compute, boltzmann::boltzmann_cancel]);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_android_extras::init());
     // Desktop: opt-in one-click update (signature-checked) and relaunch after it

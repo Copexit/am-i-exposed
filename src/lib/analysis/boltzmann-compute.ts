@@ -25,6 +25,8 @@ import {
 } from "./boltzmann-pool";
 
 import { expandMatrixToTx, isExactFeasible, isSingleInterpretation, singleInterpretationResult } from "./boltzmann-detection";
+import { computeNative, type NativeMode } from "./boltzmann-native";
+import { IS_NATIVE } from "@/lib/platform";
 
 export { isAutoComputable, extractTxValues };
 
@@ -90,7 +92,16 @@ export async function computeBoltzmann(
     // WabiSabi turbo mode: tier-decomposed Boltzmann (no DFS, <1ms)
     // The worker reports which engine produced the result (result.method):
     // JoinMarket mode may fall back to exact analysis.
+    // Native apps run the same engines in Rust on all cores (boltzmann-native.ts).
+    const onProgress = opts?.onProgress;
+    const native = (mode: NativeMode) => computeNative(
+      id, inputValues, outputValues, tx.fee, mode, timeoutMs,
+      onProgress && ((f, elapsedMs) => onProgress(etaProgress(f, elapsedMs, (x) => x))),
+      opts?.signal,
+    );
+
     if (isWabiSabi) {
+      if (IS_NATIVE) return native({ kind: "wabisabi" });
       return runWabiSabiCompute(
         id, inputValues, outputValues, tx.fee, timeoutMs, opts?.signal,
       );
@@ -98,6 +109,9 @@ export async function computeBoltzmann(
 
     const jmDetection = detectJoinMarketForTurbo(inputValues, outputValues);
     if (jmDetection.isJoinMarket && nIn + nOut >= 10) {
+      if (IS_NATIVE) {
+        return native({ kind: "joinmarket", denomination: jmDetection.denomination, maxCjIntrafeesRatio });
+      }
       return runJoinMarketCompute(
         id, inputValues, outputValues, tx.fee,
         jmDetection.denomination, maxCjIntrafeesRatio, timeoutMs,
@@ -107,6 +121,8 @@ export async function computeBoltzmann(
 
     // The exact engine would never answer (see isExactFeasible)
     if (!isExactFeasible(nIn, nOut)) return null;
+
+    if (IS_NATIVE) return native({ kind: "exact", maxCjIntrafeesRatio });
 
     // Determine worker count
     const hwCores = typeof navigator !== "undefined" ? (navigator.hardwareConcurrency || 1) : 1;
