@@ -160,8 +160,16 @@ test("launch, first-run backend window, one scan", async () => {
     await click((await find("//*[@role='radio'][contains(normalize-space(), 'My own node')]"))[0]!);
     await type((await find("input[placeholder='http://umbrel.local:3006/api']"))[0]!, backend);
     await click((await find(button("Test connection")))[0]!);
-    const status = await waitFor("connection test", async () => (await find("[role='status']"))[0]);
-    expect(await text(status)).toContain("block 880,000");
+    // The first status line with text: the result (or the error, shown in the failure)
+    const result = await waitFor("connection test", async () => {
+      for (const id of await find("[role='status'], [role='alert']")) {
+        const v = (await text(id)).trim();
+        if (v) return v;
+      }
+      return null;
+    });
+    console.log(`step ${step}: test result: ${result}`);
+    expect(result).toContain("block 880,000");
     await click((await find(button("Save and continue")))[0]!);
     await new Promise((r) => setTimeout(r, 1500));
   }
