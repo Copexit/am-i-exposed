@@ -3832,7 +3832,7 @@
   "scan.sourcePsbt_native": "Analysé sur cet appareil. Rien n'est envoyé sauf si vous choisissez de diffuser.",
   "broadcast.corsHint_native": "Si vous utilisez votre propre instance mempool, elle peut refuser la diffusion. Diffusez plutôt depuis votre portefeuille ou votre nœud.",
   "qr.insecure_native": "La caméra n'est pas disponible. Vous pouvez photographier un QR statique ; les QR animés nécessitent la caméra.",
-  "qr.denied_native": "L'accès à la caméra a été bloqué. Autorisez-le pour am-i-exposed dans les réglages du système, ou photographiez le QR.",
+  "qr.denied_native": "L'accès à la caméra a été bloqué. Autorisez-le pour am-i.exposed dans les réglages du système, ou prenez une photo du QR.",
   "walletLock.statusOff_native": "Désactivé : les clés (xpubs) des favoris de portefeuille sont stockées sans chiffrement sur cet appareil.",
   "walletLock.scope_native": "Le verrou protège les clés contre quiconque lit le stockage de cette app. Il ne protège pas contre un logiciel malveillant sur cet appareil.",
   "walletLock.failed_native": "Le verrou des portefeuilles n'a pas pu être mis à jour. Le stockage de l'app est peut-être plein.",
@@ -3946,5 +3946,17 @@
   "installPage.lead": "Le même scanner de confidentialité que le site, en app pour votre ordinateur ou votre téléphone, ou sur votre propre nœud. Gratuit, open source, sans compte.",
   "installPage.iosNote": "Il n'y a pas encore d'app pour iPhone ou iPad. Le site fonctionne dans Safari, et les apps Umbrel et StartOS tournent sur un nœud à la maison.",
   "installPage.tabsLabel": "Choisissez votre système",
-  "common.install": "Installer"
+  "common.install": "Installer",
+  "observatory.p2p.venues.torNote_one_native": "{{up}} sur {{count}} joignable sans Tor",
+  "observatory.p2p.venues.torNote_other_native": "{{up}} sur {{count}} joignables sans Tor",
+  "observatory.p2p.venues.torOnlyLead_native": "Joignables uniquement via Tor : définissez un proxy Tor (SOCKS5) dans les Réglages pour les statistiques complètes. Les offres au carnet viennent de leurs ordres Nostr signés.",
+  "observatory.p2p.volume.torNote_native": "(les autres sont joignables avec un proxy Tor défini dans les Réglages)",
+  "observatory.p2p.footer.privacy_native": "Cette app récupère les données directement auprès de chaque source (carnets Nostr et HodlHodl via le relais am-i.exposed), via votre proxy s'il est défini. Aucune requête de cette page ne transmet quoi que ce soit sur vous.",
+  "native.clipboardClear.title": "Vider le presse-papiers après une copie",
+  "native.clipboardClear.desc": "60 s après la copie d'une adresse, d'un txid ou d'une xpub, le presse-papiers est vidé, sauf si autre chose a été copié entre-temps.",
+  "native.bitcoinHandler.title": "Ouvrir les liens de paiement bitcoin:",
+  "native.bitcoinHandler.desc": "Les liens de paiement s'ouvrent d'abord ici, pour vérifier l'adresse avant de payer. Tant que c'est activé, ils ne s'ouvrent plus directement dans votre portefeuille ; désactivez pour les lui rendre (il faudra peut-être choisir à nouveau votre portefeuille par défaut).",
+  "native.bitcoinHandler.failed": "Le système n'a pas accepté la modification. Rien n'a été changé.",
+  "export.print": "Imprimer / Enregistrer en PDF",
+  "qr.nativeHint": "Pointez la caméra vers un code QR"
 }

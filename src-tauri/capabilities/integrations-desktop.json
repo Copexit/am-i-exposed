@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "integrations-desktop",
+  "description": "Desktop only: window.print() for Print / Save as PDF (macOS routes it through the webview print command)",
+  "platforms": ["linux", "macOS", "windows"],
+  "windows": ["main"],
+  "permissions": ["core:webview:allow-print"]
+}

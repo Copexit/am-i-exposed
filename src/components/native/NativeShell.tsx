@@ -18,6 +18,7 @@ import { crumbsFor, type Crumb } from "./breadcrumbs";
 import { topModal } from "./top-modal";
 import { SidebarHistory } from "./SidebarHistory";
 import { PrivacyScreenSetting, usePrivacyScreen } from "./PrivacyScreen";
+import { IntegrationsSettings, useNativeLinks } from "./Integrations";
 import { TipDetails } from "@/components/TipJar";
 import { COINOS_PAY_URL } from "@/lib/constants";
 import { SheetPanel } from "./SheetPanel";
@@ -50,6 +51,12 @@ export function NativeShell({ children }: { children: ReactNode }) {
   const [supportOpen, setSupportOpen] = useState(false);
   usePrivacyScreen();
   useUpdateChecker();
+  // am-i-exposed://tx|address/... and opted-in bitcoin: links open a scan
+  useNativeLinks((hash) => {
+    setSettingsOpen(false);
+    if (window.location.pathname === "/") setHash(hash);
+    else router.push(`/#${hash}`);
+  });
   const updateOffer = useUpdateOffer();
   const [sidebar, setSidebar] = useState(true);
   const [findOpen, setFindOpen] = useState(false);
@@ -371,7 +378,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="flex-1 min-w-0 flex flex-col relative">
-          <div className="h-11 shrink-0 flex items-center gap-1 px-3 border-b border-hairline">
+          <div data-print-hide className="h-11 shrink-0 flex items-center gap-1 px-3 border-b border-hairline">
             {crumbs.length > 1 && (
               <span className="sm:hidden">
                 <ToolbarButton label={t("native.toolbar.up", { defaultValue: "Up" })} onClick={() => (settingsOpen ? setSettingsOpen(false) : go(crumbs[crumbs.length - 2]!.href!))}>
@@ -418,7 +425,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
         </div>
       </div>
 
-      <div className="hidden sm:block">
+      <div data-print-hide className="hidden sm:block">
         <StatusBar onOpenSettings={() => setSettingsOpen(true)} update={updateOffer?.version ?? null} />
       </div>
       <nav aria-label={t("common.mainNavigation", { defaultValue: "Main navigation" })} className="native-tabbar sm:hidden shrink-0 grid grid-cols-5 border-t border-hairline bg-surface-1">
@@ -667,6 +674,7 @@ function SettingsPane({ onClose, onSupport }: { onClose: () => void; onSupport: 
         {/* Where lookups go: the setting that matters most, first */}
         <NativeBackendSettings />
         <PrivacyScreenSetting />
+        <IntegrationsSettings />
         <UpdatesSetting />
         <Suspense fallback={<div className="h-48" aria-busy="true" />}>
           <SettingsBody onClose={onClose} />

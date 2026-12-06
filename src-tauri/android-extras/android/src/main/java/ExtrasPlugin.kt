@@ -2,13 +2,18 @@ package exposed.ami.extras
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Base64
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
+import android.webkit.WebView
 import androidx.core.content.FileProvider
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -44,6 +49,12 @@ class DownloadArgs {
     var sha256: String = ""
     /** socks5:// or socks5h:// host:port, as configured in the app; absent: direct */
     var proxy: String? = null
+}
+
+@InvokeArg
+class ClipArgs {
+    /** ClipDescription timestamp returned by clipmark */
+    var stamp: Long = 0
 }
 
 /** Only this repository's release files are downloaded. */
@@ -209,6 +220,78 @@ class ExtrasPlugin(private val activity: Activity) : Plugin(activity) {
             activity.startActivity(intent)
             invoke.resolve(ret)
         }
+    }
+
+    /** bitcoin: link from the activity alias (exposed.ami.app.BitcoinUriHandler), until the page takes it */
+    private var pendingLink: String? = null
+
+    override fun load(webView: WebView) {
+        super.load(webView)
+        takeLink(activity.intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        takeLink(intent)
+    }
+
+    private fun takeLink(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (intent.action == Intent.ACTION_VIEW && data.scheme.equals("bitcoin", ignoreCase = true)) {
+            pendingLink = data.toString()
+        }
+    }
+
+    /** The pending bitcoin: link, once (null when none). */
+    @Command
+    fun link(invoke: Invoke) {
+        val ret = JSObject()
+        ret.put("url", pendingLink)
+        pendingLink = null
+        invoke.resolve(ret)
+    }
+
+    /**
+     * Settings switch for bitcoin: links. The intent filter lives on an activity alias
+     * that the manifest declares disabled, so the app never registers for them unasked.
+     */
+    @Command
+    fun linkhandler(invoke: Invoke) {
+        val args = invoke.parseArgs(SecureArgs::class.java)
+        val state = if (args.on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        activity.packageManager.setComponentEnabledSetting(
+            ComponentName(activity.packageName, "exposed.ami.app.BitcoinUriHandler"),
+            state,
+            PackageManager.DONT_KILL_APP,
+        )
+        invoke.resolve()
+    }
+
+    private fun clipStamp(): Long {
+        if (Build.VERSION.SDK_INT < 26) return 0
+        val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        return cm.primaryClipDescription?.timestamp ?: 0
+    }
+
+    /** Timestamp of the clip just copied, from its description: the clip itself is never read. */
+    @Command
+    fun clipmark(invoke: Invoke) {
+        val ret = JSObject()
+        ret.put("stamp", clipStamp())
+        invoke.resolve(ret)
+    }
+
+    /** Clears the clipboard if it still holds the clip marked by clipmark (same timestamp). */
+    @Command
+    fun clipclear(invoke: Invoke) {
+        val args = invoke.parseArgs(ClipArgs::class.java)
+        val ret = JSObject()
+        val same = args.stamp != 0L && clipStamp() == args.stamp
+        if (same) {
+            val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
+        }
+        ret.put("cleared", same)
+        invoke.resolve(ret)
     }
 }
 

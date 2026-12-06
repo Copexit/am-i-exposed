@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "integrations-android",
+  "description": "Android only: native QR scanner (camera asked on first use), opt-in bitcoin: links (activity alias), clipboard clear after a copy (compares the clip's timestamp, never reads it)",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": [
+    "barcode-scanner:allow-scan",
+    "barcode-scanner:allow-cancel",
+    "barcode-scanner:allow-check-permissions",
+    "barcode-scanner:allow-request-permissions",
+    "android-extras:allow-link",
+    "android-extras:allow-linkhandler",
+    "android-extras:allow-clipmark",
+    "android-extras:allow-clipclear"
+  ]
+}
