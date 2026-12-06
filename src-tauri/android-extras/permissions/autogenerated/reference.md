@@ -218,6 +218,32 @@ Denies the linkhandler command without any pre-configured scope.
 <tr>
 <td>
 
+`android-extras:allow-progress`
+
+</td>
+<td>
+
+Enables the progress command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-progress`
+
+</td>
+<td>
+
+Denies the progress command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `android-extras:allow-protect`
 
 </td>

@@ -38,11 +38,10 @@ function detectPreferredLanguage(): SupportedLanguage {
       return stored as SupportedLanguage;
     }
   } catch { /* localStorage unavailable */ }
-  const nav = navigator.language?.split("-")[0];
-  if (nav && SUPPORTED_LANGUAGES.includes(nav as SupportedLanguage)) {
-    return nav as SupportedLanguage;
-  }
-  return "en";
+  // The first of the system's preferred languages that the app has (Android: the system list)
+  const prefs = navigator.languages?.length ? navigator.languages : [navigator.language];
+  const match = prefs.map((l) => l?.split("-")[0]).find((l) => SUPPORTED_LANGUAGES.includes(l as SupportedLanguage));
+  return (match as SupportedLanguage | undefined) ?? "en";
 }
 
 export { detectPreferredLanguage };

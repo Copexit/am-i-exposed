@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
 import tauriConf from "../../../src-tauri/tauri.conf.json";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
-import { androidInstaller, detectOs, downloadAndroidUpdate, installAndroidUpdate, installDesktopUpdate, nativeBundleType, openExternal } from "@/lib/platform";
+import { androidInstaller, detectOs, type DownloadProgress, downloadAndroidUpdate, installAndroidUpdate, installDesktopUpdate, nativeBundleType, openExternal } from "@/lib/platform";
 import {
   CHECK_INTERVAL_MS,
   LATEST_JSON_URL,
@@ -41,7 +41,7 @@ interface UpdateState {
   /** Installed by a store: the store updates the app, the in-app check is hidden */
   hidden: boolean;
   phase: "idle" | "working" | "permission" | "error";
-  progress: number | null;
+  progress: DownloadProgress | null;
 }
 
 let state: UpdateState = { latest: null, route: "none", bundle: null, hidden: false, phase: "idle", progress: null };
@@ -112,7 +112,7 @@ async function downloadApk(latest: LatestRelease): Promise<void> {
   if (!res.ok) throw new Error(`SHA256SUMS: HTTP ${res.status}`);
   const sha = hashFromSums(await res.text(), decodeURIComponent(apk.url.slice(apk.url.lastIndexOf("/") + 1)));
   if (!sha || sha !== apk.sha256) throw new Error("SHA256SUMS does not match latest.json");
-  await downloadAndroidUpdate(apk.url, sha);
+  await downloadAndroidUpdate(apk.url, sha, (progress) => update({ progress }));
 }
 
 async function applyUpdate(): Promise<void> {
@@ -168,6 +168,36 @@ export function UpdatePrompt() {
   );
 }
 
+const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
+
+/** Download progress under the update button: a bar, MB so far of the total, and the percent. */
+function DownloadBar({ p }: { p: DownloadProgress }) {
+  const { t } = useTranslation();
+  const percent = p.total ? Math.min(100, Math.round((p.done / p.total) * 100)) : null;
+  return (
+    <div className="space-y-1">
+      <div
+        role="progressbar"
+        aria-label={t("native.updates.working", { defaultValue: "Downloading..." })}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent ?? undefined}
+        className="h-1.5 overflow-hidden rounded-full bg-surface-1"
+      >
+        <div
+          className={`h-full rounded-full bg-bitcoin transition-[width] duration-300 ${percent === null ? "w-1/3 motion-safe:animate-pulse" : ""}`}
+          style={percent === null ? undefined : { width: `${percent}%` }}
+        />
+      </div>
+      <p className="num text-xs text-muted">
+        {percent === null
+          ? t("native.updates.progressSize", { done: mb(p.done), defaultValue: "{{done}} MB" })
+          : t("native.updates.progressBytes", { done: mb(p.done), total: mb(p.total!), percent, defaultValue: "{{done}} of {{total}} MB · {{percent}}%" })}
+      </p>
+    </div>
+  );
+}
+
 /** Quiet dot on the status bar version (desktop) and the Settings tab (phone). */
 export function UpdateDot({ className = "" }: { className?: string }) {
   return <span className={`size-1.5 rounded-full bg-bitcoin ${className}`} aria-hidden="true" />;
@@ -184,9 +214,7 @@ export function UpdatesSetting() {
   const version = offer?.version ?? "";
   const label =
     s.phase === "working"
-      ? s.progress !== null
-        ? t("native.updates.progress", { percent: Math.round(s.progress * 100), defaultValue: "Downloading... {{percent}}%" })
-        : t("native.updates.working", { defaultValue: "Downloading..." })
+      ? t("native.updates.working", { defaultValue: "Downloading..." })
       : s.route === "download"
         ? s.bundle === "deb"
           ? t("native.updates.downloadDeb", { defaultValue: "Download .deb" })
@@ -246,6 +274,7 @@ export function UpdatesSetting() {
             {s.phase === "working" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
             {label}
           </button>
+          {s.phase === "working" && s.progress && <DownloadBar p={s.progress} />}
         </div>
       )}
     </div>

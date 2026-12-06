@@ -367,7 +367,10 @@ export async function androidInstaller(): Promise<string | null> {
  * compiled into the app, installs it and the app relaunches. A failed check throws and
  * the current version keeps running. False: no newer version found.
  */
-export async function installDesktopUpdate(onProgress?: (fraction: number | null) => void): Promise<boolean> {
+/** Bytes of an update download so far, and its size when the server sent it. */
+export type DownloadProgress = { done: number; total: number | null };
+
+export async function installDesktopUpdate(onProgress?: (p: DownloadProgress) => void): Promise<boolean> {
   const { check } = await import("@tauri-apps/plugin-updater");
   const proxy = await resolvedProxy();
   const update = await check(proxy ? { proxy } : undefined);
@@ -378,7 +381,7 @@ export async function installDesktopUpdate(onProgress?: (fraction: number | null
     if (e.event === "Started") total = e.data.contentLength ?? 0;
     else if (e.event === "Progress") {
       done += e.data.chunkLength;
-      onProgress?.(total ? done / total : null);
+      onProgress?.({ done, total: total || null });
     }
   });
   // Windows: the installer already closed the app. macOS and Linux: start the new version.
@@ -392,9 +395,19 @@ export async function installDesktopUpdate(onProgress?: (fraction: number | null
  * proxy when set, and rejected unless its SHA-256 matches. Streaming in Kotlin keeps a
  * 50 MB file out of the webview's memory and the IPC bridge.
  */
-export async function downloadAndroidUpdate(url: string, sha256: string): Promise<void> {
+export async function downloadAndroidUpdate(url: string, sha256: string, onProgress?: (p: DownloadProgress) => void): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
-  await invoke("plugin:android-extras|download", { url, sha256, proxy: await resolvedProxy() });
+  const id = setInterval(() => {
+    void invoke<{ done: number; total: number }>("plugin:android-extras|progress").then(
+      (p) => onProgress?.({ done: p.done, total: p.total > 0 ? p.total : null }),
+      () => {},
+    );
+  }, 500);
+  try {
+    await invoke("plugin:android-extras|download", { url, sha256, proxy: await resolvedProxy() });
+  } finally {
+    clearInterval(id);
+  }
 }
 
 /**

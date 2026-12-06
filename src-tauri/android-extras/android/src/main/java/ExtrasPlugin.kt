@@ -316,6 +316,18 @@ class ExtrasPlugin(private val activity: Activity) : Plugin(activity) {
      * (the host name is resolved by the proxy, as with socks5h), and keeps it only if its
      * SHA-256 matches. Streamed to disk: the APK never passes through the webview.
      */
+    /** Bytes of the update download so far, and its size (-1 unknown), for the progress bar. */
+    @Volatile private var dlDone = 0L
+    @Volatile private var dlTotal = -1L
+
+    @Command
+    fun progress(invoke: Invoke) {
+        val ret = JSObject()
+        ret.put("done", dlDone)
+        ret.put("total", dlTotal)
+        invoke.resolve(ret)
+    }
+
     @Command
     fun download(invoke: Invoke) {
         val args = invoke.parseArgs(DownloadArgs::class.java)
@@ -325,6 +337,8 @@ class ExtrasPlugin(private val activity: Activity) : Plugin(activity) {
         }
         Thread {
             val file = updateFile()
+            dlDone = 0L
+            dlTotal = -1L
             try {
                 file.parentFile?.mkdirs()
                 file.delete()
@@ -349,6 +363,7 @@ class ExtrasPlugin(private val activity: Activity) : Plugin(activity) {
                 val digest = MessageDigest.getInstance("SHA-256")
                 try {
                     if (conn.responseCode != 200) throw java.io.IOException("HTTP ${conn.responseCode}")
+                    dlTotal = conn.contentLengthLong
                     conn.inputStream.use { input ->
                         file.outputStream().use { out ->
                             val buf = ByteArray(64 * 1024)
@@ -357,6 +372,7 @@ class ExtrasPlugin(private val activity: Activity) : Plugin(activity) {
                                 if (n < 0) break
                                 digest.update(buf, 0, n)
                                 out.write(buf, 0, n)
+                                dlDone += n
                             }
                         }
                     }
@@ -399,7 +415,10 @@ class ExtrasPlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         val uri = FileProvider.getUriForFile(activity, activity.packageName + ".extras.share", file)
-        val intent = Intent(Intent.ACTION_VIEW)
+        // INSTALL_PACKAGE, not VIEW: only the system installer takes it, so no "open with" chooser
+        // listing other apps that claim .apk files
+        @Suppress("DEPRECATION")
+        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE)
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         ret.put("needsPermission", false)

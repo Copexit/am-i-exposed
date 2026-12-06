@@ -13,6 +13,7 @@
     "android-extras:allow-tick",
     "android-extras:allow-installer",
     "android-extras:allow-download",
+    "android-extras:allow-progress",
     "android-extras:allow-install",
     "android-extras:allow-unwrap",
     "android-extras:allow-authenticate",
