@@ -572,6 +572,7 @@ export async function electrumFetch(url: string, init: RequestInit | undefined, 
     throw new TypeError(e instanceof Error ? e.message : String(e));
   });
   if (!signal) return work;
+  work.catch(() => {}); // an abort wins the race; the late failure is nobody's to handle
   return Promise.race([
     work,
     new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true })),
