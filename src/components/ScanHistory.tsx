@@ -149,7 +149,7 @@ export const ScanHistory = memo(function ScanHistory({
       className="w-full max-w-2xl"
     >
       {/* Tab bar */}
-      <div className="flex items-center justify-between gap-2 mb-2 px-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-2 px-1">
         <div ref={tabListRef} className="flex items-center gap-3" role="tablist" aria-label={t("history.tabs", { defaultValue: "Scan history tabs" })} onKeyDown={handleTabKeyDown}>
           <HistoryTab id="tab-recent" label={t("history.recent", { defaultValue: "Recent" })} icon={Clock} isActive={tab === "recent"} panelId="panel-recent" count={scans.length} onClick={() => setTab("recent")} />
           {(bookmarks.length > 0 || onExportBookmarks) && (
