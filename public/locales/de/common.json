@@ -4009,7 +4009,7 @@
   "native.torScreen.title": "Verbindung zu Tor",
   "native.torScreen.titleFailed": "Tor ist nicht verbunden",
   "native.torScreen.desc": "Abfragen warten, bis Tor bereit ist, damit nichts dieses Gerät außerhalb von Tor verlässt. Die erste Verbindung kann bis zu einer Minute dauern, spätere Starts nur Sekunden.",
-  "native.torScreen.failedDesc": "Prüfe die Internetverbindung. Tor wird alle 10 Sekunden erneut versucht, und bis dahin wird nichts außerhalb von Tor gesendet.",
+  "native.torScreen.failedDesc": "Prüfe die Internetverbindung. Tor wird alle 10 Sekunden erneut versucht; Abfragen warten darauf und gehen nie direkt hinaus.",
   "native.torScreen.stageContact": "Kontakt zum Tor-Netzwerk",
   "native.torScreen.stageDirectory": "Netzwerkverzeichnis wird geladen",
   "native.torScreen.stageCircuit": "Privater Circuit wird aufgebaut",

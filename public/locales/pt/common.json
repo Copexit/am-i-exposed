@@ -4015,7 +4015,7 @@
   "native.torScreen.title": "A ligar ao Tor",
   "native.torScreen.titleFailed": "O Tor não está ligado",
   "native.torScreen.desc": "As consultas esperam que o Tor esteja pronto, por isso nada sai deste dispositivo fora do Tor. A primeira ligação pode demorar até um minuto; os arranques seguintes demoram segundos.",
-  "native.torScreen.failedDesc": "Verifica a ligação à internet. O Tor é tentado de novo a cada 10 segundos e nada é enviado fora do Tor entretanto.",
+  "native.torScreen.failedDesc": "Verifica a ligação à internet. O Tor é tentado de novo a cada 10 segundos; as consultas esperam por ele e nunca saem diretamente.",
   "native.torScreen.stageContact": "A contactar a rede Tor",
   "native.torScreen.stageDirectory": "A descarregar o diretório da rede",
   "native.torScreen.stageCircuit": "A criar um circuito privado",

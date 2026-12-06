@@ -87,7 +87,7 @@ export function TorConnecting() {
               <p className="text-sm text-muted leading-relaxed">
                 {failed
                   ? t("native.torScreen.failedDesc", {
-                      defaultValue: "Check the internet connection. Tor is retried every 10 seconds, and nothing is sent outside Tor meanwhile.",
+                      defaultValue: "Check the internet connection. Tor is retried every 10 seconds; lookups wait for it and never go out directly.",
                     })
                   : t("native.torScreen.desc", {
                       defaultValue: "Lookups wait until Tor is ready, so nothing leaves this device outside Tor. The first connection can take up to a minute; later starts take seconds.",

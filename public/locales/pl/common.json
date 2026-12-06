@@ -4273,7 +4273,7 @@
   "native.torScreen.title": "Łączenie z Tor",
   "native.torScreen.titleFailed": "Tor nie jest połączony",
   "native.torScreen.desc": "Zapytania czekają, aż Tor będzie gotowy, więc nic nie opuszcza tego urządzenia poza Torem. Pierwsze połączenie może potrwać do minuty, kolejne uruchomienia kilka sekund.",
-  "native.torScreen.failedDesc": "Sprawdź połączenie z internetem. Tor jest ponawiany co 10 sekund, a w tym czasie nic nie jest wysyłane poza Torem.",
+  "native.torScreen.failedDesc": "Sprawdź połączenie z internetem. Tor jest ponawiany co 10 sekund; zapytania na niego czekają i nigdy nie wychodzą bezpośrednio.",
   "native.torScreen.stageContact": "Łączenie z siecią Tor",
   "native.torScreen.stageDirectory": "Pobieranie katalogu sieci",
   "native.torScreen.stageCircuit": "Budowanie prywatnego obwodu",

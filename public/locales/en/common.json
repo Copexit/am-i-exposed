@@ -4009,7 +4009,7 @@
   "native.torScreen.title": "Connecting to Tor",
   "native.torScreen.titleFailed": "Tor is not connected",
   "native.torScreen.desc": "Lookups wait until Tor is ready, so nothing leaves this device outside Tor. The first connection can take up to a minute; later starts take seconds.",
-  "native.torScreen.failedDesc": "Check the internet connection. Tor is retried every 10 seconds, and nothing is sent outside Tor meanwhile.",
+  "native.torScreen.failedDesc": "Check the internet connection. Tor is retried every 10 seconds; lookups wait for it and never go out directly.",
   "native.torScreen.stageContact": "Contacting the Tor network",
   "native.torScreen.stageDirectory": "Downloading the network directory",
   "native.torScreen.stageCircuit": "Building a private circuit",
