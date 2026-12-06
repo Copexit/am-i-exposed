@@ -23,12 +23,12 @@ vi.mock("@/lib/api/detect-network", () => ({ detectAddressNetwork: vi.fn(async (
 // Echo the key so the test sees which translation was requested
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
 
-import { useWalletAnalysis } from "../useWalletAnalysis";
+import { activeWalletQuery, resetWalletStoreForTests, useWalletAnalysis } from "../useWalletAnalysis";
 
 // Key derivation is slow on a loaded machine
 vi.setConfig({ testTimeout: 20_000 });
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); resetWalletStoreForTests(); });
 
 // Bitcoin Core doc/descriptors.md example; valid checksum is #ml40v0wf
 const CORE_PKH =
@@ -118,4 +118,19 @@ describe("useWalletAnalysis gap limit", () => {
   it("hosted API: the saved default (5)", async () => { expect(await run()).toBe(5); });
   it("self-hosted API: the wallet standard (20)", async () => { local.api = true; expect(await run()).toBe(20); });
   it("rescan override wins", async () => { expect(await run(20)).toBe(20); });
+});
+
+describe("useWalletAnalysis outlives the Scan page", () => {
+  it("a scan's state survives the page unmounting and a new mount sees it", async () => {
+    const first = renderHook(() => useWalletAnalysis());
+    await act(async () => { await first.result.current.analyze(`${CORE_PKH}#ml40v0wq`); });
+    first.unmount();
+    // An error is not reattached; a remount still shows the same state
+    const second = renderHook(() => useWalletAnalysis());
+    expect(second.result.current.phase).toBe("error");
+    expect(second.result.current.query).toBe(`${CORE_PKH}#ml40v0wq`);
+    expect(activeWalletQuery()).toBeNull();
+    act(() => second.result.current.reset());
+    expect(second.result.current.phase).toBe("idle");
+  });
 });

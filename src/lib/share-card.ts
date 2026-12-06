@@ -1,3 +1,5 @@
+import { nativeShareFile } from "@/lib/platform";
+import { saveBlob } from "@/lib/download";
 import type { Grade } from "@/lib/types";
 import { GRADE_HEX } from "@/lib/constants";
 import { COLORS } from "@/lib/palette";
@@ -184,6 +186,8 @@ export async function generateShareCard(options: ShareCardOptions): Promise<Blob
 
 /** Hand a PNG to the Web Share sheet (mobile) or fall back to a download. */
 export async function sharePng(blob: Blob, filename: string): Promise<void> {
+  // Android app: the system share sheet (the webview has no Web Share)
+  if (await nativeShareFile(blob, filename)) return;
   if (navigator.share && navigator.canShare) {
     const shareData = { files: [new File([blob], filename, { type: "image/png" })] };
     if (navigator.canShare(shareData)) {
@@ -191,12 +195,5 @@ export async function sharePng(blob: Blob, filename: string): Promise<void> {
       return;
     }
   }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  await saveBlob(filename, blob);
 }

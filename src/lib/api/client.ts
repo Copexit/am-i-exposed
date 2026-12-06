@@ -1,6 +1,10 @@
 import { createCachedMempoolClient } from "./cached-client";
 import { createMempoolClient } from "./mempool";
+import { isElectrumUrl } from "./normalize-api-url";
 import type { NetworkConfig } from "@/lib/bitcoin/networks";
+import { withEntityPrefetch } from "@/lib/analysis/entity-filter/native-entity";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /** Timeout for hosted mempool.space (and Tor) */
 const HOSTED_TIMEOUT_MS = 15_000;
@@ -44,13 +48,16 @@ export function isLocalApi(url: string): boolean {
  * on large addresses). Hosted mempool.space keeps the default 15s timeout.
  */
 export function createApiClient(config: NetworkConfig, signal?: AbortSignal, { fresh = false } = {}) {
-  const local = isLocalApi(config.mempoolBaseUrl);
+  // Electrum servers build each answer from several calls (parent txs, headers): local timeouts
+  const local = isLocalApi(config.mempoolBaseUrl) || isElectrumUrl(config.mempoolBaseUrl);
   const timeoutMs = local ? LOCAL_TIMEOUT_MS : HOSTED_TIMEOUT_MS;
   const retryTimeouts = !local;
   // `fresh`: bypass the response cache (a saved wallet's quick refresh needs current data)
-  return fresh
+  const client = fresh
     ? createMempoolClient(config.mempoolBaseUrl, { signal, timeoutMs, retryTimeouts })
     : createCachedMempoolClient(config.mempoolBaseUrl, undefined, { signal, timeoutMs, retryTimeouts });
+  // Native apps: full entity data is looked up in Rust, in one batch per response
+  return IS_NATIVE ? withEntityPrefetch(client) : client;
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;

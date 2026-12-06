@@ -6,7 +6,7 @@ HOST="am-i.exposed"
 URLS=(
   "https://$HOST/"
   "https://$HOST/guide/"
-  "https://$HOST/setup-guide/"
+  "https://$HOST/install/"
 )
 
 echo "Submitting ${#URLS[@]} URLs to IndexNow..."

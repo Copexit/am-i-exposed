@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-boltzmann-cancel"
+description = "Enables the boltzmann_cancel command without any pre-configured scope."
+commands.allow = ["boltzmann_cancel"]
+
+[[permission]]
+identifier = "deny-boltzmann-cancel"
+description = "Denies the boltzmann_cancel command without any pre-configured scope."
+commands.deny = ["boltzmann_cancel"]

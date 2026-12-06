@@ -100,7 +100,7 @@ export function BookmarkButton({ query, inputType, grade, score }: BookmarkButto
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            className="absolute right-0 top-full mt-2 z-50 w-64 rounded-lg border border-card-border bg-surface-elevated p-3 shadow-lg"
+            className="absolute left-0 lg:left-auto lg:right-0 top-full mt-2 z-50 w-64 rounded-lg border border-card-border bg-surface-elevated p-3 shadow-lg"
             role="dialog"
             aria-label={t("bookmark.privacyNote", { defaultValue: "Bookmarks persist in local storage. Clear anytime." })}
             onKeyDown={(e) => { if (e.key === "Escape") handlePrivacyDismiss(); }}
@@ -123,7 +123,7 @@ export function BookmarkButton({ query, inputType, grade, score }: BookmarkButto
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            className="absolute right-0 top-full mt-2 z-50 w-64 rounded-lg border border-card-border bg-surface-elevated p-3 shadow-lg"
+            className="absolute left-0 lg:left-auto lg:right-0 top-full mt-2 z-50 w-64 rounded-lg border border-card-border bg-surface-elevated p-3 shadow-lg"
             role="dialog"
             aria-label={t("bookmark.addLabel", { defaultValue: "Add a label (optional)" })}
             onKeyDown={(e) => { if (e.key === "Escape") handleLabelSkip(); }}

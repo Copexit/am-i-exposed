@@ -2,13 +2,13 @@
 
 import { useSyncExternalStore, useCallback } from "react";
 import { createLocalStorageStore } from "./createLocalStorageStore";
-import { normalizeApiUrl } from "@/lib/api/normalize-api-url";
+import { normalizeBackendUrl } from "@/lib/api/normalize-api-url";
 
 const store = createLocalStorageStore<string | null>(
   "ami-custom-api-url",
   null,
   // Validate protocol to prevent data:/javascript: URI injection from localStorage
-  (raw) => (raw ? normalizeApiUrl(raw) : null),
+  (raw) => (raw ? normalizeBackendUrl(raw) : null),
   (val) => val ?? "",
 );
 
@@ -21,7 +21,7 @@ export function useCustomApi() {
 
   const setCustomUrl = useCallback((url: string | null) => {
     if (url) {
-      store.set(normalizeApiUrl(url));
+      store.set(normalizeBackendUrl(url));
     } else {
       store.remove();
     }

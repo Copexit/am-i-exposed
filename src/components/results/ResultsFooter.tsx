@@ -51,7 +51,8 @@ export function ResultsFooter({
         )}
       </div>
 
-      <p className="text-xs text-muted/70 leading-relaxed">
+      {/* An own node's onion host is one 62-character word: let it wrap on phones */}
+      <p className="text-xs text-muted/70 leading-relaxed [overflow-wrap:anywhere]">
         {t("results.disclaimerStats", {
           findingCount: findingCount ?? result.findings.length,
           heuristicCount: checkCount ?? (inputType === "txid" ? TX_HEURISTIC_META.length : ADDRESS_HEURISTIC_META.length),
@@ -63,7 +64,7 @@ export function ResultsFooter({
         {t("results.disclaimerApi", {
           hostname: mempoolBaseUrl.startsWith("/")
             ? "local API"
-            : mempoolBaseUrl.includes("mempool.space")
+            : mempoolBaseUrl.includes("mempool.space") || mempoolBaseUrl.includes("mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion")
               ? "mempool.space"
               : (() => { try { return new URL(mempoolBaseUrl).hostname; } catch { return "custom API"; } })(),
           defaultValue: "API queries were sent to {{hostname}}.",

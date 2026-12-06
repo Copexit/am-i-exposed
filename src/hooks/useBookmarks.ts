@@ -187,7 +187,7 @@ export function useBookmarks() {
     const bookmarkData = store.getSnapshot().filter((b) => b.type !== "wallet" || (includeWallets && !b.locked));
     const graphData = savedGraphStore.getSnapshot();
     const workspace = { version: 1, bookmarks: bookmarkData, graphs: graphData };
-    downloadJson("am-i-exposed-workspace.json", JSON.stringify(workspace, null, 2));
+    void downloadJson("am-i-exposed-workspace.json", JSON.stringify(workspace, null, 2));
   }, []);
 
   /**

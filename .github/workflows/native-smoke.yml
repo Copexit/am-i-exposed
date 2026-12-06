@@ -1,0 +1,140 @@
+name: Native smoke
+
+# The real desktop binary (Linux debug build) under tauri-driver and Xvfb: launch,
+# passphrase (encrypted store), first-run backend window, a fixture backend served by the test, one scan to a
+# grade (e2e/smoke/tauri-driver.spec.ts). Too heavy for every PR (a full Tauri
+# build): weekly, by hand, and on PRs that touch the native side.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
+  pull_request:
+    paths:
+      - "src-tauri/**"
+      - "src/lib/platform.ts"
+      - "src/components/native/**"
+      - "e2e/smoke/**"
+      - "e2e/native/tauri-mock.ts"
+      - ".github/workflows/native-smoke.yml"
+
+concurrency:
+  group: native-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tauri-driver:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev webkit2gtk-driver xvfb
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: command -v tauri-driver || cargo install tauri-driver --locked
+
+      # Debug build: assets embedded like a release (frontendDist), no bundles, faster to compile
+      - run: pnpm tauri build --debug --no-bundle
+
+      - name: Smoke test
+        run: |
+          xvfb-run -a bash -c '
+            tauri-driver --port 4444 &
+            sleep 2
+            TAURI_APP="$PWD/src-tauri/target/debug/am-i-exposed" npx playwright test -c playwright.smoke.config.ts
+          '
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-smoke
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  # The same test on Windows (WebView2 through msedgedriver). The system keychain
+  # exists there, so no passphrase screen. macOS has no WebDriver for WKWebView.
+  tauri-driver-windows:
+    runs-on: windows-latest
+    # Not proven in CI yet: drop this once the job has passed
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: tauri-driver and the msedgedriver matching WebView2
+        shell: bash
+        run: |
+          command -v tauri-driver || cargo install tauri-driver --locked
+          cargo install --git https://github.com/chippers/msedgedriver-tool --locked
+          msedgedriver-tool.exe
+          ls msedgedriver.exe
+
+      - run: pnpm tauri build --debug --no-bundle
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          # Windows paths: msedgedriver gets the app path as is (Git Bash's /d/... is not one)
+          root="$(cygpath -w "$PWD")"
+          tauri-driver --port 4444 --native-driver "$root\\msedgedriver.exe" &
+          sleep 3
+          TAURI_APP="$root\\src-tauri\\target\\debug\\am-i-exposed.exe" npx playwright test -c playwright.smoke.config.ts
+
+      - name: Diagnose WebView2 start (on failure)
+        if: failure()
+        shell: bash
+        run: |
+          # "DevToolsActivePort file doesn't exist": does the app start and open its debug port on its own?
+          reg query "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv || true
+          ./msedgedriver.exe --version || true
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222" ./src-tauri/target/debug/am-i-exposed.exe > app.log 2>&1 &
+          pid=$!
+          sleep 20
+          curl -s --max-time 5 http://127.0.0.1:9222/json/version || echo "no debug port"
+          kill $pid 2>/dev/null && echo "app still running" || echo "app had exited"
+          cat app.log
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-smoke-windows
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14

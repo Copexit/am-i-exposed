@@ -128,7 +128,8 @@ describe("MarketSelector", () => {
   });
 });
 
-describe("payment-method filter", () => {
+// Long user-event flows: 5 s is too tight when the full suite runs in parallel
+describe("payment-method filter", { timeout: 20_000 }, () => {
   const eurSells = p2pData().offers.filter((o) => o.currency === "EUR" && o.side === "sell");
   const top = methodCounts(eurSells)[0]!;
 

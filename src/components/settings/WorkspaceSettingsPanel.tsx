@@ -93,7 +93,7 @@ export function WorkspaceSettingsPanel() {
 
   return (
     <div className="border-t border-card-border pt-3 space-y-2">
-      <p className="text-xs font-medium text-muted">
+      <p className="text-xs font-medium text-muted uppercase tracking-wider">
         {t("workspace.title", { defaultValue: "Workspace" })}
       </p>
       <p className="text-[11px] text-muted/70">

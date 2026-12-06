@@ -60,7 +60,7 @@ export function CacheSettingsPanel() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5">
           <Database size={12} className="text-muted" />
-          <span className="text-xs font-medium text-foreground uppercase tracking-wider">
+          <span className="text-xs font-medium text-muted uppercase tracking-wider">
             {t("settings.cacheTitle", { defaultValue: "API Cache" })}
           </span>
         </div>

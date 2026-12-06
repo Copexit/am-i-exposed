@@ -230,7 +230,8 @@ function TimelineChart({
                 {/* Role indicator */}
                 <Text
                   x={cx}
-                  y={cy + POINT_RADIUS + 12}
+                  // Above the point when below it would collide with the x-axis label
+                  y={cy + POINT_RADIUS + 12 > innerHeight - 2 ? cy - POINT_RADIUS - 5 : cy + POINT_RADIUS + 12}
                   textAnchor="middle"
                   fontSize={10}
                   fill={SVG_COLORS.muted}

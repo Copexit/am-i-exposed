@@ -37,6 +37,9 @@
 - **[spec-custom-api-endpoint.md](./spec-custom-api-endpoint.md)** - Custom mempool API URL feature
 - **[spec-before-you-send.md](./spec-before-you-send.md)** - PSBT and raw tx analysis before broadcast, QR/file input, opt-in broadcast (0.38.0)
 - **[plan-before-you-send.md](./plan-before-you-send.md)** - Task-by-task implementation plan for the spec above
+- **[desktop.md](./desktop.md)** - Desktop apps (Tauri): install, verify, backends, data on disk, development, release workflow
+- **[roadmap-native-apps.md](./roadmap-native-apps.md)** - Native feel and capabilities: app shell, web-only inventory, behavior conventions, Tauri plugins, what moves to Rust, phases N1-N6
+- **[plan-desktop-app.md](./plan-desktop-app.md)** - Native apps roadmap: Tauri desktop + Android wrapper, first-run backend window, release CI, then native compute, encrypted storage and watch-only PSBT
 - **[spec-observatory-p2p.md](./spec-observatory-p2p.md)** - Observatory P2P markets tab: RoboSats, Mostro and HodlHodl offers, premiums, venue health, volume (0.41.0)
 - **[superpowers/plans/2026-10-07-observatory-p2p.md](./superpowers/plans/2026-10-07-observatory-p2p.md)** - Task-by-task implementation plan for the spec above
 - **[spec-wallet-heuristics.md](./spec-wallet-heuristics.md)** - Wallet-level heuristics: post-mix and change merges, change exposure, peel chains, coin origins (0.41.0)

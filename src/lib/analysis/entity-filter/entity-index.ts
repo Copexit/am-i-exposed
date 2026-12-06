@@ -25,6 +25,19 @@ export interface EntityIndex {
 
 let entityIndexInstance: EntityIndex | null = null;
 
+/** A native full-data lookup result (name null: known from the Bloom filter only). */
+export interface NativeEntry {
+  name: string | null;
+  category: string | null;
+}
+
+/** Native apps: answers of the Rust full data, by normalized address (native-entity.ts). */
+let nativeFullCache: ReadonlyMap<string, NativeEntry | null> | null = null;
+
+export function setNativeFullCache(cache: ReadonlyMap<string, NativeEntry | null> | null): void {
+  nativeFullCache = cache;
+}
+
 // ───────────────── Hash and address helpers ─────────────────
 
 /**
@@ -177,6 +190,8 @@ function searchEntityIndex(address: string): number {
  * Returns the canonical entity name, or null if not found or index not loaded.
  */
 export function lookupEntityName(address: string): string | null {
+  const native = nativeFullCache?.get(normalizeAddress(address));
+  if (native !== undefined) return native?.name ?? null;
   const eid = searchEntityIndex(address);
   if (eid < 0 || !entityIndexInstance) return null;
   return entityIndexInstance.names[eid] ?? null;
@@ -187,6 +202,8 @@ export function lookupEntityName(address: string): string | null {
  * Returns "exchange", "mining", "gambling", etc., or null if not found.
  */
 export function lookupEntityCategory(address: string): string | null {
+  const native = nativeFullCache?.get(normalizeAddress(address));
+  if (native !== undefined) return native?.category ?? null;
   const eid = searchEntityIndex(address);
   if (eid < 0 || !entityIndexInstance) return null;
   return entityIndexInstance.categories[eid] ?? null;

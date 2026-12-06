@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "am-i-exposed",
+  "version": "../package.json",
+  "identifier": "exposed.ami.app",
+  "build": {
+    "frontendDist": "../out",
+    "devUrl": "http://localhost:3000",
+    "beforeDevCommand": "pnpm dev:desktop",
+    "beforeBuildCommand": "pnpm build:desktop"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "am-i.exposed",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 360,
+        "minHeight": 600,
+        "visible": false,
+        "decorations": false,
+        "backgroundColor": "#0a0a0a",
+        "dragDropEnabled": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self'",
+        "connect-src": "'self' ipc: http://ipc.localhost",
+        "img-src": "'self' data:",
+        "worker-src": "'self'",
+        "base-uri": "'self'",
+        "form-action": "'self'",
+        "object-src": "'none'"
+      },
+      "devCsp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'unsafe-inline' 'unsafe-eval'",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self'",
+        "connect-src": "'self' ipc: http://ipc.localhost ws://localhost:3000",
+        "img-src": "'self' data:",
+        "worker-src": "'self'",
+        "base-uri": "'self'",
+        "form-action": "'self'",
+        "object-src": "'none'"
+      },
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "Copexit",
+    "copyright": "MIT License",
+    "category": "Finance",
+    "shortDescription": "Bitcoin privacy scanner",
+    "longDescription": "Check how exposed a Bitcoin address, transaction or wallet is. Analysis runs locally; blockchain data comes from the backend you configure.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../public/data/entity-index.bin": "data/entity-index.bin"
+    },
+    "macOS": {
+      "infoPlist": "Info.plist"
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["am-i-exposed"] },
+      "mobile": [{ "scheme": ["am-i-exposed"], "appLink": false }]
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA5NjRBRDBFMjczQTkzQzkKUldUSmt6b25EcTFrQ2Q1VFpZbGxEUEhaRDZMaW5tR3FxbFpGaEk1dWs5UUlFbEZ2TUlqU3dpNGkK",
+      "endpoints": ["https://github.com/Copexit/am-i-exposed/releases/latest/download/latest.json"]
+    }
+  }
+}

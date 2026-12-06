@@ -13,19 +13,6 @@ export function TipJar() {
     if (typeof window === "undefined") return false;
     return window.matchMedia("(min-width: 1024px)").matches;
   });
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timerRef.current), []);
-
-  const handleCopy = async () => {
-    const ok = await copyToClipboard(COINOS_PAY_URL);
-    if (ok) {
-      setCopied(true);
-      clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
@@ -67,6 +54,33 @@ export function TipJar() {
           >
             <div className="px-4 pb-4 space-y-3">
               <div className="border-t border-card-border pt-3" />
+              <TipDetails />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
+/** QR, link and copy button: the tip jar's content (also the apps' Support dialog). */
+export function TipDetails() {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const handleCopy = async () => {
+    const ok = await copyToClipboard(COINOS_PAY_URL);
+    if (ok) {
+      setCopied(true);
+      clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
 
               <a
                 href={COINOS_PAY_URL}
@@ -111,10 +125,6 @@ export function TipJar() {
               <p className="text-center text-xs text-muted">
                 {t("common.v4v", { defaultValue: "Powered by Value4Value - no ads, no subscriptions, just voluntary support" })}
               </p>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
+                </div>
   );
 }

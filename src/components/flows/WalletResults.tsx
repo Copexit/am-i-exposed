@@ -8,6 +8,7 @@ import type { DescriptorParseResult, ScriptType } from "@/lib/bitcoin/descriptor
 import { RESCAN_GAP_LIMITS, type UtxoTraceResult, type SavedStatus } from "@/hooks/useWalletAnalysis";
 import { SavedScanBar } from "@/components/wallet/SavedScanBar";
 import { WalletBookmarkButton } from "@/components/wallet/WalletBookmarkButton";
+import { WalletWatchPanel } from "@/components/native/WalletWatch";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { GRADE_COLORS, GRADE_VAR, P2PKH_DUST_LIMIT } from "@/lib/constants";
 import { fmtN } from "@/lib/format";
@@ -23,6 +24,9 @@ import { WalletWorkspace } from "./WalletWorkspace";
 import { WalletLabelsContext } from "@/components/wallet/WalletLabels";
 import { matchLabels } from "@/lib/wallet/labels";
 import type { Bip329Record } from "@/lib/wallet/bip329";
+
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /** Find the worst privacy offender address for the highlight card. */
 function findWorstOffender(addressInfos: WalletAddressInfo[]): {
@@ -118,6 +122,8 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   return (
     <WalletLabelsContext.Provider value={labels}>
     <FlowShell className="py-6 sm:py-10 space-y-10" testId="wallet-results">
+      {/* The scan's own actions (saved, bookmark, watch) sit together above the verdict */}
+      <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
         <NewScanLink onBack={onBack} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -128,6 +134,25 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
             <WalletBookmarkButton input={query} scriptType={descriptor.scriptType} grade={result.grade} score={result.score} snapshotKey={snapshotKey ?? null} />
           )}
         </div>
+      </div>
+      {IS_NATIVE && saved && snapshotKey && query && (
+        <WalletWatchPanel
+          id={snapshotKey}
+          input={query}
+          scriptType={descriptor.scriptType}
+          network={network}
+          txids={() => [...new Set(addressInfos.flatMap((i) => i.txs.map((tx) => tx.txid)))]}
+        />
+      )}
+      {/* An incomplete scan is not saved, so it cannot be watched: say why instead of hiding the switch */}
+      {IS_NATIVE && !saved && query && onFullRescan && result.findings.some((f) => f.id === "wallet-scan-partial") && (
+        <p className="text-[13px] text-muted">
+          {t("native.watch.needsComplete", { defaultValue: "Some addresses could not be fetched, so this scan was not saved and cannot be watched." })}{" "}
+          <button type="button" onClick={onFullRescan} className="underline underline-offset-2 text-foreground hover:text-bitcoin cursor-pointer">
+            {t("native.watch.scanAgain", { defaultValue: "Scan again" })}
+          </button>
+        </p>
+      )}
       </div>
 
       {/* Verdict band */}
@@ -228,7 +253,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
           )}
         </div>
         <aside className="lg:col-span-4 lg:sticky lg:top-24 rounded-xl border border-hairline p-5 space-y-4">
-          <span className="eyebrow">{t("flows.auditScope", { defaultValue: "Audit scope" })}</span>
+          <p className="eyebrow">{t("flows.auditScope", { defaultValue: "Audit scope" })}</p>
           <dl className="space-y-2.5 text-sm">
             <ScopeRow label={t("flows.receiveChain", { defaultValue: "Receive chain" })} value={fmtN(descriptor.receiveAddresses.length)} />
             <ScopeRow label={t("flows.changeChain", { defaultValue: "Change chain" })} value={fmtN(descriptor.changeAddresses.length)} />

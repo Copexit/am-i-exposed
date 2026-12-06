@@ -5,10 +5,14 @@
  * Falls back to an in-memory Map when IndexedDB is unavailable (incognito, SSR).
  *
  * DB: "aie-cache", version 1, single object store "responses" (keyPath: "key").
+ * Native apps: the encrypted store's "cache" namespace instead (same entries, as JSON).
  */
 
 import { getAnalysisSettings } from "@/lib/analysis/settings";
+import { nativeStore } from "@/lib/platform";
 import type { BackendChain, ChainStore } from "./backend-network";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 const DB_NAME = "aie-cache";
 const DB_VERSION = 1;
@@ -16,6 +20,8 @@ const STORE_NAME = "responses";
 const MAX_ENTRIES = 10_000;
 /** Percentage of entries to evict when max is exceeded. */
 const EVICT_RATIO = 0.2;
+/** Namespace of the encrypted store (native apps) */
+const NATIVE_NS = "cache";
 
 interface CacheEntry {
   key: string;
@@ -122,7 +128,9 @@ function fallbackPut(key: string, value: unknown, ttlMs?: number): void {
  */
 export async function idbGet<T>(key: string): Promise<T | undefined> {
   try {
-    const entry = await withStore<CacheEntry | undefined>(
+    const entry = IS_NATIVE
+      ? await nativeStore.get(NATIVE_NS, key).then((raw) => (raw === null ? undefined : (JSON.parse(raw) as CacheEntry)))
+      : await withStore<CacheEntry | undefined>(
       "readonly",
       (store) => store.get(key),
     );
@@ -155,6 +163,11 @@ export async function idbPut(
     expiresAt: ttlMs ? now + ttlMs : 0,
   };
 
+  if (IS_NATIVE) {
+    await nativeStore.write(NATIVE_NS, [[key, JSON.stringify(entry)]]).catch(() => fallbackPut(key, value, ttlMs));
+    if (Math.random() < 0.05) await nativeStore.evict(NATIVE_NS, MAX_ENTRIES).catch(() => {});
+    return;
+  }
   try {
     await withStore("readwrite", (store) => store.put(entry));
     // Check count periodically (not every write - count is async)
@@ -184,6 +197,7 @@ export async function idbPut(
  */
 export async function idbDelete(key: string): Promise<void> {
   try {
+    if (IS_NATIVE) return await nativeStore.write(NATIVE_NS, [[key, null]]);
     await withStore("readwrite", (store) => store.delete(key));
   } catch {
     fallbackMap?.delete(key);
@@ -195,6 +209,11 @@ export async function idbDelete(key: string): Promise<void> {
  * This leaves no forensic trace (no empty DB shell).
  */
 export async function idbClear(): Promise<void> {
+  if (IS_NATIVE) {
+    await nativeStore.clear(NATIVE_NS).catch(() => {});
+    fallbackMap?.clear();
+    return;
+  }
   // Close existing connection first
   if (dbPromise) {
     try {
@@ -222,6 +241,7 @@ export async function idbClear(): Promise<void> {
  */
 export async function idbCount(): Promise<number> {
   try {
+    if (IS_NATIVE) return await nativeStore.count(NATIVE_NS);
     return await withStore("readonly", (store) => store.count());
   } catch {
     return fallbackMap?.size ?? 0;
@@ -234,6 +254,7 @@ export async function idbCount(): Promise<number> {
  */
 export async function idbEvict(maxEntries: number): Promise<number> {
   try {
+    if (IS_NATIVE) return await nativeStore.evict(NATIVE_NS, maxEntries);
     const db = await openDb();
     const count = await withStore<number>("readonly", (store) => store.count());
     if (count <= maxEntries) return 0;

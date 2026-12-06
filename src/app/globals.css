@@ -387,6 +387,9 @@ html[data-theme="light"] textarea:focus-visible {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--bitcoin) 20%, transparent);
 }
 
+/* App dialogs take focus themselves on open (screen readers, Tab order): no ring on the panel */
+[role="dialog"][tabindex="-1"]:focus-visible { outline: none; }
+
 select:focus-visible {
   outline: 3px solid var(--bitcoin);
   outline-offset: 2px;
@@ -434,12 +437,6 @@ select:focus-visible {
   color: var(--foreground);
 }
 
-@property --border-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-
 /* Observatory: values and sections fade in instead of popping. */
 /* P2P depth wall draw-in, left to right (used with motion-safe: only). */
 @keyframes p2p-wall-in {
@@ -456,12 +453,6 @@ select:focus-visible {
 @keyframes obs-breathe {
   0%, 100% { opacity: 0.5; transform: scale(1); }
   60% { opacity: 0; transform: scale(2.4); }
-}
-
-@keyframes border-rotate {
-  to {
-    --border-angle: 360deg;
-  }
 }
 
 /* Noise texture overlay for premium film-grain effect */
@@ -492,3 +483,119 @@ body::after {
     display: none;
   }
 }
+
+/*
+ * Native apps (Tauri): html[data-native] is set pre-paint only in native builds
+ * (src/lib/platform.ts NATIVE_PREPAINT), so none of this reaches the website.
+ * Conventions of an installed app: the window never scrolls (panes do), the
+ * interface does not select or drag, buttons use the arrow cursor, system font.
+ */
+html[data-native] {
+  --header-h: 0px;
+  /* Toolbar (44px) + status bar (26px): full-height views (graph) subtract it like the web privacy notice */
+  --notice-h: 70px;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html[data-native] body {
+  height: 100%;
+  min-height: 0;
+  /* clip, not hidden: a hidden box still scrolls from code (scrollIntoView on a
+     result section shifted the whole shell up on Android) */
+  overflow: clip;
+  overscroll-behavior: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Cantarell, Roboto, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+/* Film grain is a web flourish */
+html[data-native] body::after { display: none; }
+/* The only scroll container: the content pane */
+/* Own title bar (desktop, decorations off): window buttons on Linux and Windows. macOS
+   keeps its native buttons, floated over the top left (tauri.macos.conf.json
+   trafficLightPosition), so the sidebar and a collapsed layout leave them room. */
+.native-window-controls, .native-drag-strip { display: none; }
+html[data-native][data-os="linux"] .native-window-controls,
+html[data-native][data-os="windows"] .native-window-controls { display: flex; }
+html[data-native][data-os="linux"] .native-titlebar,
+html[data-native][data-os="windows"] .native-titlebar { padding-right: 8.75rem; }
+html[data-native]:is([data-os="linux"], [data-os="windows"], [data-os="macos"]):has([aria-modal="true"]) .native-drag-strip { display: block; }
+html[data-native][data-os="macos"] .native-sidebar { padding-top: 2.75rem; }
+html[data-native][data-os="macos"] .native-collapsed .native-titlebar { padding-left: 5rem; }
+@media (max-width: 639px) {
+  html[data-native][data-os="macos"] .native-titlebar { padding-left: 5rem; }
+}
+
+html[data-native] .native-pane {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+html[data-native] [id] { scroll-margin-top: 64px; }
+/* Data and reading text stay selectable */
+html[data-native] :is(input, textarea, [contenteditable="true"], pre, code, kbd, .num, .font-mono, .selectable, article, [data-selectable], p, li, td, dd) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+html[data-native] :is(button, [role="button"], [role="tab"], [role="radio"], [role="menuitem"], nav, label) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* Arrow cursor on controls, as on every desktop OS; the hand stays for links that leave the app */
+html[data-native] :is(button, [role="button"], [role="tab"], [role="radio"], select, summary, label, .cursor-pointer) {
+  cursor: default;
+}
+html[data-native] a[href^="http"] { cursor: pointer; }
+/* Nothing in the interface drags (files are dropped onto the app, not dragged out of it) */
+html[data-native] :is(img, svg, a) { -webkit-user-drag: none; }
+html[data-native] .native-noscroll-anchor { overflow-anchor: none; }
+/* Windows and Linux: thin scrollbars that do not shift the layout; macOS keeps its overlay bars */
+html[data-native]:not([data-os="macos"]) ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-native]:not([data-os="macos"]) ::-webkit-scrollbar-thumb {
+  background: var(--card-border);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 5px;
+}
+/* The toolbar shows the location: the page's own web breadcrumb would repeat it */
+html[data-native] [data-web-crumbs] { display: none; }
+/* Android draws edge to edge: keep the app bar and tab bar clear of the status and gesture bars */
+/* Pinned to the window: no scroll of an ancestor can move the shell */
+html[data-native] .native-shell { position: fixed; inset: 0; height: auto; }
+html[data-native] .native-shell { padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+html[data-native] .native-tabbar { padding-bottom: env(safe-area-inset-bottom); }
+/* Desktop layout on a phone (landscape): the status bar keeps clear of the gesture handle */
+html[data-native] .native-statusbar { height: calc(26px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); }
+/* Bottom toasts sit above the phone tab bar (about 60px high), not on top of it */
+@media (max-width: 639px) {
+  html[data-native] .toast-bottom { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+}
+/* Full-screen overlays stay clear of the status bar (bottom sheets pad their own bottom) */
+html[data-native] .native-safe-top { padding-top: env(safe-area-inset-top); }
+/* The toolbar (crumbs, Up) is the app's navigation: web "New scan" links go */
+html[data-native] [data-web-nav] { display: none; }
+/* Phones: the Scan tab is one tap away, no second scan field above a result */
+@media (max-width: 639px) {
+  html[data-native] [data-phone-app-hide] { display: none; }
+}
+/* Print / Save as PDF of a result (desktop apps): the report only, no app chrome, in the
+   light palette (printReport sets data-theme="light" while the dialog is open) */
+@media print {
+  html[data-native], html[data-native] body { height: auto; overflow: visible; background: #fff; }
+  html[data-native] :is(.native-shell, .native-shell > div, .native-shell > div > div, .native-pane) {
+    position: static; display: block; height: auto; min-height: 0; overflow: visible; padding: 0; border: 0;
+  }
+  html[data-native] :is(nav, [data-print-hide], #analyst, #services) { display: none !important; }
+  html[data-native] * {
+    box-shadow: none !important; backdrop-filter: none !important; animation: none !important; transition: none !important;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  html[data-native] #results-panel { opacity: 1 !important; }
+  html[data-native] [data-finding-id] { break-inside: avoid-page; }
+}
+/* Android QR scan: the native camera preview is drawn under the webview, which only shows the scan frame */
+html[data-qr-native], html[data-qr-native] body { background: transparent !important; }
+html[data-qr-native] body > :not(#qr-native-overlay) { visibility: hidden; }

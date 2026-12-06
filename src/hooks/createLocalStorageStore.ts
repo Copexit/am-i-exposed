@@ -1,3 +1,5 @@
+import { storage } from "@/lib/platform";
+
 /**
  * Factory for creating a localStorage-backed store compatible with
  * React's useSyncExternalStore. Handles caching for referential
@@ -15,7 +17,7 @@ export function createLocalStorageStore<T>(
   function getSnapshot(): T {
     let stored: string;
     try {
-      stored = localStorage.getItem(key) ?? "";
+      stored = storage.getItem(key) ?? "";
     } catch {
       return defaultValue;
     }
@@ -42,7 +44,7 @@ export function createLocalStorageStore<T>(
   /** Persist a value. Returns false (and changes nothing) when storage is full or unavailable. */
   function set(value: T): boolean {
     try {
-      localStorage.setItem(key, serialize(value));
+      storage.setItem(key, serialize(value));
     } catch {
       return false;
     }
@@ -54,7 +56,7 @@ export function createLocalStorageStore<T>(
 
   function remove(): void {
     try {
-      localStorage.removeItem(key);
+      storage.removeItem(key);
     } catch {
       /* private browsing */
     }

@@ -8,6 +8,7 @@ import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { DerivedAddress, ScriptType } from "@/lib/bitcoin/descriptor";
 import type { MempoolClient } from "@/lib/api/mempool";
 import { ApiError } from "@/lib/api/fetch-with-retry";
+import { abortSignalAny, abortSignalTimeout } from "@/lib/abort-signal";
 
 /** Max UTXO txids to trace (prevents explosion on large wallets). */
 export const MAX_UTXO_TRACES = 50;
@@ -178,7 +179,9 @@ export async function scanChain(
 
     // Rate limit for hosted APIs - skip delay on cache hits (IDB reads < 10ms)
     if (!isLocal && !wasCacheHit && consecutiveUnused < gapLimit) {
-      await pause(fetchCount <= BURST_SIZE ? BURST_GAP_MS : SUSTAIN_DELAY_MS);
+      // The bucket refills while the requests run too (seconds each over Tor): wait only the rest
+      const spent = performance.now() - t0;
+      await pause(fetchCount <= BURST_SIZE ? BURST_GAP_MS : Math.max(0, SUSTAIN_DELAY_MS - spent));
     }
   }
 
@@ -241,9 +244,12 @@ export async function traceWalletTxs(
   txs: Map<string, MempoolTransaction>,
   api: MempoolClient,
   signal: AbortSignal,
-  { depth, minSats, concurrency, barrier }: { depth: number; minSats: number; concurrency: number; barrier?: EntityBarrierCheck },
+  { depth, minSats, concurrency, barrier, budgetMs }: { depth: number; minSats: number; concurrency: number; barrier?: EntityBarrierCheck; budgetMs?: number },
   onTraced: (traced: number) => void,
 ): Promise<Map<string, UtxoTraceResult>> {
+  // Only the graph uses these traces (never the grade): past the budget the rest show unexpanded.
+  // ponytail: one fixed budget for every backend; scale it by backend speed if 2 min proves short on a fast node
+  if (budgetMs) signal = abortSignalAny([signal, abortSignalTimeout(budgetMs)]);
   const queue = [...txs.entries()];
   const results = new Map<string, UtxoTraceResult>();
   let traced = 0;
@@ -252,11 +258,17 @@ export async function traceWalletTxs(
     for (let next = queue.shift(); next && !signal.aborted; next = queue.shift()) {
       const [txid, tx] = next;
       try {
-        const [bwResult, fwResult, outspends] = await Promise.all([
+        // Raced against the signal: a request that ignores it must not hold the phase past the budget
+        const stopped = new Promise<never>((_, reject) => {
+          if (signal.aborted) reject(signal.reason);
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+        stopped.catch(() => {}); // settled by the race, or after it
+        const [bwResult, fwResult, outspends] = await Promise.race([stopped, Promise.all([
           traceBackward(tx, depth, minSats, api, signal, undefined, undefined, barrier),
           traceForward(tx, depth, minSats, api, signal, undefined, undefined, undefined, barrier),
           api.getTxOutspends(txid).catch(() => [] as MempoolOutspend[]),
-        ]);
+        ])]);
         results.set(txid, { tx, backward: bwResult.layers, forward: fwResult.layers, outspends });
       } catch {
         // Failed trace - root will appear without pre-expansion

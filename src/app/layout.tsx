@@ -1,15 +1,15 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { NetworkProvider } from "@/context/NetworkContext";
 import { SkipLink } from "@/components/chrome/SkipLink";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import { LangAttributeSync } from "@/lib/i18n/LangAttributeSync";
-import { SiteHeader } from "@/components/chrome/SiteHeader";
-import { SiteFooter } from "@/components/chrome/SiteFooter";
-import { PrivacyNotice } from "@/components/chrome/PrivacyNotice";
 import { DARK_COLORS, LIGHT_COLORS } from "@/lib/palette";
-import { MempoolDownDialog, NetworkUnverifiedNotice } from "@/components/MempoolDownDialog";
+import { AppShell } from "@/components/chrome/AppShell";
+import { NATIVE_PREPAINT } from "@/lib/platform";
 import "./globals.css";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -20,6 +20,9 @@ const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
+
+// Native: draw under the system bars (Android edge to edge); the shell pads with safe-area insets
+export const viewport: Viewport = IS_NATIVE ? { width: "device-width", initialScale: 1, viewportFit: "cover" } : { width: "device-width", initialScale: 1 };
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://am-i.exposed"),
@@ -71,13 +74,17 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning {...(IS_NATIVE ? { "data-native": "" } : {})}>
       <head>
-        <meta
-          httpEquiv="Content-Security-Policy"
-          content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https: http://*.onion http://localhost:* http://127.0.0.1:* http://*.local:*; img-src 'self' data:; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
-        />
+        {/* Native: the CSP comes from src-tauri/tauri.conf.json (Tauri adds the inline script hashes) */}
+        {!IS_NATIVE && (
+          <meta
+            httpEquiv="Content-Security-Policy"
+            content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https: http://*.onion http://localhost:* http://127.0.0.1:* http://*.local:*; img-src 'self' data:; worker-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+          />
+        )}
         <meta name="referrer" content="no-referrer" />
+        {IS_NATIVE && <script dangerouslySetInnerHTML={{ __html: NATIVE_PREPAINT }} />}
         <meta name="theme-color" content={DARK_COLORS.background} id="meta-theme-color" />
         {/* Pre-paint theme (mirrors useTheme): stored "light"/"dark", else the OS preference. */}
         <script dangerouslySetInnerHTML={{ __html: `(function(){try{var s=localStorage.getItem("ami-theme");if(s==="light"||(s!=="dark"&&typeof matchMedia==="function"&&matchMedia("(prefers-color-scheme: light)").matches)){document.documentElement.dataset.theme="light";var m=document.getElementById("meta-theme-color");if(m)m.content="${LIGHT_COLORS.background}"}}catch(e){}})()` }} />
@@ -129,15 +136,7 @@ export default function RootLayout({
           <SkipLink />
           <LangAttributeSync />
           <NetworkProvider>
-            <SiteHeader />
-            {/* Phones show the privacy notice in flow; md+ keeps it in the sticky header. */}
-            <div className="md:hidden"><PrivacyNotice inFlow /></div>
-            <main id="main-content" className="flex-1 flex flex-col">
-              {children}
-            </main>
-            <SiteFooter />
-            <MempoolDownDialog />
-            <NetworkUnverifiedNotice />
+            <AppShell>{children}</AppShell>
           </NetworkProvider>
         </I18nProvider>
       </body>

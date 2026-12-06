@@ -42,7 +42,8 @@ export function DeepAnalysisAddress({
         </motion.div>
       )}
       {addressTxs && addressTxs.length >= 3 && (
-        <motion.div {...fadeUpVariants} transition={fadeUpTransition(0.46)} className="w-full">
+        // The timeline renders nothing with fewer than two fingerprint snapshots: no empty card then
+        <motion.div {...fadeUpVariants} transition={fadeUpTransition(0.46)} className="w-full [&:not(:has(h3))]:hidden">
           <GlowCard className="p-5 sm:p-6">
             <Suspense fallback={null}>
               <ChartErrorBoundary><FingerprintTimeline address={query} txs={addressTxs} onScan={onScan} /></ChartErrorBoundary>

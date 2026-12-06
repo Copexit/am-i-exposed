@@ -29,6 +29,10 @@ import {
   type BackendChain,
 } from "@/lib/api/backend-network";
 import { idbChainStore } from "@/lib/api/idb-cache";
+import { nativeOnionDefault } from "@/lib/platform";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
+import { isElectrumUrl } from "@/lib/api/normalize-api-url";
 
 /**
  * Which network the app runs on. A self-hosted backend (Umbrel / StartOS, or a
@@ -71,9 +75,15 @@ function useCustomBackendChain(customUrl: string | null): { chain: BackendChain 
     void idbChainStore.get(genesisCacheKey(customUrl)).then((stored) => {
       if (stored && !ac.signal.aborted) setCheck((c) => (c?.url === customUrl ? c : { url: customUrl, stored }));
     }, () => {});
-    void detectBackendChain(customUrl, { store: idbChainStore, refresh: true, signal: ac.signal }).then((chain) => {
-      if (!chain && !ac.signal.aborted) setCheck({ url: customUrl, failed: true });
-    });
+    // Apps, a few tries: through built-in Tor the first ones fail while it is still connecting (up to ~30 s)
+    void (async () => {
+      for (let i = 0; i < (IS_NATIVE ? 4 : 1) && !ac.signal.aborted; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 10_000));
+        if (ac.signal.aborted) return;
+        if (await detectBackendChain(customUrl, { store: idbChainStore, refresh: true, signal: ac.signal })) return;
+      }
+      if (!ac.signal.aborted) setCheck({ url: customUrl, failed: true });
+    })();
     return () => ac.abort();
   }, [customUrl]);
   if (!customUrl) return { chain: null, verified: true };
@@ -148,6 +158,8 @@ interface ResolveOptions {
   customUrl: string | null;
   isUmbrel: boolean;
   torStatus: TorStatus;
+  /** Apps, Tor backend: use mempool.space's onion for every network (testnet4/signet are paths on it) */
+  forceOnion?: boolean;
   localApi: {
     mempoolPort?: string | null;
     mempoolOnion?: string | null;
@@ -158,7 +170,7 @@ interface ResolveOptions {
 /** Pick the API backend for `network`: custom URL > Umbrel > Tor onion > public defaults. */
 export function resolveNetworkConfig(
   network: BitcoinNetwork,
-  { customUrl, isUmbrel, torStatus, localApi }: ResolveOptions,
+  { customUrl, isUmbrel, torStatus, forceOnion, localApi }: ResolveOptions,
 ): NetworkConfig {
   const baseConfig = NETWORK_CONFIG[network];
   // Priority 1: Custom API URL takes priority over everything
@@ -166,7 +178,8 @@ export function resolveNetworkConfig(
     return {
       ...baseConfig,
       mempoolBaseUrl: customUrl,
-      explorerUrl: customUrl.replace(/\/api\/?$/, ""),
+      // An Electrum server has no explorer pages: links fall back to mempool.space (with the leave prompt)
+      explorerUrl: isElectrumUrl(customUrl) ? "" : customUrl.replace(/\/api\/?$/, ""),
     };
   }
   // Priority 2: Umbrel detected - always route through /api
@@ -196,6 +209,16 @@ export function resolveNetworkConfig(
       explorerUrl,
     };
   }
+  // Priority 3a: the apps' Tor backend (requests go through the SOCKS proxy in Rust)
+  const onion = NETWORK_CONFIG.mainnet.mempoolOnionUrl;
+  if (forceOnion && onion) {
+    const origin = onion.replace(/\/api\/?$/, "");
+    return {
+      ...baseConfig,
+      mempoolBaseUrl: baseConfig.mempoolBaseUrl.replace("https://mempool.space", origin),
+      explorerUrl: baseConfig.explorerUrl.replace("https://mempool.space", origin),
+    };
+  }
   // Priority 3: Tor detected and onion URL available - use onion endpoint.
   // Only use .onion if the browser supports it (Firefox/Tor Browser).
   // Chromium-based browsers (Brave Tor) block http .onion from https pages
@@ -222,7 +245,10 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
   // custom API (own node) it never fires: resolveNetworkConfig ignores Tor there,
   // so the probe would only leak the IP to Cloudflare and mempool.space.
   // On Umbrel, phase 1 sets isUmbrel before the status settles, so skip wins.
-  const skipTor = isUmbrel || !!customUrl;
+  // Native builds reach Tor through the SOCKS5 proxy setting, never by probing.
+  const skipTor = IS_NATIVE || isUmbrel || !!customUrl;
+  // Saving a backend reloads the app, so reading the choice once is enough
+  const [forceOnion] = useState(nativeOnionDefault);
   const torStatus = useTorDetection(skipTor, !skipTor && localApiStatus === "checking");
 
   const backendChain = isUmbrel ? localApi.chain : customUrl ? custom.chain : null;
@@ -243,9 +269,10 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
         customUrl,
         isUmbrel,
         torStatus,
+        forceOnion,
         localApi: { mempoolPort, mempoolOnion, mempoolExternalUrl },
       }),
-    [customUrl, isUmbrel, torStatus, mempoolPort, mempoolOnion, mempoolExternalUrl],
+    [customUrl, isUmbrel, torStatus, forceOnion, mempoolPort, mempoolOnion, mempoolExternalUrl],
   );
   const config = useMemo(() => configFor(network), [configFor, network]);
 

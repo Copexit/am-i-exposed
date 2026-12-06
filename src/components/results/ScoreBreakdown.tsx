@@ -68,7 +68,7 @@ export function ScoreBreakdown({ waterfall, findings, isRevealed, highlightId, o
                 onFocus={() => onHover(s.findingId)}
                 onBlur={() => onHover(null)}
                 onClick={() => onOpen(s.findingId)}
-                className="w-full grid grid-cols-[minmax(0,1fr)_2.5rem] gap-3 items-center text-left rounded-md hover:bg-surface-2/60 -mx-1.5 px-1.5 py-1 transition-colors"
+                className="w-[calc(100%+0.75rem)] grid grid-cols-[minmax(0,1fr)_2.5rem] gap-3 items-center text-left rounded-md hover:bg-surface-2/60 -mx-1.5 px-1.5 py-1 transition-colors"
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="text-xs text-muted truncate">{label}</div>

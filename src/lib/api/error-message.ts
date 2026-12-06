@@ -1,5 +1,6 @@
 import { ApiError } from "./fetch-with-retry";
 import { isBraveBrowser } from "@/lib/browser";
+import { BUILTIN_TOR_PROXY, nativeProxy } from "@/lib/platform";
 import type { HeuristicTranslator } from "@/lib/analysis/heuristics/types";
 
 interface ErrorMessageContext {
@@ -37,6 +38,16 @@ export function mapApiErrorMessage(
             message: t("errors.timeout", { defaultValue: "mempool.space took too long to answer. It may be busy right now: try again in a few minutes, or connect your own node." }),
             retryable: true,
           };
+        }
+        {
+          // An outside SOCKS proxy (Orbot, Tor) that is down fails every request the same way
+          const proxy = nativeProxy();
+          if (proxy && proxy !== BUILTIN_TOR_PROXY) {
+            return {
+              message: t("errors.network_proxy", { proxy, defaultValue: "No answer through the Tor proxy ({{proxy}}). Check that Orbot or Tor is running and connected, then retry." }),
+              retryable: true,
+            };
+          }
         }
         return {
           message: isUmbrel

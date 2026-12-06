@@ -7,6 +7,7 @@ import { useNetwork } from "@/context/NetworkContext";
 import type { Venue } from "@/lib/observatory/p2p/types";
 import { useObsState } from "@/hooks/useObsState";
 import { useP2p, useP2pHistory } from "@/hooks/useP2p";
+import { canReachOnion } from "@/lib/services/registry";
 import { buildMarkets, defaultCurrency, filterAmount, filterMethod, filterVenues, indexFor, headline as buildHeadline, makerSide, methodCounts, premiumBoard } from "@/lib/observatory/p2p/market";
 import { Section, SubNav } from "@/components/observatory/ObsSections";
 import { P2pHeadline } from "./P2pHeadline";
@@ -191,7 +192,7 @@ export function P2pTab() {
             title={t("observatory.p2p.venues.title", { defaultValue: "Venues and coordinators" })}
             lead={t("observatory.p2p.venues.lead", { defaultValue: "Who runs the order books, whether they answer, and what they charge." })}
           >
-            {loading ? <BlockSkeleton /> : <VenueSection hosts={hosts} isUmbrel={isUmbrel} highlight={obs.coordinator} />}
+            {loading ? <BlockSkeleton /> : <VenueSection hosts={hosts} isUmbrel={canReachOnion(isUmbrel)} highlight={obs.coordinator} />}
           </Section>
 
           <Section
@@ -199,7 +200,7 @@ export function P2pTab() {
             title={t("observatory.p2p.volume.title", { defaultValue: "Volume" })}
             lead={t("observatory.p2p.volume.lead", { defaultValue: "Completed trades over time, where venues publish them." })}
           >
-            <P2pVolume history={history} isUmbrel={isUmbrel} today={today} />
+            <P2pVolume history={history} isUmbrel={canReachOnion(isUmbrel)} today={today} />
           </Section>
         </>
       )}

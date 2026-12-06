@@ -1,0 +1,13 @@
+[package]
+name = "tauri-plugin-android-extras"
+version = "0.1.0"
+edition = "2021"
+publish = false
+# DEP_TAURI_PLUGIN_ANDROID_EXTRAS_* tells the Tauri CLI where the Android library is
+links = "tauri-plugin-android-extras"
+
+[dependencies]
+tauri = { version = "2", default-features = false }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

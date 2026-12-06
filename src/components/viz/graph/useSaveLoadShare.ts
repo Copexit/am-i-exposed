@@ -1,5 +1,6 @@
 "use client";
 
+import { publicOrigin } from "@/lib/platform";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useSavedGraphs, MAX_SAVED_GRAPHS } from "@/hooks/useSavedGraphs";
@@ -116,7 +117,7 @@ export function useSaveLoadShare(args: UseSaveLoadShareArgs) {
       setToast(t("graphSaveLoad.tooLarge", { defaultValue: "Graph too large for URL - use JSON export" }));
       return;
     }
-    const url = `${window.location.origin}/graph/?network=${network}#graph=${encoded}`;
+    const url = `${publicOrigin()}/graph/?network=${network}#graph=${encoded}`;
     // Fire-and-forget: copyToClipboard never rejects.
     void copyToClipboard(url).then((ok) => setToast(ok
       ? t("graphSaveLoad.linkCopied", { defaultValue: "Link copied to clipboard" })

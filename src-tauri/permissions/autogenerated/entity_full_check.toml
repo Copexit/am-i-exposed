@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-entity-full-check"
+description = "Enables the entity_full_check command without any pre-configured scope."
+commands.allow = ["entity_full_check"]
+
+[[permission]]
+identifier = "deny-entity-full-check"
+description = "Denies the entity_full_check command without any pre-configured scope."
+commands.deny = ["entity_full_check"]

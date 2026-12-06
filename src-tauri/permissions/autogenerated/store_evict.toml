@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-store-evict"
+description = "Enables the store_evict command without any pre-configured scope."
+commands.allow = ["store_evict"]
+
+[[permission]]
+identifier = "deny-store-evict"
+description = "Denies the store_evict command without any pre-configured scope."
+commands.deny = ["store_evict"]

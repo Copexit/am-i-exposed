@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-boltzmann-compute"
+description = "Enables the boltzmann_compute command without any pre-configured scope."
+commands.allow = ["boltzmann_compute"]
+
+[[permission]]
+identifier = "deny-boltzmann-compute"
+description = "Denies the boltzmann_compute command without any pre-configured scope."
+commands.deny = ["boltzmann_compute"]

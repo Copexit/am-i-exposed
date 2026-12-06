@@ -2,14 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Share2, ChevronDown } from "lucide-react";
+import { Share2, ChevronDown, Printer } from "lucide-react";
 import { BookmarkButton } from "@/components/BookmarkButton";
 import { ExportButton } from "@/components/ExportButton";
 import { ShareButtons } from "@/components/ShareButtons";
 import { ShareCardButton } from "@/components/pages/ShareCardButton";
 import { findingKeys } from "@/lib/finding-utils";
+import { ACTION_BTN_CLASS } from "@/lib/constants";
+import { printReport } from "@/lib/platform";
 import type { ScoringResult } from "@/lib/types";
 import type { ResultViewModel } from "@/lib/view/tx-view-model";
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
+const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
 /** Save, plus one Share menu (card, X, copy link, copy report). Counts come from the view model. */
 export function ResultActions({ query, inputType, result, vm }: {
@@ -57,10 +62,24 @@ export function ResultActions({ query, inputType, result, vm }: {
           <ChevronDown size={14} className={`text-faint transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
         </button>
         {open && (
-          <div className="absolute right-0 top-full mt-2 z-40 w-[min(92vw,300px)] rounded-xl border border-hairline-strong bg-surface-float p-3 shadow-(--shadow-pop) flex flex-col items-stretch gap-2 [&_button]:w-full [&_button]:justify-start">
+          <div className="absolute left-0 lg:left-auto lg:right-0 top-full mt-2 z-40 w-[min(92vw,300px)] rounded-xl border border-hairline-strong bg-surface-float p-3 shadow-(--shadow-pop) flex flex-col items-stretch gap-2 [&_button]:w-full [&_button]:justify-start">
             <ShareCardButton grade={result.grade} score={result.score} query={query} inputType={inputType} txType={txType} topLeak={topLeak} />
             <ShareButtons grade={result.grade} score={result.score} query={query} inputType={inputType} findingCount={findingCount} />
             <ExportButton targetId="results-panel" query={query} result={result} inputType={inputType} />
+            {IS_NATIVE && !IS_MOBILE_APP && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  // After the menu closes, so the dialog opens on the report alone
+                  requestAnimationFrame(() => printReport());
+                }}
+                className={ACTION_BTN_CLASS}
+              >
+                <Printer size={14} aria-hidden="true" />
+                {t("export.print", { defaultValue: "Print / Save as PDF" })}
+              </button>
+            )}
           </div>
         )}
       </div>

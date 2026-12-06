@@ -1,5 +1,6 @@
 "use client";
 
+import { publicOrigin } from "@/lib/platform";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ClipboardCopy, Check } from "lucide-react";
@@ -30,7 +31,7 @@ export function ExportButton({ targetId, query, result, inputType }: ExportButto
 
   const handleExport = useCallback(async () => {
     try {
-      const url = window.location.href;
+      const url = publicOrigin() + window.location.pathname + window.location.search + window.location.hash;
       const lines: string[] = [];
 
       lines.push("═══════════════════════════════════════");
@@ -116,7 +117,7 @@ export function ExportButton({ targetId, query, result, inputType }: ExportButto
       aria-label={t("export.copyToClipboard", { defaultValue: "Copy report to clipboard" })}
     >
       {status === "done" ? <Check size={14} /> : <ClipboardCopy size={14} />}
-      <span className="hidden sm:inline" aria-live="polite">
+      <span aria-live="polite">
         {status === "done"
           ? t("export.copied", { defaultValue: "Copied" })
           : status === "failed"
