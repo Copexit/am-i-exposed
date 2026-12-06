@@ -194,3 +194,40 @@ test("launch, first-run backend window, one scan", async () => {
   console.log(`boltzmann: ${entropy}`);
   expect(entropy).toMatch(/bits entropy/);
 });
+
+const ONION_TIP = "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api/blocks/tip/height";
+
+test("built-in Tor connects and reaches the mempool.space onion", async () => {
+  test.skip(!session, "needs the app session of the first test");
+  const invoke = (cmd: string, args: unknown = {}) =>
+    wd<unknown>("POST", `/session/${session}/execute/async`, {
+      script: `const done = arguments[arguments.length - 1];
+        window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)})
+          .then((v) => done({ ok: v instanceof ArrayBuffer ? Array.from(new Uint8Array(v)) : v ?? null }), (e) => done({ err: String(e) }));`,
+      args: [],
+    });
+  console.log(`tor_start: ${JSON.stringify(await invoke("tor_start"))}`);
+  let last = "";
+  await waitFor("Tor to connect", async () => {
+    const { ok } = (await invoke("tor_status")) as { ok?: { ready: boolean; progress: number; error: string | null } };
+    last = JSON.stringify(ok);
+    if (ok?.error) throw new Error(ok.error);
+    return ok?.ready;
+  }, 180_000).catch((e: unknown) => {
+    throw new Error(`${String(e)}; last status ${last}`);
+  });
+  console.log(`tor ready: ${last}`);
+
+  const out = (await invoke("http_fetch", {
+    req: { id: 1, url: ONION_TIP, method: "GET", headers: [], body: null, proxy: "builtin-tor" },
+  })) as { ok?: number[]; err?: string };
+  expect(out.err, "http_fetch over Tor").toBeUndefined();
+  // [u32 BE meta length][meta JSON [status, url, headers]][body]
+  const bytes = Uint8Array.from(out.ok ?? []);
+  const metaLen = new DataView(bytes.buffer).getUint32(0);
+  const [status] = JSON.parse(new TextDecoder().decode(bytes.slice(4, 4 + metaLen))) as [number];
+  const height = new TextDecoder().decode(bytes.slice(4 + metaLen));
+  console.log(`onion tip: ${status} ${height}`);
+  expect(status).toBe(200);
+  expect(Number(height)).toBeGreaterThan(900_000);
+});
