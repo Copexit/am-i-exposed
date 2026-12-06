@@ -4013,7 +4013,6 @@
   "native.torScreen.stageContact": "Kontakt zum Tor-Netzwerk",
   "native.torScreen.stageDirectory": "Netzwerkverzeichnis wird geladen",
   "native.torScreen.stageCircuit": "Privater Circuit wird aufgebaut",
-  "native.torScreen.failed": "Tor konnte keine Verbindung herstellen",
   "native.torScreen.retry": "Jetzt erneut versuchen",
   "native.torScreen.useWithoutTor": "Ohne Tor verwenden",
   "native.torScreen.otherBackend": "Anderes Backend wählen",
@@ -4041,5 +4040,14 @@
   "native.watch.tray.desc": "Schließen blendet das Fenster aus; das Symbol im Infobereich öffnet es wieder oder beendet die App. Aus: Schließen beendet die App.",
   "native.watch.autostart.title": "Bei der Anmeldung starten (im Infobereich verborgen)",
   "native.watch.autostart.desc": "Beobachtete Wallets werden ab der Anmeldung geprüft. Das Fenster öffnet sich über das Symbol im Infobereich.",
-  "native.watch.keyNote": "Beim Beobachten bleibt der öffentliche Schlüssel dieser Wallet (xpub) im verschlüsselten Speicher der App, damit sie erneut geprüft werden kann. Beende das Beobachten, um ihn zu entfernen."
+  "native.watch.keyNote": "Beim Beobachten bleibt der öffentliche Schlüssel dieser Wallet (xpub) im verschlüsselten Speicher der App, damit sie erneut geprüft werden kann. Beende das Beobachten, um ihn zu entfernen.",
+  "native.settings.groupConnection": "Verbindung",
+  "native.settings.groupPrivacy": "Datenschutz und Sicherheit",
+  "native.settings.groupSystem": "System",
+  "native.settings.groupGeneral": "Allgemein",
+  "native.settings.groupData": "Daten auf diesem Gerät",
+  "native.about.row": "Über am-i.exposed",
+  "native.lock.mismatch": "Die Passphrasen stimmen nicht überein",
+  "native.lock.createButton": "Passphrase festlegen",
+  "native.setup.saveChange": "Speichern"
 }

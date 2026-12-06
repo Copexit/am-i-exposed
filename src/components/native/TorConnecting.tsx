@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, RotateCw, Shield } from "lucide-react";
 import { torStart, torStop } from "@/lib/platform";
 import { backendChoiceStore, customApiStore, proxyStore, reopenBackendSetup, useTorStatus } from "./BackendSetup";
+import { useModal } from "./top-modal";
 
 /** Shown only when connecting takes longer than this: a warm start connects in about a second. */
 const GRACE_MS = 700;
@@ -33,6 +34,9 @@ export function TorConnecting() {
     }
   }
   const visible = pending && shownFor === spell;
+  // Focus moves in (the app behind waits for Tor); no Escape: there is nothing behind to go back to
+  const ref = useRef<HTMLDivElement>(null);
+  useModal(ref, visible);
 
   useEffect(() => {
     if (!pending) return;
@@ -50,9 +54,8 @@ export function TorConnecting() {
 
   const progress = Math.max(0, Math.min(100, Math.round(tor?.progress ?? 0)));
   const failed = Boolean(tor?.error);
-  const stage = failed
-    ? t("native.torScreen.failed", { defaultValue: "Tor could not connect" })
-    : progress < 15
+  const stage =
+    progress < 15
       ? t("native.torScreen.stageContact", { defaultValue: "Contacting the Tor network" })
       : progress < 80
         ? t("native.torScreen.stageDirectory", { defaultValue: "Downloading the network directory" })
@@ -63,6 +66,8 @@ export function TorConnecting() {
       {visible && pending && (
         <motion.div
           key="tor-connecting"
+          ref={ref}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="tor-connecting-title"
@@ -96,6 +101,14 @@ export function TorConnecting() {
             </div>
 
             <div className="w-full space-y-2" aria-live="polite">
+              {failed ? (
+                tor?.error && (
+                  <p className="selectable rounded-lg border border-card-border bg-surface-inset px-3 py-2 text-left text-xs text-muted break-words">
+                    {tor.error}
+                  </p>
+                )
+              ) : (
+              <>
               <div
                 className="h-2 w-full rounded-full bg-surface-inset overflow-hidden"
                 role="progressbar"
@@ -105,17 +118,18 @@ export function TorConnecting() {
                 aria-label={stage}
               >
                 <motion.div
-                  className={`h-full rounded-full ${failed ? "bg-severity-high" : "bg-bitcoin"}`}
+                  className="h-full rounded-full bg-bitcoin"
                   initial={false}
-                  animate={{ width: `${failed ? 100 : Math.max(progress, 4)}%` }}
+                  animate={{ width: `${Math.max(progress, 4)}%` }}
                   transition={{ type: "spring", stiffness: 120, damping: 24 }}
                 />
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-muted">{stage}</span>
-                {!failed && <span className="num text-foreground">{progress}%</span>}
+                <span className="num text-foreground">{progress}%</span>
               </div>
-              {failed && tor?.error && <p className="text-xs text-faint break-words text-left">{tor.error}</p>}
+              </>
+              )}
             </div>
 
             {failed && (

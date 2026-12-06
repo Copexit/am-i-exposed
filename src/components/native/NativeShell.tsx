@@ -6,7 +6,6 @@ import { useTranslation } from "react-i18next";
 import { BookOpen, ChevronLeft, ChevronRight, Heart, Info, Network, Radar, ScanSearch, Search, Settings, X } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
 import { useChainTip } from "@/hooks/useChainTip";
-import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { SettingsBody } from "@/components/ApiSettings";
 import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
 import { setHash } from "@/lib/hash-nav";
@@ -15,11 +14,11 @@ import { BUILTIN_TOR_PROXY, confirmDialog, detectOs, isExternalHref, openExterna
 import { copyToClipboard } from "@/lib/clipboard";
 import { useLocationHash } from "@/components/chrome/useLocationHash";
 import { crumbsFor, type Crumb } from "./breadcrumbs";
-import { topModal } from "./top-modal";
+import { topModal, useModal } from "./top-modal";
 import { SidebarHistory } from "./SidebarHistory";
 import { PrivacyScreenSetting, usePrivacyScreen } from "./PrivacyScreen";
-import { IntegrationsSettings, useNativeLinks } from "./Integrations";
-import { AppLockSettings } from "./AppLock";
+import { BitcoinHandlerSetting, ClipboardClearSetting, useNativeLinks } from "./Integrations";
+import { AppLockSettings, WipeButton } from "./AppLock";
 import { WalletWatchSettings, useWalletWatcher } from "./WalletWatch";
 import { TipDetails } from "@/components/TipJar";
 import { COINOS_PAY_URL } from "@/lib/constants";
@@ -388,9 +387,9 @@ export function NativeShell({ children }: { children: ReactNode }) {
         <div className="flex-1 min-w-0 flex flex-col relative">
           <div data-print-hide className="h-11 shrink-0 flex items-center gap-1 px-3 border-b border-hairline">
             {crumbs.length > 1 && (
-              <span className="sm:hidden">
-                <ToolbarButton label={t("native.toolbar.up", { defaultValue: "Up" })} onClick={() => (settingsOpen ? setSettingsOpen(false) : go(crumbs[crumbs.length - 2]!.href!))}>
-                  <ChevronLeft size={18} aria-hidden="true" />
+              <span className="sm:hidden -ml-2">
+                <ToolbarButton touch label={t("native.toolbar.up", { defaultValue: "Up" })} onClick={() => (settingsOpen ? setSettingsOpen(false) : go(crumbs[crumbs.length - 2]!.href!))}>
+                  <ChevronLeft size={22} aria-hidden="true" />
                 </ToolbarButton>
               </span>
             )}
@@ -429,7 +428,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
             {children}
           </main>
 
-          {settingsOpen && <SettingsPane onClose={() => setSettingsOpen(false)} onSupport={() => setSupportOpen(true)} />}
+          {settingsOpen && <SettingsPane onClose={() => setSettingsOpen(false)} onSupport={() => setSupportOpen(true)} onAbout={() => setAboutOpen(true)} />}
         </div>
       </div>
 
@@ -589,7 +588,8 @@ function SidebarButton({ active, collapsed, onClick, label, children }: { active
   );
 }
 
-function ToolbarButton({ label, onClick, shortcut, children }: { label: string; onClick: () => void; shortcut?: string; children: ReactNode }) {
+/** `touch`: the phone app bar's 44px tap target */
+function ToolbarButton({ label, onClick, shortcut, touch = false, children }: { label: string; onClick: () => void; shortcut?: string; touch?: boolean; children: ReactNode }) {
   // Tooltip shows the keyboard shortcut (Cmd on macOS, Ctrl elsewhere)
   const keys = shortcut && (typeof navigator !== "undefined" && detectOs(navigator.userAgent) === "macos" ? `\u2318${shortcut}` : `Ctrl+${shortcut}`);
   return (
@@ -598,7 +598,7 @@ function ToolbarButton({ label, onClick, shortcut, children }: { label: string; 
       onClick={onClick}
       aria-label={label}
       title={keys ? `${label} (${keys})` : label}
-      className="inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-surface-inset hover:text-foreground transition-colors"
+      className={`inline-flex ${touch ? "size-11 rounded-full text-foreground" : "size-7 rounded-md text-muted"} items-center justify-center hover:bg-surface-inset hover:text-foreground transition-colors`}
     >
       {children}
     </button>
@@ -654,46 +654,70 @@ function StatusBar({ onOpenSettings, update }: { onOpenSettings: () => void; upd
   );
 }
 
-function SettingsPane({ onClose, onSupport }: { onClose: () => void; onSupport: () => void }) {
+/** Settings group: an eyebrow over its rows; hidden when none of its rows applies on this device. */
+function SettingsGroup({ title, children, className = "" }: { title: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={`space-y-2 has-[>div:empty]:hidden ${className}`}>
+      <h3 className="px-1 text-[11px] font-medium uppercase tracking-wider text-faint">{title}</h3>
+      <div className="space-y-2">{children}</div>
+    </section>
+  );
+}
+
+function SettingsPane({ onClose, onSupport, onAbout }: { onClose: () => void; onSupport: () => void; onAbout: () => void }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
-  useFocusTrap(ref, true);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && topModal() === ref.current) onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useModal(ref, true, onClose);
+  const row = "w-full flex items-center gap-3 rounded-xl border border-card-border bg-surface-inset/60 px-4 min-h-[52px] text-left cursor-pointer";
   return (
-    <div ref={ref} role="dialog" aria-modal="true" aria-label={t("settings.title", { defaultValue: "Settings" })} className="absolute inset-0 top-11 z-50 bg-background native-pane">
-      <div className="max-w-xl mx-auto px-6 py-6 space-y-4">
-        <div className="flex items-center justify-between">
+    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t("settings.title", { defaultValue: "Settings" })} className="absolute inset-0 top-11 z-50 bg-background native-pane">
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-7">
+        {/* Phones: the app bar already shows the title and Up */}
+        <div className="hidden sm:flex items-center justify-between">
           <h2 className="text-base font-semibold text-foreground">{t("settings.title", { defaultValue: "Settings" })}</h2>
-          <button type="button" onClick={onClose} aria-label={t("common.close", { defaultValue: "Close" })} className="hidden sm:inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-surface-inset hover:text-foreground">
+          <button type="button" onClick={onClose} aria-label={t("common.close", { defaultValue: "Close" })} className="inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-surface-inset hover:text-foreground">
             <X size={16} aria-hidden="true" />
           </button>
         </div>
-        {/* Phones have no sidebar: the Support entry lives here */}
-        <button
-          type="button"
-          onClick={onSupport}
-          className="sm:hidden w-full flex items-center gap-3 rounded-xl border border-bitcoin/30 bg-bitcoin/5 px-4 min-h-[52px] text-left"
-        >
-          <Heart size={18} className="shrink-0 text-bitcoin" aria-hidden="true" />
-          <span className="flex-1 text-sm text-foreground">{t("native.support.row", { defaultValue: "Support am-i.exposed" })}</span>
-          <ChevronRight size={16} className="text-muted" aria-hidden="true" />
-        </button>
         {/* Where lookups go: the setting that matters most, first */}
-        <NativeBackendSettings />
-        <PrivacyScreenSetting />
-        <IntegrationsSettings />
-        <WalletWatchSettings />
-        <AppLockSettings />
-        <UpdatesSetting />
-        <Suspense fallback={<div className="h-48" aria-busy="true" />}>
-          <SettingsBody onClose={onClose} />
-        </Suspense>
+        <SettingsGroup title={t("native.settings.groupConnection", { defaultValue: "Connection" })}>
+          <NativeBackendSettings />
+        </SettingsGroup>
+        <SettingsGroup title={t("native.settings.groupPrivacy", { defaultValue: "Privacy and security" })}>
+          <AppLockSettings />
+          <PrivacyScreenSetting />
+          <ClipboardClearSetting />
+        </SettingsGroup>
+        <SettingsGroup title={t("native.settings.groupSystem", { defaultValue: "System" })}>
+          <BitcoinHandlerSetting />
+          <WalletWatchSettings />
+          <UpdatesSetting />
+        </SettingsGroup>
+        <SettingsGroup title={t("native.settings.groupGeneral", { defaultValue: "General" })}>
+          {/* The settings shared with the website, as one card like the rows above */}
+          <div className="rounded-xl border border-card-border bg-surface-inset/60 p-4 space-y-4">
+            <Suspense fallback={<div className="h-48" aria-busy="true" />}>
+              <SettingsBody onClose={onClose} />
+            </Suspense>
+          </div>
+        </SettingsGroup>
+        {/* Phones have no sidebar: Support and About live here */}
+        <SettingsGroup title={t("native.nav.about", { defaultValue: "About" })} className="sm:hidden">
+          <button type="button" onClick={onSupport} className={row}>
+            <Heart size={18} className="shrink-0 text-bitcoin" aria-hidden="true" />
+            <span className="flex-1 text-sm text-foreground">{t("native.support.row", { defaultValue: "Support am-i.exposed" })}</span>
+            <ChevronRight size={16} className="text-muted" aria-hidden="true" />
+          </button>
+          <button type="button" onClick={onAbout} className={row}>
+            <Info size={18} className="shrink-0 text-muted" aria-hidden="true" />
+            <span className="flex-1 text-sm text-foreground">{t("native.about.row", { defaultValue: "About am-i.exposed" })}</span>
+            <span className="num text-xs text-muted">v{process.env.NEXT_PUBLIC_APP_VERSION}</span>
+            <ChevronRight size={16} className="text-muted" aria-hidden="true" />
+          </button>
+        </SettingsGroup>
+        <SettingsGroup title={t("native.settings.groupData", { defaultValue: "Data on this device" })}>
+          <WipeButton />
+        </SettingsGroup>
       </div>
     </div>
   );
@@ -703,19 +727,14 @@ function AboutDialog({ onClose, onSupport }: { onClose: () => void; onSupport: (
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  useFocusTrap(ref, true);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && topModal() === ref.current) onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  const link = "text-sm text-bitcoin hover:underline";
+  useModal(ref, true, onClose);
+  // 44px rows on touch screens, plain text links on desktop
+  const link = "inline-flex items-center min-h-11 sm:min-h-0 text-sm text-bitcoin hover:underline";
   return (
     <div className="fixed inset-0 z-[250] flex items-center justify-center bg-background/70 backdrop-blur-sm p-4" onClick={onClose}>
       <div
         ref={ref}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -732,7 +751,7 @@ function AboutDialog({ onClose, onSupport }: { onClose: () => void; onSupport: (
         <p className="text-sm text-muted">
           {t("common.by", { defaultValue: "by" })} Copexit &amp; Arkad
         </p>
-        <div className="flex flex-col items-center gap-1.5 pt-2">
+        <div className="flex flex-col items-center sm:gap-1.5 pt-2">
           <a href={WEBSITE} className={link}>am-i.exposed</a>
           <a href={REPO} className={link}>{t("native.about.source", { defaultValue: "Source code (MIT license)" })}</a>
           <a href="https://am-i.exposed/install/" className={link}>{t("native.about.otherDevices", { defaultValue: "Get the app for another device" })}</a>
@@ -760,18 +779,12 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
   const sheet = useRef<(() => void) | null>(null);
   // Every way out slides the sheet down first; it calls onClose when done
   const close = () => (sheet.current ?? onClose)();
-  useFocusTrap(ref, true);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && topModal() === ref.current) (sheet.current ?? onClose)();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useModal(ref, true, close);
   return (
     <div className="fixed inset-0 z-[260] flex items-end sm:items-center justify-center bg-background/70 backdrop-blur-sm sm:p-4 native-safe-top" onClick={close}>
       <SheetPanel
         ref={ref}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

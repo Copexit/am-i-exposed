@@ -9,6 +9,8 @@ import { disableLock, enableLock, forgetLockedWallets, lockNow, useWalletLock } 
 import { WrongPasswordError } from "@/lib/crypto/envelope";
 import { UnlockWalletsPrompt } from "@/components/history/UnlockWalletsPrompt";
 import { MIN_PASSWORD_LENGTH, inputClass } from "./BackupExportDialog";
+// Inlined per module, not imported: Turbopack folds the env check here
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 /** Shown after an import that left wallet bookmarks out because of the lock. */
 export const skippedMessage = (t: TFunction, count: number) =>
@@ -43,6 +45,10 @@ export function WalletLockSettings() {
     }
     setBusy(false);
   };
+
+  // Apps: the whole store is encrypted (and the app lock gates it), so this browser-storage lock
+  // only shows to turn off or unlock a lock that already exists (e.g. restored from a backup)
+  if (IS_NATIVE && !on) return null;
 
   const tooShort = pw.length < MIN_PASSWORD_LENGTH;
   const mismatch = pw2.length > 0 && pw !== pw2;

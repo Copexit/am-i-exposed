@@ -157,10 +157,10 @@ export function UpdatePrompt() {
         })}
       </p>
       <div className="flex gap-2">
-        <button type="button" onClick={() => optInStore.set("on")} className="rounded-md px-3 min-h-[32px] font-medium bg-bitcoin/10 text-bitcoin border border-bitcoin/30 hover:bg-bitcoin/15">
+        <button type="button" onClick={() => optInStore.set("on")} className="rounded-md px-3 min-h-[44px] sm:min-h-[32px] font-medium bg-bitcoin/10 text-bitcoin border border-bitcoin/30 hover:bg-bitcoin/15">
           {t("native.updates.askYes", { defaultValue: "Check daily" })}
         </button>
-        <button type="button" onClick={() => optInStore.set("off")} className="rounded-md px-3 min-h-[32px] text-muted hover:text-foreground hover:bg-surface-inset">
+        <button type="button" onClick={() => optInStore.set("off")} className="rounded-md px-3 min-h-[44px] sm:min-h-[32px] text-muted hover:text-foreground hover:bg-surface-inset">
           {t("native.updates.askNo", { defaultValue: "No thanks" })}
         </button>
       </div>
@@ -241,7 +241,7 @@ export function UpdatesSetting() {
             type="button"
             onClick={() => void applyUpdate()}
             disabled={s.phase === "working"}
-            className="inline-flex items-center gap-2 rounded-lg px-4 min-h-[40px] text-sm font-semibold bg-bitcoin text-black hover:bg-bitcoin/90 disabled:opacity-70"
+            className="inline-flex items-center gap-2 rounded-lg px-4 min-h-[44px] text-sm font-semibold bg-bitcoin text-black hover:bg-bitcoin/90 disabled:opacity-70"
           >
             {s.phase === "working" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
             {label}

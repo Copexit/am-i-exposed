@@ -4277,7 +4277,6 @@
   "native.torScreen.stageContact": "Łączenie z siecią Tor",
   "native.torScreen.stageDirectory": "Pobieranie katalogu sieci",
   "native.torScreen.stageCircuit": "Budowanie prywatnego obwodu",
-  "native.torScreen.failed": "Tor nie mógł się połączyć",
   "native.torScreen.retry": "Ponów teraz",
   "native.torScreen.useWithoutTor": "Użyj bez Tora",
   "native.torScreen.otherBackend": "Wybierz inny backend",
@@ -4307,5 +4306,14 @@
   "native.watch.tray.desc": "Zamknięcie okna je ukrywa; ikona w zasobniku otwiera je ponownie lub kończy aplikację. Wyłączone: zamknięcie okna kończy aplikację.",
   "native.watch.autostart.title": "Uruchamiaj po zalogowaniu (ukryta w zasobniku)",
   "native.watch.autostart.desc": "Obserwowane portfele są sprawdzane od chwili zalogowania. Okno otwiera się z ikony w zasobniku.",
-  "native.watch.keyNote": "Obserwowanie przechowuje klucz publiczny tego portfela (xpub) w zaszyfrowanej pamięci aplikacji, aby można go było ponownie sprawdzić. Przestań obserwować, aby go usunąć."
+  "native.watch.keyNote": "Obserwowanie przechowuje klucz publiczny tego portfela (xpub) w zaszyfrowanej pamięci aplikacji, aby można go było ponownie sprawdzić. Przestań obserwować, aby go usunąć.",
+  "native.settings.groupConnection": "Połączenie",
+  "native.settings.groupPrivacy": "Prywatność i bezpieczeństwo",
+  "native.settings.groupSystem": "System",
+  "native.settings.groupGeneral": "Ogólne",
+  "native.settings.groupData": "Dane na tym urządzeniu",
+  "native.about.row": "O am-i.exposed",
+  "native.lock.mismatch": "Hasła nie są zgodne",
+  "native.lock.createButton": "Ustaw hasło",
+  "native.setup.saveChange": "Zapisz"
 }

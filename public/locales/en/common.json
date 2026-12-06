@@ -4013,7 +4013,6 @@
   "native.torScreen.stageContact": "Contacting the Tor network",
   "native.torScreen.stageDirectory": "Downloading the network directory",
   "native.torScreen.stageCircuit": "Building a private circuit",
-  "native.torScreen.failed": "Tor could not connect",
   "native.torScreen.retry": "Retry now",
   "native.torScreen.useWithoutTor": "Use without Tor",
   "native.torScreen.otherBackend": "Choose another backend",
@@ -4041,5 +4040,14 @@
   "native.watch.tray.desc": "Closing the window hides it; the tray icon opens it again or quits. Off: closing the window quits the app.",
   "native.watch.autostart.title": "Start at login (hidden in the tray)",
   "native.watch.autostart.desc": "Watched wallets are checked from the moment you log in. The window opens from the tray icon.",
-  "native.watch.keyNote": "Watching keeps this wallet's public key (xpub) in the app's encrypted storage, so it can be checked again. Stop watching to remove it."
+  "native.watch.keyNote": "Watching keeps this wallet's public key (xpub) in the app's encrypted storage, so it can be checked again. Stop watching to remove it.",
+  "native.settings.groupConnection": "Connection",
+  "native.settings.groupPrivacy": "Privacy and security",
+  "native.settings.groupSystem": "System",
+  "native.settings.groupGeneral": "General",
+  "native.settings.groupData": "Data on this device",
+  "native.about.row": "About am-i.exposed",
+  "native.lock.mismatch": "The passphrases do not match",
+  "native.lock.createButton": "Set the passphrase",
+  "native.setup.saveChange": "Save"
 }

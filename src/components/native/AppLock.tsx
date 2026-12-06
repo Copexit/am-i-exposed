@@ -42,7 +42,7 @@ async function whilePrompting<T>(fn: () => Promise<T>): Promise<T> {
 
 const inputClass =
   "w-full bg-surface-inset border border-card-border rounded-lg px-3 py-2.5 text-sm text-foreground placeholder:text-muted/70 focus-visible:border-bitcoin/50";
-const buttonClass = "w-full rounded-lg bg-bitcoin px-4 py-2.5 text-sm font-medium text-black disabled:opacity-50 cursor-pointer";
+const buttonClass = "w-full rounded-lg bg-bitcoin px-4 min-h-[44px] text-sm font-semibold text-black disabled:opacity-50 cursor-pointer";
 
 type Phase =
   | { s: "opening" }
@@ -161,6 +161,18 @@ export function AppLockGate({ children }: { children: ReactNode }) {
   return <LockScreen error={error} create={phase.s === "passphrase" && phase.create} onSubmit={(p) => void open(p)} />;
 }
 
+function AppMark() {
+  return (
+    <span className="relative mx-auto block size-14" aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element -- static export, local SVG */}
+      <img src="/icon.svg" alt="" width={56} height={56} className="rounded-2xl" />
+      <span className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full border-2 border-background bg-surface-2 text-foreground">
+        <Lock size={12} />
+      </span>
+    </span>
+  );
+}
+
 /** Calm full-window lock screen: no content of the app, only the way back in. */
 function LockScreen({ error, create = false, auto = false, onSubmit }: { error: string; create?: boolean; auto?: boolean; onSubmit: (passphrase?: string) => void }) {
   const { t } = useTranslation();
@@ -204,7 +216,7 @@ function LockScreen({ error, create = false, auto = false, onSubmit }: { error: 
   return (
     <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-background p-6" role="dialog" aria-modal="true" aria-labelledby="app-lock-title">
       <form onSubmit={submit} className="w-full max-w-xs space-y-4 text-center">
-        <Lock size={32} className="mx-auto text-muted" aria-hidden="true" />
+        <AppMark />
         <h1 id="app-lock-title" className="text-base font-semibold text-foreground">
           {create
             ? t("native.lock.createTitle", { defaultValue: "Set a passphrase" })
@@ -241,11 +253,14 @@ function LockScreen({ error, create = false, auto = false, onSubmit }: { error: 
             {create && pass.length > 0 && tooShort && (
               <p className="text-xs text-muted">{t("native.lock.tooShort", { defaultValue: "At least {{count}} characters", count: MIN_PASSPHRASE })}</p>
             )}
+            {create && !tooShort && again.length > 0 && mismatch && (
+              <p className="text-xs text-muted">{t("native.lock.mismatch", { defaultValue: "The passphrases do not match" })}</p>
+            )}
           </>
         )}
         {error && <p role="alert" className="text-xs text-severity-critical">{error}</p>}
         <button type="submit" disabled={busy || (!IS_MOBILE_APP && (!pass || tooShort || mismatch))} className={buttonClass}>
-          {t("native.lock.unlock", { defaultValue: "Unlock" })}
+          {create ? t("native.lock.createButton", { defaultValue: "Set the passphrase" }) : t("native.lock.unlock", { defaultValue: "Unlock" })}
         </button>
       </form>
     </div>
@@ -259,7 +274,7 @@ function FailedScreen({ code, onRetry }: { code: string; onRetry: () => void }) 
   return (
     <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-background p-6">
       <div className="w-full max-w-sm space-y-4 text-center">
-        <Lock size={32} className="mx-auto text-muted" aria-hidden="true" />
+        <AppMark />
         <h1 className="text-base font-semibold text-foreground">{t("native.lock.failedTitle", { defaultValue: "Saved data cannot be opened" })}</h1>
         <p className="text-sm text-muted">
           {lost
@@ -279,7 +294,8 @@ function FailedScreen({ code, onRetry }: { code: string; onRetry: () => void }) 
   );
 }
 
-function WipeButton() {
+/** Settings (last, on its own) and the failed-store screen. */
+export function WipeButton() {
   const { t } = useTranslation();
   return (
     <button
@@ -367,8 +383,7 @@ export function AppLockSettings() {
   };
 
   return (
-    <>
-      <div className="rounded-xl border border-card-border bg-surface-inset/60">
+    <div className="rounded-xl border border-card-border bg-surface-inset/60">
         <button
           type="button"
           role="switch"
@@ -398,6 +413,7 @@ export function AppLockSettings() {
                 : t("native.lock.onPrompt", { defaultValue: "Choose a passphrase. It cannot be recovered: forgetting it means wiping the saved data." })}
             </p>
             <input
+              autoFocus
               type="password"
               autoComplete={on ? "current-password" : "new-password"}
               value={pass}
@@ -420,6 +436,9 @@ export function AppLockSettings() {
             {!on && pass.length > 0 && pass.length < MIN_PASSPHRASE && (
               <p className="text-xs text-muted">{t("native.lock.tooShort", { defaultValue: "At least {{count}} characters", count: MIN_PASSPHRASE })}</p>
             )}
+            {!on && pass.length >= MIN_PASSPHRASE && again.length > 0 && again !== pass && (
+              <p className="text-xs text-muted">{t("native.lock.mismatch", { defaultValue: "The passphrases do not match" })}</p>
+            )}
             <button type="submit" disabled={busy || !pass || (!on && (pass.length < MIN_PASSPHRASE || pass !== again))} className={buttonClass}>
               {on ? t("native.lock.turnOff", { defaultValue: "Turn the lock off" }) : t("native.lock.turnOn", { defaultValue: "Turn the lock on" })}
             </button>
@@ -432,7 +451,7 @@ export function AppLockSettings() {
             <select
               value={minutes}
               onChange={(e) => lockMinutesStore.set(Number(e.target.value))}
-              className="appearance-none bg-surface-inset border border-card-border rounded-lg px-3 py-1.5 text-sm text-foreground cursor-pointer"
+              className="bg-surface-inset border border-card-border rounded-lg px-3 min-h-[44px] sm:min-h-[32px] text-sm text-foreground cursor-pointer"
             >
               {MINUTE_CHOICES.map((m) => (
                 <option key={m} value={m}>
@@ -446,8 +465,6 @@ export function AppLockSettings() {
             </select>
           </label>
         )}
-      </div>
-      <WipeButton />
-    </>
+    </div>
   );
 }

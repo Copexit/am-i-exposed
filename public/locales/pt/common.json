@@ -4019,7 +4019,6 @@
   "native.torScreen.stageContact": "A contactar a rede Tor",
   "native.torScreen.stageDirectory": "A descarregar o diretório da rede",
   "native.torScreen.stageCircuit": "A criar um circuito privado",
-  "native.torScreen.failed": "O Tor não conseguiu ligar-se",
   "native.torScreen.retry": "Tentar agora",
   "native.torScreen.useWithoutTor": "Usar sem Tor",
   "native.torScreen.otherBackend": "Escolher outro backend",
@@ -4047,5 +4046,14 @@
   "native.watch.tray.desc": "Fechar a janela a oculta; o ícone da bandeja a abre de novo ou sai. Desativado: fechar a janela encerra o app.",
   "native.watch.autostart.title": "Iniciar com o sistema (oculto na bandeja)",
   "native.watch.autostart.desc": "As carteiras vigiadas são verificadas desde o login. A janela abre pelo ícone da bandeja.",
-  "native.watch.keyNote": "Vigiar guarda a chave pública desta carteira (xpub) no armazenamento cifrado da app, para a poder verificar de novo. Deixa de vigiar para a apagar."
+  "native.watch.keyNote": "Vigiar guarda a chave pública desta carteira (xpub) no armazenamento cifrado da app, para a poder verificar de novo. Deixa de vigiar para a apagar.",
+  "native.settings.groupConnection": "Conexão",
+  "native.settings.groupPrivacy": "Privacidade e segurança",
+  "native.settings.groupSystem": "Sistema",
+  "native.settings.groupGeneral": "Geral",
+  "native.settings.groupData": "Dados neste dispositivo",
+  "native.about.row": "Sobre o am-i.exposed",
+  "native.lock.mismatch": "As frases-senha não coincidem",
+  "native.lock.createButton": "Definir a frase-senha",
+  "native.setup.saveChange": "Salvar"
 }

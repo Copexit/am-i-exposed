@@ -97,7 +97,18 @@ export interface NativeMockOptions {
   lockPassphrase?: string;
   /** Extra fixture routes (same API as mockMempoolApi helpers) */
   routes?: (page: Page) => Promise<void>;
+  /** Built-in Tor: tor_status answers these in turn, then repeats the last (default: connected) */
+  tor?: TorStatus[];
+  /** store_open fails with this code (keyring-unavailable, invalidated, no-keyring...) */
+  storeOpenError?: string;
+  /** electrum_call fails with this message (e.g. "TLS_UNTRUSTED:<64 hex>") */
+  electrumError?: string;
 }
+
+export interface TorStatus { on: boolean; ready: boolean; progress: number; error: string | null }
+export const torAt = (progress: number): TorStatus => ({ on: true, ready: false, progress, error: null });
+export const TOR_READY: TorStatus = { on: true, ready: true, progress: 100, error: null };
+export const torFailed = (error: string): TorStatus => ({ on: true, ready: false, progress: 0, error });
 
 /** Saved backend: a node at node.test (served by the fixtures). */
 export const CUSTOM_BACKEND = { "ami-backend-choice": "custom", "ami-custom-api-url": "http://node.test:3006/api" };
@@ -134,19 +145,28 @@ export async function mockTauri(page: Page, opts: NativeMockOptions = {}) {
     return { status: out.res.status ?? 200, url: req.url, headers, body };
   });
 
-  await page.addInitScript(tauriShim, { local: opts.local ?? {}, lockPassphrase: opts.lockPassphrase ?? null });
+  await page.addInitScript(tauriShim, {
+    local: opts.local ?? {},
+    lockPassphrase: opts.lockPassphrase ?? null,
+    tor: opts.tor ?? [TOR_READY],
+    storeOpenError: opts.storeOpenError ?? null,
+    electrumError: opts.electrumError ?? null,
+  });
 }
 
 interface ShimOptions {
   local: Record<string, string>;
   lockPassphrase: string | null;
+  tor: TorStatus[];
+  storeOpenError: string | null;
+  electrumError: string | null;
 }
 type HttpAnswer = { error: string } | { status: number; url: string; headers: [string, string][]; body: string };
 type Args = Record<string, unknown>;
 type Store = Record<string, Record<string, string>>;
 
 /** Runs in the page before any app script (serialized: no closures over module scope). */
-function tauriShim({ local, lockPassphrase }: ShimOptions) {
+function tauriShim({ local, lockPassphrase, tor, storeOpenError, electrumError }: ShimOptions) {
   const w = window as unknown as Record<string, unknown> & { __e2eHttp: (req: unknown) => Promise<HttpAnswer> };
   // Test state survives reloads (Save and continue reloads the app), not tests
   if (!sessionStorage.getItem("__e2e_seeded")) {
@@ -181,7 +201,9 @@ function tauriShim({ local, lockPassphrase }: ShimOptions) {
         return out.buffer;
       }
       case "store_open":
-        if (!lock()) return "key";
+        if (storeOpenError && storeOpenError !== "auth") throw storeOpenError;
+        // Android: the Keystore unwrapped the key (plugin:android-extras|unwrap)
+        if (args.key !== undefined || !lock()) return "key";
         if (args.passphrase === undefined) throw "passphrase";
         if (args.passphrase !== lock()) throw "wrong-key";
         return "passphrase";
@@ -215,6 +237,25 @@ function tauriShim({ local, lockPassphrase }: ShimOptions) {
       case "store_wipe":
         save({});
         return null;
+      // Android Keystore and biometric prompt; tests set sessionStorage.__e2e_auth = "fail" for a dismissed prompt
+      case "plugin:android-extras|unwrap":
+        if (storeOpenError === "auth" && sessionStorage.getItem("__e2e_auth") !== "ok") throw "auth";
+        return { key: "e2e" };
+      case "plugin:android-extras|authenticate":
+        if (sessionStorage.getItem("__e2e_auth") === "fail") throw "auth";
+        return null;
+      case "tor_status": {
+        // Tests can replace the sequence mid-test: sessionStorage.__e2e_tor (JSON array)
+        const seq = JSON.parse(sessionStorage.getItem("__e2e_tor") ?? "null") as unknown[] | null ?? tor;
+        const i = Number(sessionStorage.getItem("__e2e_tor_i") ?? "0");
+        sessionStorage.setItem("__e2e_tor_i", String(i + 1));
+        return seq[Math.min(i, seq.length - 1)];
+      }
+      case "tor_proxy":
+        return "socks5h://127.0.0.1:19050";
+      case "electrum_call":
+        if (electrumError) throw electrumError;
+        throw "connection refused";
       case "entity_core":
         return (await fetch("/__e2e/entity-index.bin")).arrayBuffer();
       case "entity_lookup":

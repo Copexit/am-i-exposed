@@ -387,6 +387,9 @@ html[data-theme="light"] textarea:focus-visible {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--bitcoin) 20%, transparent);
 }
 
+/* App dialogs take focus themselves on open (screen readers, Tab order): no ring on the panel */
+[role="dialog"][tabindex="-1"]:focus-visible { outline: none; }
+
 select:focus-visible {
   outline: 3px solid var(--bitcoin);
   outline-offset: 2px;

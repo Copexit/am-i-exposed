@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, Check, Globe, Loader2, Network, Server, Shield, X } from "lucide-react";
 import { SheetPanel } from "./SheetPanel";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
-import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { useModal } from "./top-modal";
 import { isElectrumUrl, normalizeApiUrl, normalizeBackendUrl, normalizeElectrumUrl } from "@/lib/api/normalize-api-url";
 import { ELECTRUM_TLS_EVENT, createElectrumBackend, nativeTransport, parseTlsError, setElectrumPin } from "@/lib/api/electrum";
 import { chainFromGenesis } from "@/lib/api/backend-network";
@@ -146,7 +146,12 @@ function BackendSetupDialog() {
   };
   // X, backdrop and Escape slide the sheet out first; it calls cancel when done
   const close = () => (sheet.current ?? cancel)();
-  useFocusTrap(ref, open);
+  useModal(ref, open, changing ? close : undefined);
+  // The certificate question appears under the fields: bring it into view
+  const tofuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (test.state === "tofu") tofuRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [test.state]);
   if (!open) return null;
 
   const pick = (o: SetupOption) => {
@@ -311,13 +316,14 @@ function BackendSetupDialog() {
     >
       <SheetPanel
         ref={ref}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onDismiss={changing ? cancel : undefined}
         closeRef={sheet}
         header={
-            <div className="shrink-0 px-5 sm:px-6 pt-1 sm:pt-6 pb-3 space-y-1.5">
+            <div className="shrink-0 px-5 sm:px-6 pt-1 sm:pt-6 pb-3">
               <div className="flex items-start gap-3">
                 <h2 id={titleId} className="flex-1 text-lg font-semibold text-foreground">
                   {changing
@@ -335,22 +341,20 @@ function BackendSetupDialog() {
                   </button>
                 )}
               </div>
-              {!changing && (
-                <p className="text-sm text-muted leading-relaxed">
-                  {t("native.setup.intro", {
-                    defaultValue:
-                      "Analysis runs on this device, but addresses and transactions are looked up on a mempool backend. That backend can see what is looked up. Nothing is requested until a backend is chosen; it can be changed later in Settings.",
-                  })}
-                </p>
-              )}
             </div>
         }
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && changing) close();
-        }}
         className="glass w-full sm:max-w-lg max-h-[90dvh] sm:max-h-[calc(100dvh-2rem)] flex flex-col rounded-t-2xl sm:rounded-2xl border border-card-border shadow-lg"
       >
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 space-y-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-5 space-y-5">
+        {/* Scrolls with the options: on a phone the fixed header stays one line or two */}
+        {!changing && (
+          <p className="text-sm text-muted leading-relaxed">
+            {t("native.setup.intro", {
+              defaultValue:
+                "Analysis runs on this device, but addresses and transactions are looked up on a mempool backend. That backend can see what is looked up. Nothing is requested until a backend is chosen; it can be changed later in Settings.",
+            })}
+          </p>
+        )}
         <div role="radiogroup" aria-labelledby={titleId} className="space-y-2">
           {options.map(({ id, icon: Icon, title, desc }) => (
             <button
@@ -438,7 +442,7 @@ function BackendSetupDialog() {
         )}
 
         {test.state === "tofu" && (
-          <div role="alert" className="rounded-xl border border-severity-medium/40 bg-severity-medium/10 p-3 space-y-3 text-sm text-foreground">
+          <div ref={tofuRef} role="alert" className="scroll-mb-4 rounded-xl border border-severity-medium/40 bg-severity-medium/10 p-3 space-y-3 text-sm text-foreground">
             <div className="flex items-start gap-2">
               <AlertTriangle size={16} className="shrink-0 mt-0.5 text-severity-medium" aria-hidden="true" />
               <p className="leading-relaxed">
@@ -562,6 +566,9 @@ function BackendSetupDialog() {
           </div>
         )}
 
+        </div>
+        {/* Always in view: the result of the test and the actions */}
+        <div className="shrink-0 border-t border-hairline px-5 sm:px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-2.5">
         {test.state === "ok" && (
           <p role="status" className="flex items-center gap-1.5 text-xs text-severity-good">
             <Check size={14} aria-hidden="true" />
@@ -569,9 +576,9 @@ function BackendSetupDialog() {
           </p>
         )}
         {test.state === "error" && (
-          <p role="alert" className="flex items-start gap-1.5 text-xs text-severity-high">
+          <p role="alert" className="flex items-start gap-1.5 text-xs text-severity-high max-h-24 overflow-y-auto">
             <X size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
-            <span className="break-all">{test.message}</span>
+            <span className="break-words">{test.message}</span>
           </p>
         )}
 
@@ -581,7 +588,7 @@ function BackendSetupDialog() {
               type="button"
               onClick={() => void runTest()}
               disabled={test.state === "checking"}
-              className="flex-1 inline-flex items-center justify-center gap-2 text-sm font-medium rounded-lg px-4 py-3 border border-card-border bg-surface-inset hover:border-bitcoin/40 text-foreground disabled:opacity-40 transition-colors cursor-pointer"
+              className="flex-1 inline-flex items-center justify-center gap-2 text-sm font-medium rounded-lg px-4 min-h-[44px] border border-hairline-strong bg-surface-1 shadow-(--shadow-sm) hover:border-bitcoin/40 text-foreground disabled:opacity-40 transition-colors cursor-pointer"
             >
               {test.state === "checking" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
               {test.state === "checking" && test.tor !== undefined
@@ -593,13 +600,13 @@ function BackendSetupDialog() {
             type="button"
             onClick={() => void save()}
             disabled={!canSave}
-            className="flex-1 text-sm font-semibold rounded-lg px-4 py-3 bg-bitcoin hover:bg-bitcoin/90 text-black disabled:bg-surface-inset disabled:text-muted disabled:border disabled:border-card-border disabled:cursor-not-allowed transition-colors cursor-pointer"
+            className="flex-1 text-sm font-semibold rounded-lg px-4 min-h-[44px] bg-bitcoin hover:bg-bitcoin/90 text-black disabled:opacity-40 disabled:hover:bg-bitcoin disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
-            {t("native.setup.save", { defaultValue: "Save and continue" })}
+            {changing ? t("native.setup.saveChange", { defaultValue: "Save" }) : t("native.setup.save", { defaultValue: "Save and continue" })}
           </button>
         </div>
         {!canSave && (
-          <p className="-mt-3 text-center text-xs text-muted">
+          <p className="text-center text-xs text-muted">
             {option === "public"
               ? t("native.setup.saveNeedsAccept", { defaultValue: "Tick the box above to continue." })
               : t("native.setup.saveNeedsTest", { defaultValue: "Test the connection to continue." })}

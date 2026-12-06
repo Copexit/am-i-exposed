@@ -13,6 +13,8 @@ import { useFocusTrap } from "@/hooks/useFocusTrap";
 // Loaded on first hover/focus/open of the settings button, not with the site chrome.
 const loadAdvanced = () => import("@/components/settings/AdvancedSettings");
 const AdvancedSettings = lazy(loadAdvanced);
+// Inlined per module, not imported: Turbopack folds the env check here
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 type NetworkOption = { value: BitcoinNetwork; label: string; dot: string };
 const NETWORKS: [NetworkOption, ...NetworkOption[]] = [
@@ -181,12 +183,12 @@ export function SettingsBody({ onClose }: { onClose: () => void }) {
       <AdvancedSettings isUmbrel={isUmbrel} onClosePanel={onClose} />
     </Suspense>
 
-    {/* Version */}
-    <div className="border-t border-card-border pt-2 text-center">
+    {/* Version (the apps show it in the status bar and About) */}
+    {!IS_NATIVE && <div className="border-t border-card-border pt-2 text-center">
       <span className="text-[10px] text-muted/70 font-mono tabular-nums select-all">
         v{process.env.NEXT_PUBLIC_APP_VERSION}
       </span>
-    </div>
+    </div>}
     </>
   );
 }
