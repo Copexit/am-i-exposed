@@ -4059,5 +4059,7 @@
   "native.setup.onlyOwn": "Only your own server keeps lookups private.",
   "native.setup.private": "Lookups go only to your server.",
   "native.tor.orbot": "Orbot",
-  "native.status.electrum": "Own Electrum"
+  "native.status.electrum": "Own Electrum",
+  "native.watch.needsComplete": "Some addresses could not be fetched, so this scan was not saved and cannot be watched.",
+  "native.watch.scanAgain": "Scan again"
 }

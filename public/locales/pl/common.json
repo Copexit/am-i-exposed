@@ -4325,5 +4325,7 @@
   "native.setup.onlyOwn": "Tylko własny serwer zachowuje prywatność zapytań.",
   "native.setup.private": "Zapytania trafiają tylko do Twojego serwera.",
   "native.tor.orbot": "Orbot",
-  "native.status.electrum": "Własny Electrum"
+  "native.status.electrum": "Własny Electrum",
+  "native.watch.needsComplete": "Nie udało się pobrać niektórych adresów, więc ten skan nie został zapisany i nie można go obserwować.",
+  "native.watch.scanAgain": "Skanuj ponownie"
 }

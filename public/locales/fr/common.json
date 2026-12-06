@@ -4065,5 +4065,7 @@
   "native.setup.onlyOwn": "Seul votre propre serveur garde les consultations privées.",
   "native.setup.private": "Les consultations vont uniquement à votre serveur.",
   "native.tor.orbot": "Orbot",
-  "native.status.electrum": "Electrum perso"
+  "native.status.electrum": "Electrum perso",
+  "native.watch.needsComplete": "Certaines adresses n'ont pas pu être récupérées : ce scan n'a pas été enregistré et ne peut pas être surveillé.",
+  "native.watch.scanAgain": "Analyser à nouveau"
 }

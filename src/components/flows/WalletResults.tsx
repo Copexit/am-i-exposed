@@ -144,6 +144,15 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
           txids={() => [...new Set(addressInfos.flatMap((i) => i.txs.map((tx) => tx.txid)))]}
         />
       )}
+      {/* An incomplete scan is not saved, so it cannot be watched: say why instead of hiding the switch */}
+      {IS_NATIVE && !saved && query && onFullRescan && result.findings.some((f) => f.id === "wallet-scan-partial") && (
+        <p className="text-[13px] text-muted">
+          {t("native.watch.needsComplete", { defaultValue: "Some addresses could not be fetched, so this scan was not saved and cannot be watched." })}{" "}
+          <button type="button" onClick={onFullRescan} className="underline underline-offset-2 text-foreground hover:text-bitcoin cursor-pointer">
+            {t("native.watch.scanAgain", { defaultValue: "Scan again" })}
+          </button>
+        </p>
+      )}
       </div>
 
       {/* Verdict band */}

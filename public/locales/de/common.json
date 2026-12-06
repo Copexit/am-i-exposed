@@ -4059,5 +4059,7 @@
   "native.setup.onlyOwn": "Nur dein eigener Server hält Abfragen privat.",
   "native.setup.private": "Abfragen gehen nur an deinen Server.",
   "native.tor.orbot": "Orbot",
-  "native.status.electrum": "Eigener Electrum"
+  "native.status.electrum": "Eigener Electrum",
+  "native.watch.needsComplete": "Einige Adressen konnten nicht abgerufen werden, daher wurde dieser Scan nicht gespeichert und kann nicht beobachtet werden.",
+  "native.watch.scanAgain": "Erneut scannen"
 }

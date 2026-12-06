@@ -4065,5 +4065,7 @@
   "native.setup.onlyOwn": "Só o seu próprio servidor mantém as consultas privadas.",
   "native.setup.private": "As consultas vão apenas para o seu servidor.",
   "native.tor.orbot": "Orbot",
-  "native.status.electrum": "Electrum próprio"
+  "native.status.electrum": "Electrum próprio",
+  "native.watch.needsComplete": "Alguns endereços não puderam ser obtidos, por isso esta análise não foi salva e não pode ser vigiada.",
+  "native.watch.scanAgain": "Analisar de novo"
 }
