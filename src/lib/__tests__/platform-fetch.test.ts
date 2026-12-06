@@ -78,6 +78,15 @@ describe("installNativeFetch", () => {
     expect(invoke).toHaveBeenLastCalledWith("http_cancel", { id: expect.any(Number) as number });
   });
 
+  it("rejects even when the abort reached Rust too early to cancel the request", async () => {
+    const ctrl = new AbortController();
+    invoke.mockImplementationOnce(async () => {
+      ctrl.abort(new DOMException("aborted", "AbortError"));
+      return wire(200, "https://mempool.space/", [], "late");
+    });
+    await expect(fetch("https://mempool.space/api/tx/abc", { signal: ctrl.signal })).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("network errors stay plain Errors (a TypeError reads as a browser block in the UI)", async () => {
     invoke.mockImplementationOnce(async () => {
       throw "error sending request";

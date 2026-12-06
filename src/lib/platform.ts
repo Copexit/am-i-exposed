@@ -111,6 +111,8 @@ async function nativeFetch(input: RequestInfo | URL, init: RequestInit | undefin
   } finally {
     signal?.removeEventListener("abort", cancel);
   }
+  // An abort that reached Rust before the request was registered did not cancel it
+  signal?.throwIfAborted();
   const bytes = new Uint8Array(raw);
   const metaLen = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
   const [status, url, headers] = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + metaLen))) as [number, string, [string, string][]];
