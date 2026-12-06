@@ -35,12 +35,20 @@ memmap2 = "0.9"
 sha2 = "0.11"
 # generate_context! embeds the plugins config (updater) as JSON
 serde_json = "1"
-tokio = { version = "1", default-features = false, features = ["sync", "macros"] }
+tokio = { version = "1", default-features = false, features = ["sync", "macros", "net", "io-util", "time", "rt"] }
+# Electrum client (src/electrum.rs): TLS with trust-on-first-use pinning; same rustls,
+# ring and web roots reqwest already builds, so no new crypto stack
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
 # Encrypted store (src/store.rs): SQLCipher with OpenSSL built from source, so no
 # system OpenSSL on any target (Linux, Windows, macOS, Android)
 rusqlite = { version = "0.40", features = ["bundled-sqlcipher-vendored-openssl"] }
 getrandom = "0.3"
 argon2 = "0.5"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time"] }
 
 [profile.release]
 codegen-units = 1
