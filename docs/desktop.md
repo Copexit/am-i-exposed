@@ -76,6 +76,7 @@ How it is wired:
 - `src-tauri/` holds the Rust shell (`src/lib.rs`, `src/http.rs` for external requests), `tauri.conf.json` (version read from `package.json`) and `capabilities/default.json` (`http_fetch` may reach any URL, since the user picks the backend).
 - The page CSP (`src/app/layout.tsx`) is the only CSP (`app.security.csp` is `null`); native builds add `ipc: http://ipc.localhost` for Tauri IPC.
 - Videos (`out/media/`) are removed from native builds.
+- Embedded assets are not brotli-compressed (tauri's `compression` feature is off): they are served as static slices with no per-request decoding, which saved 45-95 ms per launch for the core entity index alone. The bundles compress the binary anyway; on Android the release APK deflates the Rust library (`jniLibs.useLegacyPackaging`).
 
 ## Releases
 

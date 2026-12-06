@@ -42,6 +42,12 @@ android {
             optimization {
                enable = true
             }
+            // Deflate the Rust library in the APK (extracted once at install). It embeds
+            // the frontend uncompressed (tauri "compression" is off for zero-decode
+            // asset serving), so stored-uncompressed would grow the download instead.
+            packaging {
+                jniLibs.useLegacyPackaging = true
+            }
             proguardFiles(
                 *fileTree(".") {
                   include("**/*.pro")
