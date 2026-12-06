@@ -4,7 +4,9 @@
  *
  * Env: ELECTRUM_MAINNET (default ssl://electrum.blockstream.info:50002),
  * ELECTRUM_SIGNET / ELECTRUM_TESTNET4 (default mempool.space's electrs, skipped when unreachable),
- * PARITY_ONLY=paths|analysis|wallet, PARITY_HEAVY=1 adds the heavily reused addresses.
+ * PARITY_ONLY=paths|analysis|wallet, PARITY_HEAVY=1 adds the heavily reused addresses,
+ * PARITY_TRACE_TIMEOUT=<s> raises the chain trace budget (default 30 s) on both sides,
+ * PARITY_FILTER=<prefix,...> limits the txids and addresses.
  *
  * For each public example from docs/testing-reference.md it diffs every mempool REST
  * path the app calls (field by field, minus ALLOWED) and the app's own analysis
@@ -21,7 +23,7 @@ import { createElectrumBackend, routeElectrum, type ElectrumTransport, type Elec
 import { createMempoolClient } from "@/lib/api/mempool";
 import { runTxidAnalysis } from "@/lib/analysis/run-txid-analysis";
 import { runAddressAnalysis } from "@/lib/analysis/run-address-analysis";
-import { DEFAULT_ANALYSIS_SETTINGS } from "@/lib/analysis/settings";
+import { DEFAULT_ANALYSIS_SETTINGS, saveAnalysisSettings } from "@/lib/analysis/settings";
 import { parseXpub } from "@/lib/bitcoin/descriptor";
 import { scanChain, walletChains } from "@/lib/wallet/scan";
 import { auditWallet, type WalletAddressInfo } from "@/lib/analysis/wallet-audit";
@@ -136,6 +138,11 @@ async function getBoth(mempool: string, electrum: string, path: string): Promise
   const one = async (base: string) => {
     for (let i = 0; ; i++) {
       const r = await fetch(base + path).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+      // Network flakes (mempool.space under load) and rate limits are retried, server answers are not
+      if (typeof r === "string" && r === "fetch failed" && i < 5) {
+        await new Promise((res) => setTimeout(res, 2000 * (i + 1)));
+        continue;
+      }
       if (typeof r === "string") return `ERROR ${r}`;
       if (r.status === 429 && i < 5) {
         await new Promise((res) => setTimeout(res, 2000 * (i + 1)));
@@ -207,6 +214,8 @@ function compareFindings(label: string, a: { grade: string; score: number; findi
 // ── Cases (public examples from docs/testing-reference.md and src/lib/constants.ts) ──
 
 const MAINNET = { mempool: "https://mempool.space/api", electrum: process.env.ELECTRUM_MAINNET ?? "ssl://electrum.blockstream.info:50002" };
+/** PARITY_FILTER=<prefix>,<prefix>: only the txids and addresses starting with one of them. */
+const pick = (s: string) => !process.env.PARITY_FILTER || process.env.PARITY_FILTER.split(",").some((p) => s.startsWith(p));
 const TXIDS = [
   "323df21f0b0756f98336437aa3d2fb87e02b59f1946b714a7b09df04d429dec2", // Whirlpool
   "4f112abd2eefe3484a7bbf7c1731f784cba19de677468835145e9c448fb18b7d", // JoinMarket
@@ -226,7 +235,7 @@ const TXIDS = [
   "8c04765862e8b6d9c122e83cc361e21ab24f0f4c1f48a37385620b917d0d041c", // post-mix spend
   "6c7edc23fde3cd48aa7aaa5ed3c2a64cf605f4d3364d820d3be54a721b64b92a", // coinbase
   "aefda8a740b3afd49b23412eaae746224977db24be31706c050e24e950e96271", // batch payment
-];
+].filter(pick);
 const ADDRESSES = [
   "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
   "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297",
@@ -234,13 +243,14 @@ const ADDRESSES = [
   "bc1qfy0hw3txwtkr6xrhk965vjkqqcdn5vx2lrt64a", // Bisq maker fee (~400 txs)
   "bc1pes5mfje89xdr6uh4qu6p4m0r8d6nz3tvgagtwgv99yalqwzyhdzqrl3mnu", // fresh
   ...(process.env.PARITY_HEAVY ? ["1HB5XMLmzFVj8ALj6mfBsbifRoD4miY36v", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"] : []),
-];
+].filter(pick);
 const ZPUB = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
 const TEST_NETS = [
   { name: "signet", mempool: "https://mempool.space/signet/api", electrum: process.env.ELECTRUM_SIGNET ?? "ssl://mempool.space:60602" },
   { name: "testnet4", mempool: "https://mempool.space/testnet4/api", electrum: process.env.ELECTRUM_TESTNET4 ?? "ssl://mempool.space:40002" },
 ];
 const only = process.env.PARITY_ONLY;
+if (process.env.PARITY_TRACE_TIMEOUT) saveAnalysisSettings({ ...DEFAULT_ANALYSIS_SETTINGS, timeout: Number(process.env.PARITY_TRACE_TIMEOUT) });
 const T = 30 * 60_000;
 
 async function txPaths(n: { mempool: string; electrum: string }, txid: string) {

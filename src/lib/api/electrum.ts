@@ -295,33 +295,39 @@ export function createElectrumBackend(transport: ElectrumTransport) {
     return value;
   }
 
-  /** Height of a tx from the history of one of its scripts (Electrum has no tx->block lookup). */
-  async function heightOf(tx: MempoolTransaction): Promise<number> {
-    const scripts = [
-      ...tx.vout.filter((o) => o.scriptpubkey && o.scriptpubkey_type !== "op_return").map((o) => o.scriptpubkey),
-      ...tx.vin.flatMap((v) => (v.prevout ? [v.prevout.scriptpubkey] : [])),
-    ];
-    // A script the server refuses (history over its limit, e.g. an exchange address) is skipped
-    let err: unknown = null;
-    let tried = 0;
+  const outScripts = (tx: MempoolTransaction) => tx.vout.filter((o) => o.scriptpubkey && o.scriptpubkey_type !== "op_return").map((o) => o.scriptpubkey);
+  const prevoutScripts = (tx: MempoolTransaction) => tx.vin.flatMap((v) => (v.prevout ? [v.prevout.scriptpubkey] : []));
+
+  /**
+   * Height of a tx from the history of one of these scripts (Electrum has no tx->block
+   * lookup). A script the server refuses (history over its limit) is skipped; null when
+   * no history answered.
+   */
+  async function scriptHeight(txid: string, scripts: string[]): Promise<number | null> {
+    let answered = 0;
     for (const s of [...new Set(scripts)].slice(0, 10)) {
-      const hist = await history(scriptHash(s)).catch((e: unknown) => {
-        err = e;
-        return null;
-      });
+      const hist = await history(scriptHash(s)).catch(() => null);
       if (!hist) continue;
-      const hit = hist.find((h) => h.tx_hash === tx.txid);
+      const hit = hist.find((h) => h.tx_hash === txid);
       if (hit) return hit.height;
-      if (++tried >= 2) break;
+      if (++answered >= 2) break;
     }
-    // Every script refused: ask the node (verbose get, Fulcrum and electrs), else fail;
-    // a confirmed tx must never pass for unconfirmed
-    if (!tried && err) {
-      const h = await verboseHeight(tx.txid).catch(() => null);
-      if (h === null) throw err;
-      return h;
-    }
-    return 0;
+    return answered ? 0 : null;
+  }
+
+  /**
+   * Height from the output scripts (`early`, started before the parents were fetched),
+   * then the prevout scripts, then a verbose `transaction.get` (Fulcrum, electrs). Else an
+   * error: a confirmed tx must never pass for unconfirmed.
+   */
+  async function heightOf(tx: MempoolTransaction, early?: Promise<number | null>): Promise<number> {
+    const h = early
+      ? ((await early) ?? (await scriptHeight(tx.txid, prevoutScripts(tx))))
+      : await scriptHeight(tx.txid, [...outScripts(tx), ...prevoutScripts(tx)]);
+    if (h !== null) return h;
+    const v = await verboseHeight(tx.txid).catch(() => null);
+    if (v !== null) return v;
+    throw new ElectrumError("Too many history entries on every script of this transaction (server limit)");
   }
 
   /** Height from `transaction.get` verbose (bitcoind's confirmations), checked against the header. */
@@ -343,6 +349,8 @@ export function createElectrumBackend(transport: ElectrumTransport) {
   async function fullTxs(items: { txid: string; height?: number }[]): Promise<MempoolTransaction[]> {
     const { net } = await chain();
     const txs = await Promise.all(rawTxs(items.map((i) => i.txid)).map(async (p, i) => decodeTx(await p, net, items[i]!.txid)));
+    // Heights from the output scripts in parallel with the parents: one round trip less
+    const early = txs.map((t, i) => (items[i]!.height === undefined ? scriptHeight(t.txid, outScripts(t)) : null));
     const parentIds = txs.flatMap((t) => t.vin.filter((v) => !v.is_coinbase).map((v) => v.txid));
     const parents = new Map<string, MempoolTransaction | null>();
     await Promise.all(
@@ -366,7 +374,7 @@ export function createElectrumBackend(transport: ElectrumTransport) {
       const outSum = t.vout.reduce((s, o) => s + o.value, 0);
       t.fee = known && !t.vin.every((v) => v.is_coinbase) ? inSum - outSum : 0;
     }
-    const heights = await Promise.all(txs.map((t, i) => items[i]!.height ?? heightOf(t)));
+    const heights = await Promise.all(txs.map((t, i) => items[i]!.height ?? heightOf(t, early[i] ?? undefined)));
     const st = await statuses(heights);
     txs.forEach((t, i) => {
       t.status = st[i]!;
