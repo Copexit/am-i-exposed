@@ -74,6 +74,8 @@ pub struct DfsState {
     pub total_root_branches: u32,
     /// Exclusive upper bound for root-level iteration (for ranged DFS).
     branch_end: usize,
+    /// Step between this run's root-level branches (1, or the worker count).
+    branch_stride: usize,
     /// Buffers of finished tasks, reused by the next ones.
     spare: Spare,
     /// DFS steps run, for polling the clock every 64.
@@ -106,22 +108,26 @@ impl DfsState {
         let total = mat_in_agg_cmbn
             .get(&it_gt)
             .map_or(0, |v| v.len());
-        Self::new_ranged(in_agg, out_agg, matches, mat_in_agg_cmbn, 0, total)
+        Self::new_strided(in_agg, out_agg, matches, mat_in_agg_cmbn, 0, 1, total)
     }
 
-    /// Create a DFS state restricted to a range of root-level branches.
+    /// Create a DFS state restricted to the root-level branches
+    /// `branch_first, branch_first + stride, ...` below `branch_end`.
     ///
-    /// Used for multi-worker parallelism: each worker gets a disjoint
-    /// `[branch_start .. branch_start + branch_count)` slice of the
-    /// root decomposition list (`mat_in_agg_cmbn[it_gt]`).
-    pub fn new_ranged(
+    /// Used for multi-worker parallelism: worker k of N takes k, k+N, ... of
+    /// the root decomposition list (`mat_in_agg_cmbn[it_gt]`). The list runs
+    /// from small to big subtrees, so striding gives every worker a similar
+    /// mix where contiguous slices left the biggest ones to the last worker.
+    pub fn new_strided(
         in_agg: &Aggregates,
         out_agg: &Aggregates,
         matches: AggregateMatches,
         mat_in_agg_cmbn: HashMap<usize, Vec<(usize, usize)>>,
-        branch_start: usize,
-        branch_count: usize,
+        branch_first: usize,
+        branch_stride: usize,
+        branch_end: usize,
     ) -> Self {
+        let branch_count = branch_end.saturating_sub(branch_first).div_ceil(branch_stride);
         let it_gt = in_agg.full_mask();
         let ot_gt = out_agg.full_mask();
         let out_size = ot_gt + 1;
@@ -132,7 +138,7 @@ impl DfsState {
         root_d_out[ot_gt] = Some(vec![(0usize, [1u64, 0u64])]);
 
         let root_task = Task {
-            idx_il: branch_start,
+            idx_il: branch_first,
             il: 0,
             ir: it_gt,
             d_out: root_d_out,
@@ -153,7 +159,8 @@ impl DfsState {
             out_size,
             completed_root_branches: 0,
             total_root_branches: branch_count as u32,
-            branch_end: branch_start + branch_count,
+            branch_end,
+            branch_stride,
             spare: Vec::new(),
             steps: 0,
         }
@@ -213,7 +220,7 @@ impl DfsState {
                         active,
                     );
 
-                    t.idx_il = i + 1;
+                    t.idx_il = i + if stack_len == 1 { self.branch_stride } else { 1 };
 
                     self.stack.push(Task {
                         idx_il: 0,
