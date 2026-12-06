@@ -2104,7 +2104,7 @@
   "share.textBad": "Datenschutz-Score: {{grade}} ({{score}}/100) - {{count}} Probleme gefunden. Adresswiederverwendung, kein Coin Control, null Datenschutz-Hygiene. Das ist es, was Kettenanalyse-Firmen lieben.",
   "share.textGood": "Datenschutz-Score: {{grade}} ({{score}}/100) - solide Datenschutzpraktiken. So sollte es gemacht werden. {{count}} Heuristiken geprüft.",
   "share.textMedium": "Datenschutz-Score: {{grade}} ({{score}}/100) - {{count}} Probleme. Etwas Aufwand, aber die Kettenanalyse kann immer noch Verbindungen herstellen. Bitcoin-Datenschutz ist schwierig.",
-  "share.twitter": "Teilen",
+  "share.twitter": "Auf X posten",
   "signal.addressType": "Adresstyp-Abweichung",
   "signal.freshAddress": "Neue vs. stark wiederverwendete Adresse",
   "signal.optimalChange": "Optimale Wechselgeld-Position",

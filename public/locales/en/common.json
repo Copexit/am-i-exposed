@@ -2104,7 +2104,7 @@
   "share.textBad": "Privacy score: {{grade}} ({{score}}/100) - {{count}} issues found. Address reuse, no coin control, zero privacy hygiene. This is what chain analysis firms love to see.",
   "share.textGood": "Privacy score: {{grade}} ({{score}}/100) - solid privacy practices. This is how it should be done. {{count}} heuristics checked.",
   "share.textMedium": "Privacy score: {{grade}} ({{score}}/100) - {{count}} issues. Some effort, but chain analysis can still connect the dots. Bitcoin privacy is hard.",
-  "share.twitter": "Share",
+  "share.twitter": "Post on X",
   "signal.addressType": "Address type mismatch",
   "signal.freshAddress": "Fresh vs. heavily reused address",
   "signal.optimalChange": "Optimal change position",

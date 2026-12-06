@@ -2214,7 +2214,7 @@
   "share.textBad": "Ocena prywatności: {{grade}} ({{score}}/100) - znalezione problemy: {{count}}. Ponowne użycie adresów, brak kontroli monet, zerowa higiena prywatności. Właśnie to firmy analizy łańcucha uwielbiają widzieć.",
   "share.textGood": "Ocena prywatności: {{grade}} ({{score}}/100) - solidne praktyki prywatności. Tak powinno być. Sprawdzono {{count}} heurystyk.",
   "share.textMedium": "Ocena prywatności: {{grade}} ({{score}}/100) - problemy: {{count}}. Jest trochę wysiłku, ale analiza łańcucha wciąż może połączyć kropki. Prywatność w Bitcoinie jest trudna.",
-  "share.twitter": "Udostępnij",
+  "share.twitter": "Opublikuj na X",
   "signal.addressType": "Niepasujący typ adresu",
   "signal.freshAddress": "Świeży vs. wielokrotnie użyty adres",
   "signal.optimalChange": "Optymalne położenie reszty",

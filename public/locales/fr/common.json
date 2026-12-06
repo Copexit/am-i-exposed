@@ -2106,7 +2106,7 @@
   "share.textBad": "Score de confidentialité : {{grade}} ({{score}}/100) - {{count}} problèmes trouvés. Réutilisation d'adresses, pas de contrôle des pièces, zéro hygiène de confidentialité. C'est ce que les firmes d'analyse de chaîne adorent voir.",
   "share.textGood": "Score de confidentialité : {{grade}} ({{score}}/100) - pratiques de confidentialité solides. C'est comme ça que ça devrait être fait. {{count}} heuristiques vérifiées.",
   "share.textMedium": "Score de confidentialité : {{grade}} ({{score}}/100) - {{count}} problèmes. Un certain effort, mais l'analyse de chaîne peut encore relier les points. La confidentialité Bitcoin est difficile.",
-  "share.twitter": "Partager",
+  "share.twitter": "Publier sur X",
   "signal.addressType": "Divergence de type d'adresse",
   "signal.freshAddress": "Adresse nouvelle vs. fortement réutilisée",
   "signal.optimalChange": "Position optimale du change",

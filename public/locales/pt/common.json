@@ -2106,7 +2106,7 @@
   "share.textBad": "Nota de privacidade: {{grade}} ({{score}}/100) - {{count}} problemas encontrados. Reutilização de endereços, sem controle de moedas, zero higiene de privacidade. É isso que as firmas de análise de cadeia adoram ver.",
   "share.textGood": "Nota de privacidade: {{grade}} ({{score}}/100) - práticas sólidas de privacidade. É assim que deve ser feito. {{count}} heurísticas verificadas.",
   "share.textMedium": "Nota de privacidade: {{grade}} ({{score}}/100) - {{count}} problemas. Algum esforço, mas a análise de cadeia ainda consegue conectar os pontos. Privacidade no Bitcoin é difícil.",
-  "share.twitter": "Compartilhar",
+  "share.twitter": "Publicar no X",
   "signal.addressType": "Divergência de tipo de endereço",
   "signal.freshAddress": "Endereço novo vs. muito reutilizado",
   "signal.optimalChange": "Posição ótima do troco",
