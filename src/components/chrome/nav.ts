@@ -5,7 +5,7 @@ const BASE_NAV = [
   { href: "/graph/", key: "common.graphExplorer", label: "Graph" },
   { href: "/observatory/", key: "common.observatory", label: "Observatory" },
   { href: "/guide/", key: "common.guide", label: "Guide" },
-  { href: "/setup-guide/", key: "common.selfHost", label: "Self-Host" },
+  { href: "/install/", key: "common.install", label: "Install" },
   { href: "/about/", key: "common.about", label: "About" },
 ] as const;
 

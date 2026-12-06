@@ -1,4 +1,4 @@
-/** Static data for the setup guide page. */
+/** Static data for the manual node setup on the install page. */
 
 export const CORS_SNIPPET = `# Add these lines inside your existing location /api/ { } block
 add_header 'Access-Control-Allow-Origin' '*' always;
@@ -14,19 +14,6 @@ export const CADDY_SNIPPET = `:8090 {
   @options method OPTIONS
   respond @options 204
 }`;
-
-export interface TocItem {
-  labelKey: string;
-  labelDefault: string;
-  id: string;
-}
-
-export const TOC_ITEMS: TocItem[] = [
-  { labelKey: "setup.toc_why", labelDefault: "Why Self-Host", id: "why" },
-  { labelKey: "setup.toc_umbrel", labelDefault: "Umbrel App", id: "umbrel" },
-  { labelKey: "setup.toc_start9", labelDefault: "StartOS App", id: "start9" },
-  { labelKey: "setup.toc_advanced", labelDefault: "Advanced Setup", id: "advanced" },
-];
 
 export interface TroubleshootingItem {
   errorKey: string;

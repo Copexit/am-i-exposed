@@ -18,8 +18,8 @@ function useSection(segment: string): { eyebrow: string; width: string } {
     case "about":
     case "welcome":
       return { eyebrow: t("pages.section.about", { defaultValue: "About" }), width: PROSE };
-    case "setup-guide":
-      return { eyebrow: t("pages.section.selfHost", { defaultValue: "Self-host" }), width: "max-w-4xl" };
+    case "install":
+      return { eyebrow: t("common.install", { defaultValue: "Install" }), width: "max-w-5xl" };
     case "agents":
       return { eyebrow: t("pages.section.agents", { defaultValue: "Developers" }), width: "max-w-4xl" };
     case "tutorial":
