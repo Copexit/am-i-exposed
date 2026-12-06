@@ -231,3 +231,44 @@ test("built-in Tor connects and reaches the mempool.space onion", async () => {
   expect(status).toBe(200);
   expect(Number(height)).toBeGreaterThan(900_000);
 });
+
+// Known interpretation counts (boltzmann-rs/tests/parallel.rs, from LaurentMT's
+// reference): (label, inputs, outputs, fee, intrafees ratio, nb_cmbn). The last
+// two are above 16 txos, so they take the multi-core path.
+const BOLTZMANN_VECTORS: [string, number[], number[], number, number, number][] = [
+  ["DarkWallet 2x4", [10_000_000, 1_380_000], [100_000, 9_850_000, 100_000, 1_270_000], 60_000, 0, 3],
+  ["testCaseD", [10, 10, 2], [8, 2, 2, 8, 2], 0, 0, 28],
+  ["CoinJoin 4p with intrafees", [260_994_463, 98_615_817, 84_911_243, 20_112_774, 79_168_410],
+    [14_868_890, 84_077_613, 84_077_613, 15_369_204, 177_252_160, 84_077_613, 84_077_613], 2001, 0.005, 95],
+  ["015d9cf0 9in 4out", [203486, 5_000_000, 11126, 9829, 9_572_867, 13796, 150000, 82835, 5_000_000],
+    [791116, 907419, 9_136_520, 9_136_520], 72364, 0.005, 438],
+  ["Stonewall 19a79be3", [205_000, 100_000, 46_834], [104_000, 104_000, 98_200, 40_034], 5_600, 0, 4],
+  ["perfect CJ 6x6", [5, 5, 5, 5, 5, 5], [5, 5, 5, 5, 5, 5], 0, 0, 22_482],
+  ["mirror 9x9", [1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => k * 1000), [1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => k * 1000), 0, 0, 366_767],
+  ["CoinJoin 8in 9out with intrafees", [101_000, 101_500, 102_000, 100_800, 101_200, 100_600, 40_000, 25_000],
+    [100_000, 100_000, 100_000, 100_000, 100_000, 100_000, 1_000, 1_500, 63_000], 7_600, 0.005, 1_695_336],
+];
+
+test("native Boltzmann matches the known interpretation counts", async () => {
+  test.skip(!session, "needs the app session of the first test");
+  let job = 1000;
+  for (const [label, inputs, outputs, fee, ratio, expected] of BOLTZMANN_VECTORS) {
+    const out = await wd<{ ok?: Record<string, unknown>; err?: string }>("POST", `/session/${session}/execute/async`, {
+      script: `const done = arguments[arguments.length - 1];
+        const t = window.__TAURI_INTERNALS__;
+        const onProgress = "__CHANNEL__:" + t.transformCallback(() => {});
+        const started = performance.now();
+        t.invoke("boltzmann_compute", Object.assign(${JSON.stringify({
+          job: job++, inputs, outputs, fee, mode: { kind: "exact", maxCjIntrafeesRatio: ratio }, timeoutMs: 120_000,
+        })}, { onProgress }))
+          .then((v) => done({ ok: Object.assign({ ms: Math.round(performance.now() - started) }, v) }), (e) => done({ err: String(e) }));`,
+      args: [],
+    });
+    expect(out.err, label).toBeUndefined();
+    const r = out.ok ?? {};
+    const nb = Number(r.nb_cmbn ?? r.nbCmbn);
+    console.log(`${label}: ${nb} interpretations in ${String(r.ms)} ms (expected ${expected})`);
+    expect(r.timed_out ?? r.timedOut, label).toBeFalsy();
+    expect(nb, label).toBe(expected);
+  }
+});
