@@ -66,6 +66,9 @@ export function ObservatoryHero({
     },
   ];
 
+  // Nothing to show and nothing coming: the section below says the data is unavailable
+  if (!loading && tiles.every((tile) => tile.value == null)) return null;
+
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {tiles.map((tile) => (

@@ -167,7 +167,7 @@ function Panel({ id, title, count, countLabel, open, onToggle, children }: {
         />
       </button>
       {/* Heavy bodies mount only when open. */}
-      {open && <div id={bodyId} className="px-3 sm:px-6 pb-5 min-w-0">{children}</div>}
+      {open && <div id={bodyId} className="px-4 sm:px-6 pt-1 pb-5 min-w-0">{children}</div>}
     </div>
   );
 }

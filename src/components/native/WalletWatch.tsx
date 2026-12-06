@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { Eye, EyeOff, LogIn, PanelBottomClose } from "lucide-react";
+import { Eye, LogIn, PanelBottomClose } from "lucide-react";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
 import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import { lockedPlaceholder } from "@/hooks/walletVault";
@@ -234,7 +234,7 @@ export function WalletWatchPanel({ id, input, scriptType, network, txids }: {
     <div className="space-y-2 text-[13px]" data-testid="wallet-watch">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <button type="button" aria-pressed={!!entry} disabled={busy} onClick={() => void toggle()} className={`${btn} -mx-2`}>
-          {entry ? <Eye size={13} aria-hidden="true" className="text-bitcoin" /> : <EyeOff size={13} aria-hidden="true" />}
+          <Eye size={13} aria-hidden="true" className={entry ? "text-bitcoin" : ""} />
           {entry ? t("native.watch.watching", { defaultValue: "Watching" }) : t("native.watch.watch", { defaultValue: "Watch this wallet" })}
           {entry && entry.alerts.length > 0 && (
             <span className="ml-1 rounded-full bg-severity-high/15 px-1.5 text-[11px] font-medium text-severity-high">{entry.alerts.length}</span>

@@ -32,13 +32,13 @@ export function CommonMistakes({ findings, grade }: CommonMistakesProps) {
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         aria-controls="common-mistakes-panel"
-        className="inline-flex items-center gap-1.5 text-sm text-severity-high/80 hover:text-severity-high transition-colors cursor-pointer bg-severity-high/10 rounded-lg px-3 py-3"
+        className="w-full flex items-center gap-1.5 text-left text-sm text-severity-high/80 hover:text-severity-high transition-colors cursor-pointer bg-severity-high/10 rounded-lg px-3 py-3"
       >
         <XCircle size={16} aria-hidden="true" />
         {t("mistakes.title", { defaultValue: "Common mistakes to avoid" })}
         <ChevronDown
           size={16}
-          className={`transition-transform ${open ? "rotate-180" : ""}`}
+          className={`ml-auto shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
           aria-hidden="true"
         />
       </button>

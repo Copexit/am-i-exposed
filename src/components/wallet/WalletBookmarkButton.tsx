@@ -47,7 +47,7 @@ export function WalletBookmarkButton({ input, scriptType, grade, score, snapshot
 
   return (
     <>
-      <button type="button" onClick={() => (saved ? setRemoving(true) : setDialog(true))} className={btn} data-testid="wallet-bookmark">
+      <button type="button" onClick={() => (saved ? setRemoving(true) : setDialog(true))} className={`${btn} -mx-2`} data-testid="wallet-bookmark">
         <Star size={13} aria-hidden="true" className={saved ? "text-bitcoin fill-bitcoin" : ""} />
         {saved
           ? t("wallet.bookmark.bookmarked", { defaultValue: "Bookmarked" })

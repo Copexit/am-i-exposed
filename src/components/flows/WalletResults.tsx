@@ -122,6 +122,8 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   return (
     <WalletLabelsContext.Provider value={labels}>
     <FlowShell className="py-6 sm:py-10 space-y-10" testId="wallet-results">
+      {/* The scan's own actions (saved, bookmark, watch) sit together above the verdict */}
+      <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
         <NewScanLink onBack={onBack} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -142,6 +144,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
           txids={() => [...new Set(addressInfos.flatMap((i) => i.txs.map((tx) => tx.txid)))]}
         />
       )}
+      </div>
 
       {/* Verdict band */}
       <section
@@ -241,7 +244,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
           )}
         </div>
         <aside className="lg:col-span-4 lg:sticky lg:top-24 rounded-xl border border-hairline p-5 space-y-4">
-          <span className="eyebrow">{t("flows.auditScope", { defaultValue: "Audit scope" })}</span>
+          <p className="eyebrow">{t("flows.auditScope", { defaultValue: "Audit scope" })}</p>
           <dl className="space-y-2.5 text-sm">
             <ScopeRow label={t("flows.receiveChain", { defaultValue: "Receive chain" })} value={fmtN(descriptor.receiveAddresses.length)} />
             <ScopeRow label={t("flows.changeChain", { defaultValue: "Change chain" })} value={fmtN(descriptor.changeAddresses.length)} />

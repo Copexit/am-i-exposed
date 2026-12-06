@@ -601,7 +601,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
               canvasProps={canvasProps} viewTransform={viewTransform} onViewTransformChange={setViewTransform}
               showSidebar={showSidebar} scrollRef={scrollRef}
               legend={<>{compact ? null : legend}{connectionPanel}{batchBar}</>} tooltipContent={tooltipContent} sidebar={renderSidebar("")}
-              scrollClassName={compactHeight ? "overflow-hidden h-full -mx-4 px-4" : "overflow-hidden h-[500px] -mx-4 px-4"}
+              scrollClassName={compactHeight ? "overflow-hidden h-full -mx-4 px-4" : "overflow-hidden h-[360px] sm:h-[500px] -mx-4 px-4"}
               outerStyle={{ touchAction: "none" }}
             />
           </div>

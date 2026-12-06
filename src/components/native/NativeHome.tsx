@@ -70,7 +70,7 @@ export function NativeHome({
                 <button
                   type="button"
                   onClick={() => onSubmit(ex.input)}
-                  className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-surface-inset transition-colors"
+                  className="w-full flex items-center gap-3 px-3 py-2 pointer-coarse:min-h-12 text-left hover:bg-surface-inset transition-colors"
                 >
                   <span className="flex-1 min-w-0 text-sm text-foreground truncate">{t(ex.labelKey, { defaultValue: ex.labelDefault })}</span>
                   <span className="hidden sm:inline num text-[11px] text-faint">{truncateId(ex.input)}</span>
