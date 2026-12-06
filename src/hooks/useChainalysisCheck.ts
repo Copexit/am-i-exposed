@@ -78,7 +78,7 @@ export function useChainalysisCheck(
         error: err instanceof ChainalysisRateLimitError
           ? rateLimitedError()
           : err instanceof ChainalysisRestrictedError
-            ? t("cex.errorRestricted", { defaultValue: "Chainalysis now limits its sanctions API to approved IP addresses, so this check is unavailable for now. Nothing is wrong with this connection." })
+            ? t("cex.errorRestricted", { defaultValue: "Chainalysis has restricted its API to approved IP addresses, so this check will not work unless they open it again. The OFAC sanctions list check still runs on this device." })
             : err instanceof ChainalysisServiceError
             ? t("cex.errorService", { defaultValue: "Chainalysis screening is temporarily unavailable: the Chainalysis service returned an error. Try again later." })
             : fallbackMsg,
