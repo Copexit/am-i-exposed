@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "parity:electrum": "vitest run -c vitest.parity.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:videos": "playwright test -c playwright.videos.config.ts",
     "test:e2e:ui": "playwright test --ui",
