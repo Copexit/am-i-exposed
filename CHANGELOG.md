@@ -32,6 +32,7 @@ Part of your system
 
 Verifiable
 - Every app is built by CI from the tagged source and attached to the release with SHA256SUMS, a PGP signature and build provenance attestations.
+- **Update available, one click to update.** Opt-in (asked once after the first scan, off until you say yes): the app checks for a new release, through Tor when Tor is on, and installs it in one click on Linux (AppImage), Windows and macOS, or downloads the APK and hands it to the Android installer; the .deb package gets a link to the new release. Every update is signature-checked before it is installed, and apps installed from a store are left to the store.
 - Tip jar (Support), opened only by the user, with a dismissable reminder on the Scan screen now and then.
 
 ### Fixed
