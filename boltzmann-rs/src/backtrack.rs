@@ -74,6 +74,10 @@ pub struct DfsState {
     pub total_root_branches: u32,
     /// Exclusive upper bound for root-level iteration (for ranged DFS).
     branch_end: usize,
+    /// Buffers of finished tasks, reused by the next ones.
+    spare: Spare,
+    /// DFS steps run, for polling the clock every 64.
+    steps: u32,
 }
 
 /// Convert a HashMap<usize, Vec<(usize, usize)>> to a Vec indexed by key.
@@ -150,6 +154,8 @@ impl DfsState {
             completed_root_branches: 0,
             total_root_branches: branch_count as u32,
             branch_end: branch_start + branch_count,
+            spare: Vec::new(),
+            steps: 0,
         }
     }
 
@@ -159,14 +165,18 @@ impl DfsState {
     /// Returns `true` when the DFS is fully done (stack empty or timed out).
     pub fn step(&mut self, chunk_deadline: f64, overall_deadline: f64) -> bool {
         while !self.stack.is_empty() {
-            // Check both deadlines
-            let now = crate::time::now_ms();
-            if now >= overall_deadline {
-                self.timed_out = true;
-                return true;
-            }
-            if now >= chunk_deadline {
-                return false; // yield - not done yet
+            // Check both deadlines. Reading the clock (Date.now() in WASM, a
+            // call into JS) costs about as much as a small step: poll every 64.
+            self.steps = self.steps.wrapping_add(1);
+            if self.steps % 64 == 1 {
+                let now = crate::time::now_ms();
+                if now >= overall_deadline {
+                    self.timed_out = true;
+                    return true;
+                }
+                if now >= chunk_deadline {
+                    return false; // yield - not done yet
+                }
             }
 
             let stack_len = self.stack.len();
@@ -191,14 +201,16 @@ impl DfsState {
                 let n_ir = ircs[i].0; // bigger child
 
                 if n_il > t.il {
-                    let (nd_out, nd_active) = run_task(
+                    let (d_out, active) = take_spare(&mut self.spare, self.out_size);
+                    let (nd_out, nd_active) = run_task_into(
                         n_il,
                         n_ir,
                         &self.matches,
                         self.ot_gt,
-                        self.out_size,
                         &t.d_out,
                         &t.active,
+                        d_out,
+                        active,
                     );
 
                     t.idx_il = i + 1;
@@ -239,6 +251,7 @@ impl DfsState {
                     if self.stack.len() == 1 {
                         self.completed_root_branches += 1;
                     }
+                    recycle(&mut self.spare, t);
                 }
             }
         }
@@ -377,9 +390,7 @@ impl Dfs<'_> {
     /// Returns true when `stop` ended it.
     fn run_seq(&self, root: &mut Task, d_links: &mut DLinks, on_branch: &mut dyn FnMut()) -> bool {
         let mut stack: Vec<Task> = Vec::new();
-        // d_out/active buffers of finished tasks, reset and reused: a fresh
-        // d_out is out_size slots (2^n_out) to allocate and zero per task.
-        let mut spare: Vec<(DOut, Vec<usize>)> = Vec::new();
+        let mut spare: Spare = Vec::new();
         let mut steps = 0u32;
         loop {
             // The clock read costs about as much as a small step: poll every 64
@@ -393,7 +404,7 @@ impl Dfs<'_> {
                 None => &mut *root,
             };
             if let Some((n_ir, n_il)) = self.children(t).next() {
-                let (d_out, active) = spare.pop().unwrap_or_else(|| (new_d_out(self.out_size), Vec::new()));
+                let (d_out, active) = take_spare(&mut spare, self.out_size);
                 let (d_out, active) =
                     run_task_into(n_il, n_ir, self.matches, self.ot_gt, &t.d_out, &t.active, d_out, active);
                 t.idx_il += 1;
@@ -412,15 +423,7 @@ impl Dfs<'_> {
             if stack.is_empty() {
                 on_branch();
             }
-            let Task { mut d_out, mut active, .. } = c;
-            // Keep the slot Vecs' capacity (empty = unused, as None)
-            for &o_r in &active {
-                if let Some(v) = d_out[o_r].as_mut() {
-                    v.clear();
-                }
-            }
-            active.clear();
-            spare.push((d_out, active));
+            recycle(&mut spare, c);
         }
     }
 
@@ -494,6 +497,7 @@ fn add_d_links(a: &mut DLinks, b: DLinks) {
 ///
 /// Mirrors TxosAggregator.runTask() from the TS reference.
 /// Returns (d_out, active_indices).
+#[cfg(feature = "parallel")]
 fn run_task(
     n_il: usize,
     n_ir: usize,
@@ -504,6 +508,30 @@ fn run_task(
     parent_active: &[usize],
 ) -> (DOut, Vec<usize>) {
     run_task_into(n_il, n_ir, matches, ot_gt, parent_d_out, parent_active, new_d_out(out_size), Vec::new())
+}
+
+/// Buffers of finished tasks, reset and reused: a fresh d_out is out_size
+/// slots (2^n_out) to allocate and zero per task.
+type Spare = Vec<(DOut, Vec<usize>)>;
+
+/// Reset a finished task's buffers and keep them for the next task. The slot
+/// Vecs keep their capacity: an empty Vec means unused, as None does.
+#[inline(always)]
+fn recycle(spare: &mut Spare, t: Task) {
+    let Task { mut d_out, mut active, .. } = t;
+    for &o_r in &active {
+        if let Some(v) = d_out[o_r].as_mut() {
+            v.clear();
+        }
+    }
+    active.clear();
+    spare.push((d_out, active));
+}
+
+/// A reset buffer pair from `spare`, or a fresh one.
+#[inline(always)]
+fn take_spare(spare: &mut Spare, out_size: usize) -> (DOut, Vec<usize>) {
+    spare.pop().unwrap_or_else(|| (new_d_out(out_size), Vec::new()))
 }
 
 /// [`run_task`] writing into recycled buffers (`nd_out` all None, `nd_active` empty).
