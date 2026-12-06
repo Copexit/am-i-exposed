@@ -4261,6 +4261,8 @@
   "observatory.p2p.venues.torOnlyLead_native": "Dostępni tylko przez Tor: ustaw proxy Tor (SOCKS5) w Ustawieniach, aby zobaczyć pełne statystyki. Oferty w księdze pochodzą z ich podpisanych zleceń Nostr.",
   "observatory.p2p.volume.torNote_native": "(pozostali są dostępni z proxy Tor ustawionym w Ustawieniach)",
   "observatory.p2p.footer.privacy_native": "Ta aplikacja pobiera dane bezpośrednio z każdego źródła (księgi Nostr i HodlHodl przez przekaźnik am-i.exposed), przez Twoje proxy, jeśli jest ustawione. Żadne zapytanie z tej strony nie zawiera niczego o Tobie.",
+  "share.copyLink_native": "Kopiuj link do strony",
+  "observatory.p2p.pageDescription_native": "Oferty bitcoina bez KYC na żywo z RoboSats, Mostro i HodlHodl, pobierane przez tę aplikację bezpośrednio ze źródeł lub przez przekaźnik am-i.exposed, przez Tor, gdy ustawiono proxy.",
   "native.clipboardClear.title": "Czyść schowek po skopiowaniu",
   "native.clipboardClear.desc": "60 s po skopiowaniu adresu, txid lub xpub schowek jest czyszczony, chyba że w międzyczasie skopiowano coś innego.",
   "native.bitcoinHandler.title": "Otwieraj linki płatności bitcoin:",

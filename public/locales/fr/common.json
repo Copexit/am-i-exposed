@@ -4003,6 +4003,8 @@
   "observatory.p2p.venues.torOnlyLead_native": "Joignables uniquement via Tor : définissez un proxy Tor (SOCKS5) dans les Réglages pour les statistiques complètes. Les offres au carnet viennent de leurs ordres Nostr signés.",
   "observatory.p2p.volume.torNote_native": "(les autres sont joignables avec un proxy Tor défini dans les Réglages)",
   "observatory.p2p.footer.privacy_native": "Cette app récupère les données directement auprès de chaque source (carnets Nostr et HodlHodl via le relais am-i.exposed), via votre proxy s'il est défini. Aucune requête de cette page ne transmet quoi que ce soit sur vous.",
+  "share.copyLink_native": "Copier le lien web",
+  "observatory.p2p.pageDescription_native": "Offres de bitcoin sans KYC en direct depuis RoboSats, Mostro et HodlHodl, récupérées par cette app auprès de chaque source ou via le relais am-i.exposed, à travers Tor si un proxy est configuré.",
   "native.clipboardClear.title": "Vider le presse-papiers après une copie",
   "native.clipboardClear.desc": "60 s après la copie d'une adresse, d'un txid ou d'une xpub, le presse-papiers est vidé, sauf si autre chose a été copié entre-temps.",
   "native.bitcoinHandler.title": "Ouvrir les liens de paiement bitcoin:",

@@ -43,6 +43,8 @@ function getShareText(
 }
 
 const btnClass = ACTION_BTN_CLASS;
+// Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 export function ShareButtons({
   grade,
@@ -77,7 +79,9 @@ export function ShareButtons({
 
   return (
     <>
-      <button onClick={handleTwitterShare} className={btnClass} aria-label={t("share.twitter", { defaultValue: "Share" })}>
+      {/* Apps: no social post (it would open the browser with the txid); the web link is labeled as such */}
+      {!IS_NATIVE && (
+        <button onClick={handleTwitterShare} className={btnClass} aria-label={t("share.twitter", { defaultValue: "Share" })}>
         <svg
           viewBox="0 0 24 24"
           className="w-4 h-4 fill-current"
@@ -87,6 +91,7 @@ export function ShareButtons({
         </svg>
         <span>{t("share.twitter", { defaultValue: "Share" })}</span>
       </button>
+      )}
 
       <button onClick={handleCopyLink} className={btnClass} aria-label={t("share.copyLink", { defaultValue: "Copy link" })}>
         {linkCopied ? <Check size={14} /> : <Copy size={14} />}

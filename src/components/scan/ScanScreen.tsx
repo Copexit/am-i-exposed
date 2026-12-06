@@ -150,7 +150,7 @@ export function ScanScreen({ query, inputType, phase, steps, fetchProgress, txDa
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -8 }}
       transition={{ duration: 0.25, ease: "easeOut" }}
-      className="w-full max-w-[960px] mx-auto px-4 sm:px-6 py-10 sm:py-16"
+      className="w-full max-w-[960px] mx-auto px-4 sm:px-6 py-8 sm:py-12"
     >
       {/* Query and data source */}
       <span className="eyebrow">{eyebrow}</span>

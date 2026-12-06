@@ -3997,6 +3997,8 @@
   "observatory.p2p.venues.torOnlyLead_native": "Reachable only through Tor: set a Tor (SOCKS5) proxy in Settings for full stats. Offers in the book come from their signed Nostr orders.",
   "observatory.p2p.volume.torNote_native": "(the rest are reachable with a Tor proxy set in Settings)",
   "observatory.p2p.footer.privacy_native": "Data is fetched by this app straight from each source (Nostr order books and HodlHodl through the am-i.exposed relay), through your proxy when one is set. No request from this page carries anything about you.",
+  "share.copyLink_native": "Copy web link",
+  "observatory.p2p.pageDescription_native": "Live KYC-free bitcoin offers from RoboSats, Mostro and HodlHodl, fetched by this app from each source or the am-i.exposed relay, through Tor when a proxy is set.",
   "native.clipboardClear.title": "Clear the clipboard after copying",
   "native.clipboardClear.desc": "60 s after copying an address, txid or xpub, the clipboard is emptied, unless something else was copied since.",
   "native.bitcoinHandler.title": "Open bitcoin: payment links",
