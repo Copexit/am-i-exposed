@@ -17,7 +17,7 @@ if (r.status !== 0) process.exit(r.status ?? 1);
 // Website-only output never reached in the app: videos (56 MB), landing and
 // marketing pages (the About dialog replaces /about/), PWA and SEO files.
 const WEB_ONLY = [
-  "media", "welcome", "agents", "tutorial", "about", "opengraph-image", "twitter-image",
+  "media", "welcome", "agents", "tutorial", "about", "install", "setup-guide", "opengraph-image", "twitter-image",
   "sw.js", "offline.html", "manifest.json", "sitemap.xml", "robots.txt", "CNAME",
   "29dadd2b-9bd0-4e5e-afb9-8e0c12f88ba9.txt", // IndexNow key
 ];

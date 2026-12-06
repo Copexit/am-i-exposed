@@ -4,20 +4,20 @@ import { useEffect, useRef } from "react";
 import { AlertTriangle, ChevronDown } from "lucide-react";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { useTranslation } from "react-i18next";
-import { CORS_SNIPPET } from "./setup-guide-data";
+import { CORS_SNIPPET } from "./install-data";
 import {
   UmbrelManualSection,
   Start9ManualSection,
   DockerSection,
   CorsProxySection,
-} from "./PlatformSections";
+} from "./ManualSections";
 import { TroubleshootingSection } from "./TroubleshootingSection";
 
 /**
- * Collapsed disclosure holding every manual/advanced path (CORS headers, SSH
- * tunnel, website-instead-of-app, Docker, bare metal, CORS proxy,
- * troubleshooting). The official Umbrel/StartOS one-click apps handle all of
- * this automatically, so it stays out of the way for the ~99% who do not need it.
+ * "Use the website with your node", collapsed: every manual path for a browser
+ * pointed at a node (CORS headers, SSH tunnel, Umbrel/StartOS by hand, Docker,
+ * bare metal, CORS proxy, troubleshooting). The apps and the Umbrel/StartOS
+ * packages need none of it, so it stays out of the way.
  */
 export function AdvancedManualSetup() {
   const { t } = useTranslation();
@@ -54,15 +54,15 @@ export function AdvancedManualSetup() {
     <details
       id="advanced"
       ref={detailsRef}
-      className="group border border-card-border rounded-xl overflow-hidden"
+      className="group border border-hairline rounded-xl overflow-hidden scroll-mt-20"
     >
-      <summary className="flex items-start justify-between gap-3 cursor-pointer select-none px-6 py-5 hover:bg-foreground/5 transition-colors list-none [&::-webkit-details-marker]:hidden">
+      <summary className="flex items-start justify-between gap-3 cursor-pointer select-none px-4 sm:px-6 py-4 sm:py-5 hover:bg-surface-2/60 transition-colors list-none [&::-webkit-details-marker]:hidden focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-bitcoin">
         <div className="space-y-1">
-          <h2 className="text-2xl font-semibold text-foreground">
-            {t("setup.advanced_title", { defaultValue: "Advanced: manual setup" })}
-          </h2>
+          <h3 className="text-[17px] font-semibold text-foreground">
+            {t("installPage.webNode.title", { defaultValue: "Use the website with your node" })}
+          </h3>
           <p className="text-sm text-muted leading-relaxed">
-            {t("setup.advanced_intro", { defaultValue: "Running the official Umbrel or StartOS app handles all of this automatically. These steps are only for Docker, bare-metal, or custom mempool setups - or if you prefer the am-i.exposed website over the native app." })}
+            {t("installPage.webNode.intro", { defaultValue: "The apps and the Umbrel and StartOS packages connect to a node without any of this. These steps are for the website in a browser: CORS headers on the node and an SSH tunnel, for Docker, bare-metal or custom mempool setups." })}
           </p>
         </div>
         <ChevronDown
@@ -72,7 +72,7 @@ export function AdvancedManualSetup() {
         />
       </summary>
 
-      <div className="px-4 sm:px-6 pb-6 pt-4 space-y-8 border-t border-card-border">
+      <div className="px-4 sm:px-6 pb-6 pt-4 space-y-8 border-t border-hairline">
         {/* Two things must be true */}
         <div className="bg-warning/10 border border-warning/30 rounded-xl p-5 flex gap-3">
           <AlertTriangle size={20} className="text-warning shrink-0 mt-0.5" />
@@ -156,6 +156,18 @@ export function AdvancedManualSetup() {
         <Start9ManualSection />
         <DockerSection />
         <CorsProxySection />
+        <section id="verify" className="space-y-4">
+          <h3 className="text-xl font-semibold text-foreground">
+            {t("setup.verify_title", { defaultValue: "Verifying It Works" })}
+          </h3>
+          <ol className="bg-card-bg border border-card-border rounded-xl p-6 space-y-2 text-muted leading-relaxed list-decimal list-inside marker:text-bitcoin marker:font-bold">
+            <li>{t("setup.verify_step1", { defaultValue: "Click the gear icon in the header and enter your URL (e.g., http://localhost:3006/api)" })}</li>
+            <li>{t("setup.verify_step2", { defaultValue: "Click Apply - you should see a green checkmark and \"Connected. Using custom endpoint.\"" })}</li>
+            <li>{t("setup.verify_step3", { defaultValue: "Run an analysis on any transaction or address - results should load normally" })}</li>
+            <li>{t("setup.verify_step4", { defaultValue: "The gear icon shows an orange dot when a custom endpoint is active" })}</li>
+          </ol>
+        </section>
+
         <TroubleshootingSection />
       </div>
     </details>

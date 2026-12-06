@@ -445,6 +445,8 @@ A new website page, `/install/`, that **supersedes the Self-Host tab** in the si
 - **Privacy:** no third-party requests, no download counters; downloads go straight to GitHub release assets (stated next to the button, since GitHub sees the download).
 - Native builds do not ship this page (the app is already installed); the About dialog links to it for "Get the app on another device".
 
+**Status N7 (2026-12-06):** built (`src/components/pages/InstallPage.tsx`, `src/lib/install.ts`). Download URLs are derived at build time from the deployed `package.json` version and the asset names `apps.yml` produces (`releases/download/vX.Y.Z/am-i-exposed_X.Y.Z_amd64.AppImage`, ...): no network at build, no API call in the browser. Known limits: (1) the website deploys from the bump commit while the tag's release is still a draft, so the links 404 for the ~30 minutes until `apps.yml` publishes; (2) no file sizes (unknown without the API). Proposal, not applied: stable unversioned names (tauri-action `assetNamePattern: "[name]_[arch][setup][ext]"`, the APK as `am-i-exposed_android.apk`) would let the page link `releases/latest/download/<name>`, which always points at the last published release and removes the 404 window; the switch is one function in `src/lib/install.ts`.
+
 ## 13. Decisions for the owner
 
 1. **Window chrome:** native decorations everywhere (recommended), or the macOS unified toolbar style.

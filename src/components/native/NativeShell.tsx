@@ -691,7 +691,7 @@ function AboutDialog({ onClose, onSupport }: { onClose: () => void; onSupport: (
         <div className="flex flex-col items-center gap-1.5 pt-2">
           <a href={WEBSITE} className={link}>am-i.exposed</a>
           <a href={REPO} className={link}>{t("native.about.source", { defaultValue: "Source code (MIT license)" })}</a>
-          <a href={`${REPO}/releases/latest`} className={link}>{t("native.about.otherDevices", { defaultValue: "Get the app for another device" })}</a>
+          <a href="https://am-i.exposed/install/" className={link}>{t("native.about.otherDevices", { defaultValue: "Get the app for another device" })}</a>
         </div>
         <button type="button" onClick={onSupport} className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded-lg px-4 min-h-[44px] text-sm font-medium bg-bitcoin/10 text-bitcoin border border-bitcoin/30 hover:bg-bitcoin/15">
           <Heart size={15} aria-hidden="true" />
