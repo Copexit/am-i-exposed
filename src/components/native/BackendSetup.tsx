@@ -723,30 +723,64 @@ async function waitForTor(onProgress: (percent: number) => void, timeoutMs = 120
   }
 }
 
-/** Built-in Tor status while it is the chosen route (polled until connected); null otherwise. */
+/**
+ * Built-in Tor status, one poller shared by every reader (the Tor screen, the top bar
+ * pill, the status bar), so they never disagree. Every second while connecting, every
+ * 5 s once connected (a dropped connection shows again), every 10 s after an error, with a
+ * new bootstrap each time (offline at launch). Runs only while something is subscribed.
+ */
+let torState: TorStatus | null = null;
+const torListeners = new Set<() => void>();
+let torTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function pollTor(): Promise<void> {
+  const s = await torStatus().catch(() => null);
+  if (torListeners.size === 0) return;
+  if (JSON.stringify(s) !== JSON.stringify(torState)) {
+    torState = s;
+    torListeners.forEach((fn) => fn());
+  }
+  if (s?.error) void torStart().catch(() => {});
+  torTimer = setTimeout(() => void pollTor(), s?.error ? 10_000 : s?.ready ? 5_000 : 1_000);
+}
+
+function subscribeTor(fn: () => void): () => void {
+  torListeners.add(fn);
+  if (torListeners.size === 1) void pollTor();
+  return () => {
+    torListeners.delete(fn);
+    if (torListeners.size === 0) {
+      if (torTimer) clearTimeout(torTimer);
+      torTimer = null;
+      torState = null;
+    }
+  };
+}
+const noSubscribe = () => () => {};
+const getTor = () => torState;
+const getNoTor = () => null;
+
+/** Built-in Tor status while it is the chosen route; null otherwise (and before the first answer). */
 export function useTorStatus(): TorStatus | null {
   const proxy = useSyncExternalStore(proxyStore.subscribe, proxyStore.getSnapshot, () => null);
-  const [status, setStatus] = useState<TorStatus | null>(null);
   const on = proxy === BUILTIN_TOR_PROXY;
-  useEffect(() => {
-    if (!on) return;
-    let stop = false;
-    const tick = async () => {
-      const s = await torStatus().catch(() => null);
-      if (stop) return;
-      setStatus(s);
-      if (s?.ready) return;
-      // A failed bootstrap (offline at launch) is retried every 10 s
-      if (s?.error) void torStart().catch(() => {});
-      setTimeout(() => void tick(), s?.error ? 10_000 : 1000);
-    };
-    void tick();
-    return () => {
-      stop = true;
-    };
-  }, [on]);
-  return on ? status : null;
+  return useSyncExternalStore(on ? subscribeTor : noSubscribe, on ? getTor : getNoTor, getNoTor);
 }
+
+/** Asks the Tor screen to show now (the top bar pill), instead of after its grace time. */
+let torScreenAsked = 0;
+const torScreenListeners = new Set<() => void>();
+export const torScreenRequest = {
+  ask: () => {
+    torScreenAsked++;
+    torScreenListeners.forEach((fn) => fn());
+  },
+  subscribe: (fn: () => void) => {
+    torScreenListeners.add(fn);
+    return () => torScreenListeners.delete(fn);
+  },
+  get: () => torScreenAsked,
+};
 
 function isAndroid(): boolean {
   return typeof navigator !== "undefined" && /android/i.test(navigator.userAgent);

@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { BookOpen, ChevronLeft, ChevronRight, Copy, Heart, Info, Minus, Network, Radar, ScanSearch, Search, Settings, Square, X } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Copy, Heart, Info, Minus, Network, Radar, ScanSearch, Search, Settings, Shield, Square, X } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
 import { useChainTip } from "@/hooks/useChainTip";
 import { SettingsBody } from "@/components/ApiSettings";
@@ -25,7 +25,7 @@ import { OPEN_SUPPORT_EVENT } from "./SupportCard";
 import { COINOS_PAY_URL } from "@/lib/constants";
 import { SheetPanel } from "./SheetPanel";
 import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
-import { NativeBackendSettings, savedSetup, useSavedSetup, useTorStatus } from "./BackendSetup";
+import { NativeBackendSettings, savedSetup, torScreenRequest, useSavedSetup, useTorStatus } from "./BackendSetup";
 import { useNativeMenu, type MenuActions } from "./useNativeMenu";
 import { UpdateDot, UpdatePrompt, UpdatesSetting, useUpdateChecker, useUpdateOffer } from "./Updates";
 
@@ -419,7 +419,8 @@ export function NativeShell({ children }: { children: ReactNode }) {
                 </span>
               ))}
             </nav>
-            <div className="ml-auto flex items-center">
+            <div className="ml-auto flex items-center gap-1">
+              <TorPill />
               {findOpen ? (
                 <FindBar onClose={() => setFindOpen(false)} />
               ) : (
@@ -599,6 +600,40 @@ function SidebarButton({ active, collapsed, onClick, label, children }: { active
 }
 
 /** `touch`: the phone app bar's 44px tap target */
+/**
+ * Built-in Tor state in the phone's top bar (desktop has it in the status bar): connecting
+ * with its progress, not connected, or connected. While not connected a tap opens the Tor
+ * screen at once.
+ */
+function TorPill() {
+  const { t } = useTranslation();
+  const tor = useTorStatus();
+  if (!tor) return null;
+  const base = "sm:hidden inline-flex items-center gap-1.5 h-7 rounded-full border px-2.5 text-xs font-medium num";
+  if (tor.ready) {
+    return (
+      <span role="status" title={t("native.tor.pillReadyTitle", { defaultValue: "Connected through the built-in Tor" })} className={`${base} border-severity-good/30 bg-severity-good/10 text-severity-good`}>
+        <Shield size={13} aria-hidden="true" />
+        Tor
+      </span>
+    );
+  }
+  const failed = Boolean(tor.error);
+  return (
+    <button
+      type="button"
+      onClick={torScreenRequest.ask}
+      aria-live="polite"
+      className={`${base} cursor-pointer ${failed ? "border-severity-high/40 bg-severity-high/10 text-severity-high" : "border-severity-medium/40 bg-severity-medium/10 text-severity-medium"}`}
+    >
+      <span className={`size-1.5 rounded-full ${failed ? "bg-severity-high" : "bg-severity-medium motion-safe:animate-pulse"}`} aria-hidden="true" />
+      {failed
+        ? t("native.tor.statusError", { defaultValue: "Tor not connected" })
+        : t("native.tor.statusConnecting", { progress: Math.round(tor.progress), defaultValue: "Tor {{progress}}%" })}
+    </button>
+  );
+}
+
 /**
  * The app's own window frame on desktop (decorations off, tauri.conf.json): window buttons
  * at the top right (Linux, Windows; macOS keeps its native ones, phones have none, CSS),

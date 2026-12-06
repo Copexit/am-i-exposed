@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertTriangle, RotateCw, Shield } from "lucide-react";
+import { AlertTriangle, Check, RotateCw, Shield } from "lucide-react";
 import { torStart, torStop } from "@/lib/platform";
-import { backendChoiceStore, customApiStore, proxyStore, reopenBackendSetup, useSavedSetup, useTorStatus } from "./BackendSetup";
+import { backendChoiceStore, customApiStore, proxyStore, reopenBackendSetup, torScreenRequest, useSavedSetup, useTorStatus } from "./BackendSetup";
 import { useModal } from "./top-modal";
 
-/** Shown only when connecting takes longer than this: a warm start connects in about a second. */
+/** After the app start, shown only when reconnecting takes longer than this. */
 const GRACE_MS = 700;
+/** How long "Connected through Tor" stays before the screen fades. */
+const CONNECTED_MS = 900;
 
 /**
  * Full-window screen while the built-in Tor connects (or fails to), on desktop and phones,
@@ -24,28 +26,39 @@ export function TorConnecting() {
   const tor = useTorStatus();
   const canGoDirect = useSavedSetup()?.server === "public";
   const pending = tor !== null && !tor.ready;
-  // The grace timer marks the pending spell it belongs to; a new spell starts hidden again
-  const [shownFor, setShownFor] = useState<number | null>(null);
-  const [spell, setSpell] = useState(0);
+  const asked = useSyncExternalStore(torScreenRequest.subscribe, torScreenRequest.get, () => 0);
+  const [show, setShow] = useState(false);
   const [confirmDirect, setConfirmDirect] = useState(false);
-  const [wasPending, setWasPending] = useState(pending);
-  if (wasPending !== pending) {
-    setWasPending(pending);
-    if (!pending) {
-      setSpell((n) => n + 1);
-      setConfirmDirect(false);
-    }
-  }
-  const visible = pending && shownFor === spell;
+  // Until Tor is first connected (app start): show at once, the progress is the start screen
+  const starting = useRef(true);
+  const seenAsk = useRef(asked);
+  const visible = show;
+  const connected = show && !pending;
   // Focus moves in (the app behind waits for Tor); no Escape: there is nothing behind to go back to
   const ref = useRef<HTMLDivElement>(null);
   useModal(ref, visible);
 
+  // Connecting: show at app start or when asked (top bar pill) at once, otherwise only if it
+  // takes longer than the grace time (a warm reconnect takes about a second)
   useEffect(() => {
     if (!pending) return;
-    const id = setTimeout(() => setShownFor(spell), GRACE_MS);
+    const now = starting.current || asked !== seenAsk.current;
+    seenAsk.current = asked;
+    const id = setTimeout(() => setShow(true), now ? 0 : GRACE_MS);
     return () => clearTimeout(id);
-  }, [pending, spell]);
+  }, [pending, asked]);
+
+  // Connected while shown: the bar fills and says so for a moment, then the screen fades
+  // (it never pops in and out)
+  useEffect(() => {
+    if (tor?.ready) starting.current = false;
+    if (pending || !show) return;
+    const id = setTimeout(() => {
+      setShow(false);
+      setConfirmDirect(false);
+    }, CONNECTED_MS);
+    return () => clearTimeout(id);
+  }, [pending, show, tor?.ready]);
 
   function connectDirectly(): void {
     void torStop().catch(() => {});
@@ -55,10 +68,11 @@ export function TorConnecting() {
     window.location.reload();
   }
 
-  const progress = Math.max(0, Math.min(100, Math.round(tor?.progress ?? 0)));
-  const failed = Boolean(tor?.error);
-  const stage =
-    progress < 15
+  const progress = connected ? 100 : Math.max(0, Math.min(100, Math.round(tor?.progress ?? 0)));
+  const failed = !connected && Boolean(tor?.error);
+  const stage = connected
+    ? t("native.torScreen.stageReady", { defaultValue: "Private circuit ready" })
+    : progress < 15
       ? t("native.torScreen.stageContact", { defaultValue: "Contacting the Tor network" })
       : progress < 80
         ? t("native.torScreen.stageDirectory", { defaultValue: "Downloading the network directory" })
@@ -66,7 +80,7 @@ export function TorConnecting() {
 
   return (
     <AnimatePresence>
-      {visible && pending && (
+      {visible && (
         <motion.div
           key="tor-connecting"
           ref={ref}
@@ -82,15 +96,17 @@ export function TorConnecting() {
         >
           <div className="w-full max-w-sm flex flex-col items-center text-center gap-5">
             <div className={`relative grid place-items-center size-16 rounded-2xl ${failed ? "bg-severity-high/10 text-severity-high" : "bg-bitcoin/10 text-bitcoin"}`}>
-              {failed ? <AlertTriangle size={28} aria-hidden="true" /> : <Shield size={28} aria-hidden="true" />}
-              {!failed && <span className="absolute inset-0 rounded-2xl border border-bitcoin/40 motion-safe:animate-ping" aria-hidden="true" />}
+              {failed ? <AlertTriangle size={28} aria-hidden="true" /> : connected ? <Check size={28} aria-hidden="true" /> : <Shield size={28} aria-hidden="true" />}
+              {!failed && !connected && <span className="absolute inset-0 rounded-2xl border border-bitcoin/40 motion-safe:animate-ping" aria-hidden="true" />}
             </div>
 
             <div className="space-y-1.5">
               <h2 id="tor-connecting-title" className="text-lg font-semibold text-foreground">
                 {failed
                   ? t("native.torScreen.titleFailed", { defaultValue: "Tor is not connected" })
-                  : t("native.torScreen.title", { defaultValue: "Connecting to Tor" })}
+                  : connected
+                    ? t("native.torScreen.titleConnected", { defaultValue: "Connected through Tor" })
+                    : t("native.torScreen.title", { defaultValue: "Connecting to Tor" })}
               </h2>
               <p className="text-sm text-muted leading-relaxed">
                 {failed
@@ -146,7 +162,7 @@ export function TorConnecting() {
               </button>
             )}
 
-            {confirmDirect && canGoDirect ? (
+            {connected ? null : confirmDirect && canGoDirect ? (
               <div className="w-full rounded-xl border border-severity-medium/40 bg-severity-medium/5 p-4 text-left space-y-3">
                 <p className="text-sm text-foreground leading-relaxed">
                   {t("native.torScreen.directWarning", {

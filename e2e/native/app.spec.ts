@@ -203,8 +203,20 @@ test.describe("built-in Tor screen", () => {
     await expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", /30|85/);
     // Focus is inside the screen, not on the app waiting behind it
     await expect.poll(() => screen.evaluate((el) => el.contains(document.activeElement)), { timeout: 3_000 }).toBe(true);
-    await expect(screen).toBeHidden({ timeout: 15_000 });
+    // Connected: it says so for a moment instead of vanishing, then fades
+    const done = page.getByRole("dialog", { name: "Connected through Tor" });
+    await expect(done).toBeVisible({ timeout: 15_000 });
+    await expect(done.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+    await expect(done).toBeHidden({ timeout: 5_000 });
     await expect(page.locator("[data-testid='address-input']")).toBeVisible();
+  });
+
+  test("phone top bar: the Tor pill shows the state, connected here", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockTauri(page, { local: TOR, tor: [TOR_READY] });
+    await page.goto("/");
+    await expect(page.getByRole("status").filter({ hasText: /^Tor$/ })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: /Tor/ })).toHaveCount(0);
   });
 
   test("Use without Tor asks first, then switches to the public backend", async ({ page }) => {
