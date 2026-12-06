@@ -1,12 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: HTTP to the backend the user configures, external links, menu, window control, save dialogs (fs writes only to the picked path)",
+  "description": "Main window: HTTP to the backend the user configures (http_fetch), external links, menu, window control, save dialogs (fs writes only to the picked path)",
   "windows": [
     "main"
   ],
   "permissions": [
     "core:default",
+    "allow-http-fetch",
+    "allow-http-cancel",
     "core:app:allow-exit",
     "core:window:allow-show",
     "core:window:allow-set-focus",
@@ -14,17 +16,6 @@
     "opener:allow-open-url",
     "dialog:allow-save",
     "dialog:allow-ask",
-    "fs:allow-write-file",
-    {
-      "identifier": "http:default",
-      "allow": [
-        {
-          "url": "http://*"
-        },
-        {
-          "url": "https://*"
-        }
-      ]
-    }
+    "fs:allow-write-file"
   ]
 }

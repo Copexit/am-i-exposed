@@ -15,15 +15,21 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# Default features minus "compression": embedded assets are served as borrowed
+# slices instead of being brotli-decompressed on every request (the core entity
+# index alone took 45-95 ms per launch). Bundles compress the binary anyway.
+tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6", "dynamic-acl", "x11", "dbus"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
-tauri-plugin-http = { version = "2", features = ["socks"] }
 tauri-plugin-opener = "2"
+boltzmann-rs = { path = "../boltzmann-rs", features = ["parallel"] }
+# External requests (src/http.rs), gzip on the wire. 0.13 as in tauri-plugin-updater:
+# one HTTP stack, and the socks feature also reaches the updater (updates over Tor)
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "socks", "gzip", "system-proxy"] }
+serde = { version = "1", features = ["derive"] }
 # generate_context! embeds the plugins config (updater) as JSON
 serde_json = "1"
-boltzmann-rs = { path = "../boltzmann-rs", features = ["parallel"] }
-serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", default-features = false, features = ["sync", "macros"] }
 
 [profile.release]
 codegen-units = 1
@@ -41,5 +47,3 @@ tauri-plugin-process = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-window-state = "2"
-# SOCKS support for the updater's reqwest, so an update goes through the configured proxy (Tor)
-reqwest = { version = "0.13", default-features = false, features = ["socks"] }

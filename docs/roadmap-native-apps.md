@@ -266,7 +266,7 @@ Ranked by value for effort. Each item keeps a TypeScript implementation for the 
 
 ### 6.1 HTTP and proxy (done in v1)
 
-All external requests through `tauri-plugin-http`; SOCKS5 proxy; blocked until a backend is chosen.
+All external requests through the `http_fetch` command (pooled reqwest client); SOCKS5 proxy; blocked until a backend is chosen.
 
 ### 6.2 Entity data in Rust
 

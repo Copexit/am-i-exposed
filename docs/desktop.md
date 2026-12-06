@@ -71,11 +71,12 @@ Linux needs the WebKitGTK development packages: `libwebkit2gtk-4.1-dev libappind
 How it is wired:
 
 - `NEXT_PUBLIC_DESKTOP=1` (set by `scripts/desktop.mjs`) is inlined at build time as `IS_NATIVE` (`src/lib/platform.ts`). The web build drops every native branch.
-- `installNativeFetch()` replaces `window.fetch` once at startup: the app's own files load through the webview, every other http(s) origin goes through `@tauri-apps/plugin-http`. Before a backend is chosen, external origins are blocked, except the one being tested in the first-run window. Feature code never imports Tauri APIs directly.
+- `installNativeFetch()` replaces `window.fetch` once at startup: the app's own files load through the webview, every other http(s) origin goes through the app's `http_fetch` command (`src-tauri/src/http.rs`): one reqwest client per proxy setting kept for the whole session (keep-alive, HTTP/2, gzip), one IPC round trip per request with the response in one binary message, no cookie jar and no `Origin` header. Before a backend is chosen, external origins are blocked, except the one being tested in the first-run window. Feature code never imports Tauri APIs directly.
 - The Umbrel `/api/local-info` probe and Tor detection are skipped in native builds.
-- `src-tauri/` holds the Rust shell (`src/lib.rs` registers the HTTP plugin), `tauri.conf.json` (version read from `package.json`) and `capabilities/default.json` (HTTP allowed to any URL, since the user picks the backend).
+- `src-tauri/` holds the Rust shell (`src/lib.rs`, `src/http.rs` for external requests), `tauri.conf.json` (version read from `package.json`) and `capabilities/default.json` (`http_fetch` may reach any URL, since the user picks the backend).
 - The page CSP (`src/app/layout.tsx`) is the only CSP (`app.security.csp` is `null`); native builds add `ipc: http://ipc.localhost` for Tauri IPC.
 - Videos (`out/media/`) are removed from native builds.
+- Embedded assets are not brotli-compressed (tauri's `compression` feature is off): they are served as static slices with no per-request decoding, which saved 45-95 ms per launch for the core entity index alone. The bundles compress the binary anyway; on Android the release APK deflates the Rust library (`jniLibs.useLegacyPackaging`).
 
 ## Releases
 

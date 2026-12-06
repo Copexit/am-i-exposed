@@ -21,8 +21,9 @@ export function parseBackendChoice(raw: string): BackendChoice | null {
 }
 
 /**
- * Accepts only socks5:// or socks5h:// with a host and port (socks5h resolves
- * DNS through the proxy, which .onion needs). Returns the normalized URL or null.
+ * Accepts socks5:// or socks5h:// with a host and port and always returns
+ * socks5h:// (or null): host names are resolved by the proxy, never locally, so
+ * lookups do not leak outside Tor and .onion addresses work.
  */
 export function normalizeSocksProxy(input: string): string | null {
   const s = input.trim().replace(/\/+$/, "");
@@ -31,7 +32,7 @@ export function normalizeSocksProxy(input: string): string | null {
   if (!scheme || !host || !portText) return null;
   const port = Number(portText);
   if (port < 1 || port > 65535) return null;
-  return `${scheme.toLowerCase()}://${host.toLowerCase()}:${port}`;
+  return `socks5h://${host.toLowerCase()}:${port}`;
 }
 
 export type FetchRoute = "web" | "native" | "block";
@@ -81,6 +82,46 @@ function readStorage(key: string): string {
 }
 
 let installed = false;
+let nativeRequestId = 0;
+
+/**
+ * One request through the app's `http_fetch` command (src-tauri/src/http.rs):
+ * one IPC round trip, a pooled keep-alive client per proxy, and the whole
+ * response in one binary message: [u32 BE meta length][meta JSON][body].
+ * String bodies only (every caller sends text or nothing).
+ */
+async function nativeFetch(input: RequestInfo | URL, init: RequestInit | undefined, proxy: string | null): Promise<Response> {
+  const signal = init?.signal;
+  signal?.throwIfAborted();
+  const req = new Request(input, init);
+  const body = req.method === "GET" || req.method === "HEAD" ? null : await req.text();
+  const id = ++nativeRequestId;
+  const { invoke } = await import("@tauri-apps/api/core");
+  const cancel = () => void invoke("http_cancel", { id }).catch(() => {});
+  signal?.addEventListener("abort", cancel, { once: true });
+  let raw: ArrayBuffer | number[];
+  try {
+    raw = await invoke<ArrayBuffer | number[]>("http_fetch", {
+      req: { id, url: req.url, method: req.method, headers: [...req.headers], body, proxy },
+    });
+  } catch (err) {
+    // A cancelled request rejects with the signal's reason (TimeoutError / AbortError)
+    // as browser fetch does, so timeouts are recognized and not retried
+    if (signal?.aborted) throw signal.reason;
+    throw new Error(String(err));
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+  }
+  // An abort that reached Rust before the request was registered did not cancel it
+  signal?.throwIfAborted();
+  const bytes = new Uint8Array(raw);
+  const metaLen = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
+  const [status, url, headers] = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + metaLen))) as [number, string, [string, string][]];
+  const nullBody = req.method === "HEAD" || [101, 103, 204, 205, 304].includes(status);
+  const res = new Response(nullBody ? null : bytes.subarray(4 + metaLen), { status, headers });
+  Object.defineProperty(res, "url", { value: url });
+  return res;
+}
 
 /**
  * Replace window.fetch once, at startup, so every caller (API client, network
@@ -90,7 +131,6 @@ export function installNativeFetch(): void {
   if (!IS_NATIVE || installed || typeof window === "undefined") return;
   installed = true;
   const webFetch = window.fetch.bind(window);
-  const plugin = import("@tauri-apps/plugin-http");
 
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -100,18 +140,8 @@ export function installNativeFetch(): void {
     if (route === "block") {
       throw new TypeError("No backend configured yet: choose one in the first-run window");
     }
-    const proxy = normalizeSocksProxy(readStorage(SOCKS_PROXY_KEY));
     // A configured proxy is never bypassed: if it is down, the request fails.
-    const { fetch: nativeFetch } = await plugin;
-    try {
-      return await nativeFetch(input, { ...init, ...(proxy ? { proxy: { all: proxy } } : {}) });
-    } catch (err) {
-      // The plugin rejects an aborted request with a plain Error("Request cancelled"):
-      // rethrow the signal's reason (TimeoutError / AbortError) as browser fetch does,
-      // so timeouts are recognized and not retried
-      if (init?.signal?.aborted) throw init.signal.reason;
-      throw err;
-    }
+    return nativeFetch(input, init, normalizeSocksProxy(readStorage(SOCKS_PROXY_KEY)));
   };
 }
 
