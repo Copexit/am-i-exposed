@@ -24,6 +24,7 @@ import { SheetPanel } from "./SheetPanel";
 import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
 import { NativeBackendSettings, backendChoiceStore, proxyStore } from "./BackendSetup";
 import { useNativeMenu, type MenuActions } from "./useNativeMenu";
+import { UpdateDot, UpdatePrompt, UpdatesSetting, useUpdateChecker, useUpdateOffer } from "./Updates";
 
 const SECTIONS = [
   { href: "/", icon: ScanSearch, key: "native.nav.scan", label: "Scan" },
@@ -48,6 +49,8 @@ export function NativeShell({ children }: { children: ReactNode }) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   usePrivacyScreen();
+  useUpdateChecker();
+  const updateOffer = useUpdateOffer();
   const [sidebar, setSidebar] = useState(true);
   const [findOpen, setFindOpen] = useState(false);
   const paneRef = useRef<HTMLElement>(null);
@@ -311,8 +314,9 @@ export function NativeShell({ children }: { children: ReactNode }) {
     open: (path) => go(path),
     website: () => void openExternal(WEBSITE),
     issue: () => void openExternal(`${REPO}/issues`),
+    update: () => setSettingsOpen(true),
   };
-  useNativeMenu(actions);
+  useNativeMenu(actions, updateOffer?.version ?? null);
 
   return (
     <div className="native-shell h-full flex flex-col">
@@ -405,6 +409,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
             </div>
           </div>
 
+          <UpdatePrompt />
           <main ref={paneRef} id="main-content" className="native-pane flex-1 min-h-0 flex flex-col">
             {children}
           </main>
@@ -414,7 +419,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
       </div>
 
       <div className="hidden sm:block">
-        <StatusBar onOpenSettings={() => setSettingsOpen(true)} />
+        <StatusBar onOpenSettings={() => setSettingsOpen(true)} update={updateOffer?.version ?? null} />
       </div>
       <nav aria-label={t("common.mainNavigation", { defaultValue: "Main navigation" })} className="native-tabbar sm:hidden shrink-0 grid grid-cols-5 border-t border-hairline bg-surface-1">
         {SECTIONS.map(({ href, icon: Icon, key, label }) => {
@@ -426,7 +431,10 @@ export function NativeShell({ children }: { children: ReactNode }) {
           );
         })}
         <TabButton active={settingsOpen} onClick={() => setSettingsOpen(true)} label={t("settings.title", { defaultValue: "Settings" })}>
-          <Settings size={20} aria-hidden="true" />
+          <span className="relative">
+            <Settings size={20} aria-hidden="true" />
+            {updateOffer && <UpdateDot className="absolute -top-0.5 -right-1" />}
+          </span>
         </TabButton>
       </nav>
       {aboutOpen && (
@@ -582,7 +590,7 @@ function ToolbarButton({ label, onClick, shortcut, children }: { label: string; 
   );
 }
 
-function StatusBar({ onOpenSettings }: { onOpenSettings: () => void }) {
+function StatusBar({ onOpenSettings, update }: { onOpenSettings: () => void; update: string | null }) {
   const { t } = useTranslation();
   const { network } = useNetwork();
   const tip = useChainTip();
@@ -609,7 +617,19 @@ function StatusBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         </span>
       )}
       {proxy && <span className="num">{t("native.status.proxy", { defaultValue: "Proxy on" })}</span>}
-      <span className="ml-auto num">v{process.env.NEXT_PUBLIC_APP_VERSION}</span>
+      {update ? (
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          title={t("native.updates.button", { version: update, defaultValue: "Update to {{version}}" })}
+          className="ml-auto num flex items-center gap-1.5 hover:text-foreground transition-colors"
+        >
+          <UpdateDot />
+          v{process.env.NEXT_PUBLIC_APP_VERSION}
+        </button>
+      ) : (
+        <span className="ml-auto num">v{process.env.NEXT_PUBLIC_APP_VERSION}</span>
+      )}
     </footer>
   );
 }
@@ -647,6 +667,7 @@ function SettingsPane({ onClose, onSupport }: { onClose: () => void; onSupport: 
         {/* Where lookups go: the setting that matters most, first */}
         <NativeBackendSettings />
         <PrivacyScreenSetting />
+        <UpdatesSetting />
         <Suspense fallback={<div className="h-48" aria-busy="true" />}>
           <SettingsBody onClose={onClose} />
         </Suspense>

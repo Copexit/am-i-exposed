@@ -11,6 +11,7 @@ import { UnlockWalletsPrompt } from "@/components/history/UnlockWalletsPrompt";
 import { Home } from "@/components/home/Home";
 import { NativeHome } from "@/components/native/NativeHome";
 import { IS_NATIVE } from "@/lib/platform";
+import { scanActivity } from "@/lib/updates";
 import { ScanScreen } from "@/components/scan/ScanScreen";
 import { ErrorScreen } from "@/components/flows/ErrorScreen";
 import { WalletLoading } from "@/components/flows/WalletLoading";
@@ -46,6 +47,13 @@ export default function ScannerPage() {
     void loadResults().catch(() => {});
     void loadDestination().catch(() => {});
   }, []);
+
+  // Apps: the update question waits for a finished scan, and no update notice shows while one runs
+  useEffect(() => {
+    if (!IS_NATIVE) return;
+    const walletBusy = wallet.phase === "deriving" || wallet.phase === "fetching" || wallet.phase === "tracing" || wallet.phase === "analyzing";
+    scanActivity.report(phase === "fetching" || phase === "analyzing" || walletBusy, phase === "complete" || wallet.phase === "complete");
+  }, [phase, wallet.phase]);
 
   const viewFallback = (
     <div className="flex-1 flex items-center justify-center gap-2 text-sm text-muted py-24">

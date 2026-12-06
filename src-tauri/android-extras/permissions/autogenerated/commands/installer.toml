@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-installer"
+description = "Enables the installer command without any pre-configured scope."
+commands.allow = ["installer"]
+
+[[permission]]
+identifier = "deny-installer"
+description = "Denies the installer command without any pre-configured scope."
+commands.deny = ["installer"]

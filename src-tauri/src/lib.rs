@@ -53,6 +53,11 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_android_extras::init());
+    // Desktop: opt-in one-click update (signature-checked) and relaunch after it
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
     builder
         .run(tauri::generate_context!())
         .expect("error while running am-i-exposed");

@@ -17,6 +17,8 @@ export interface MenuActions {
   open: (path: string) => void;
   website: () => void;
   issue: () => void;
+  /** Settings, where the offered update, its notes and the button are */
+  update: () => void;
 }
 
 /**
@@ -24,7 +26,7 @@ export interface MenuActions {
  * Rebuilt when the language changes. The Edit menu uses the predefined items:
  * without them Cmd+C / Cmd+V stop working in the macOS webview.
  */
-export function useNativeMenu(actions: MenuActions): void {
+export function useNativeMenu(actions: MenuActions, updateVersion: string | null): void {
   const { t, i18n } = useTranslation();
   // Menu items call the latest actions without rebuilding the menu on every render
   const ref = useRef(actions);
@@ -42,6 +44,10 @@ export function useNativeMenu(actions: MenuActions): void {
         MenuItem.new({ text, action, ...(accelerator ? { accelerator } : {}) });
       const sep = () => PredefinedMenuItem.new({ item: "Separator" });
       const L = (key: string, def: string) => t(key, { defaultValue: def });
+      // "Update to X.Y.Z" in the app menu (macOS) or File menu, only while an update is offered
+      const updateItems = updateVersion
+        ? [await item(t("native.updates.button", { version: updateVersion, defaultValue: "Update to {{version}}" }), () => a().update()), await sep()]
+        : [];
 
       const appMenu = mac
         ? [
@@ -50,6 +56,7 @@ export function useNativeMenu(actions: MenuActions): void {
               items: [
                 await item(L("native.menu.about", "About am-i.exposed"), () => a().about()),
                 await sep(),
+                ...updateItems,
                 await item(L("native.menu.settings", "Settings..."), () => a().settings(), "CmdOrCtrl+,"),
                 await sep(),
                 await PredefinedMenuItem.new({ item: "Hide" }),
@@ -69,6 +76,8 @@ export function useNativeMenu(actions: MenuActions): void {
           ...(mac
             ? [await sep(), await PredefinedMenuItem.new({ item: "CloseWindow" })]
             : [
+                await sep(),
+                ...updateItems,
                 await item(L("native.menu.settings", "Settings..."), () => a().settings(), "CmdOrCtrl+,"),
                 await sep(),
                 await PredefinedMenuItem.new({ item: "Quit" }),
@@ -146,5 +155,5 @@ export function useNativeMenu(actions: MenuActions): void {
     return () => {
       cancelled = true;
     };
-  }, [t, i18n.language]);
+  }, [t, i18n.language, updateVersion]);
 }

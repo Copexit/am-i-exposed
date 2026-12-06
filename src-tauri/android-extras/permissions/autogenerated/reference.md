@@ -10,6 +10,84 @@
 <tr>
 <td>
 
+`android-extras:allow-download`
+
+</td>
+<td>
+
+Enables the download command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-download`
+
+</td>
+<td>
+
+Denies the download command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:allow-install`
+
+</td>
+<td>
+
+Enables the install command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-install`
+
+</td>
+<td>
+
+Denies the install command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:allow-installer`
+
+</td>
+<td>
+
+Enables the installer command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-extras:deny-installer`
+
+</td>
+<td>
+
+Denies the installer command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `android-extras:allow-secure`
 
 </td>
