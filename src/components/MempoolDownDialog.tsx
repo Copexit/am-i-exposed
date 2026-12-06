@@ -148,7 +148,7 @@ export function NetworkUnverifiedNotice() {
   return (
     <div
       role="status"
-      className="fixed bottom-4 left-4 right-4 max-w-sm mx-auto z-50 flex items-center gap-3 rounded-xl border border-warning/30 px-4 py-3 text-sm text-foreground"
+      className="toast-bottom fixed bottom-4 left-4 right-4 max-w-sm mx-auto z-50 flex items-center gap-3 rounded-xl border border-warning/30 px-4 py-3 text-sm text-foreground"
       style={{ background: "var(--card-bg)", boxShadow: "var(--glass-shadow)" }}
     >
       <AlertTriangle size={16} className="text-warning shrink-0" aria-hidden="true" />

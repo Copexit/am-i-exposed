@@ -552,6 +552,10 @@ html[data-native] [data-web-crumbs] { display: none; }
 html[data-native] .native-shell { position: fixed; inset: 0; height: auto; }
 html[data-native] .native-shell { padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 html[data-native] .native-tabbar { padding-bottom: env(safe-area-inset-bottom); }
+/* Bottom toasts sit above the phone tab bar (about 60px high), not on top of it */
+@media (max-width: 639px) {
+  html[data-native] .toast-bottom { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+}
 /* Full-screen overlays stay clear of the status bar (bottom sheets pad their own bottom) */
 html[data-native] .native-safe-top { padding-top: env(safe-area-inset-top); }
 /* The toolbar (crumbs, Up) is the app's navigation: web "New scan" links go */
