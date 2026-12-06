@@ -280,6 +280,23 @@ All external requests through `tauri-plugin-http`; SOCKS5 proxy; blocked until a
 
 `boltzmann-rs` called directly as a Tauri command (no WASM, no workers), with the DFS enumeration parallelized. Same output shape (`[nOut][nIn]`). The auto-compute limit (today ≤ 8x8) is raised only after benchmarks against the current multi-worker WASM. Parity tests on `boltzmann-rs/tests/` vectors.
 
+**Done (branch `n3/boltzmann-native`):**
+- `boltzmann-rs` feature `parallel` (rayon, off for WASM): the top two levels of the DFS tree run as rayon tasks, above 16 txos. All accumulators are u64 sums, so results are identical. The sequential DFS of `analyze()` also reuses its per-task buffers (~2x on one thread). The chunked `DfsState` the web worker runs is unchanged.
+- `src-tauri/src/boltzmann.rs`: `boltzmann_compute` (exact, JoinMarket, WabiSabi; `spawn_blocking`; same overall deadline; progress through a `Channel`) and `boltzmann_cancel`. One job at a time: a new job or a cancel stops the running DFS at its next poll, as a new compute terminates the worker pool on the web.
+- Frontend: `computeBoltzmann` (the funnel for `useBoltzmann`, the analysis pipeline and the graph) calls `src/lib/analysis/boltzmann-native.ts` when `IS_NATIVE`. The worker is never loaded in the apps. The hook API is unchanged.
+- Parity: `cargo test --features parallel --test parallel` checks parallel against the sequential chunked path the WASM worker runs (nb_cmbn, matrix, probabilities, entropy, efficiency, deterministic links, intrafees).
+
+Benchmarks: perfect CoinJoins on 16 cores, measured while other builds ran (load average 15-35), so treat them as upper bounds. On an idle machine the baseline was 9x9 470 ms native vs 514-560 ms WASM.
+
+| Case | WASM, 1 thread (V8) | WASM, 8 workers (website) | Native, 1 thread, before | Native, 1 thread, now | Native, parallel (apps) |
+|---|---|---|---|---|---|
+| 8x8 | 58-106 ms | 86 ms | 49-141 ms | 19 ms | 19 ms (runs on one thread) |
+| 9x9 | 750-965 ms | 1.31 s | 0.53-1.38 s | 0.29 s | 0.15-0.21 s |
+| 10x10 | - | 21.7 s | 15.4 s | 5.3 s | 1.75-2.1 s |
+| 11x11 | - | - | - | - | 24 s, 1 GB RSS |
+
+Proposed auto-compute limit (not applied, `AUTO_COMPUTE_MAX_TOTAL` is 20, so up to 19 txos): desktop 21, which takes the worst case to a 10x10 perfect CoinJoin (about 2 s here). Android keeps 20: phones are 3-5x slower with fewer big cores, so 9x10 lands around 1-3 s, already far below the WASM it runs today.
+
 ### 6.4 Encrypted storage
 
 - SQLite with SQLCipher (`rusqlite`, `bundled-sqlcipher`); key = 32 random bytes in the OS keychain (`keyring`: macOS Keychain, Windows Credential Manager, Linux Secret Service; Android Keystore through a small plugin). Linux without Secret Service: passphrase.
