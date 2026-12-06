@@ -83,6 +83,21 @@ async function pageState(): Promise<string> {
   }).catch((e: unknown) => `(page unreadable: ${String(e)})`);
 }
 
+/** Every match, displayed or not (the lock screen fails WebKit's displayed check). */
+async function findAll(selector: string): Promise<string[]> {
+  const found = await wd<Record<string, string>[]>("POST", `/session/${session}/elements`, { using: "css selector", value: selector });
+  return found.map((el) => el[ELEMENT]!);
+}
+
+/** The screen in front: lock (z 1000) first, then the backend window, then the Scan screen. */
+const STATE_SCRIPT = `
+  const shown = (el) => el && el.getClientRects().length > 0;
+  if (shown(document.getElementById("app-lock-title"))) return "lock";
+  if ([...document.querySelectorAll("h2")].some((h) => shown(h) && h.textContent.trim() === "Choose where blockchain data comes from")) return "backend";
+  if (shown(document.querySelector("[data-testid='address-input']"))) return "scan";
+  return null;
+`;
+
 async function waitFor<T>(what: string, fn: () => Promise<T | null | undefined | false>, ms = 60_000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
@@ -112,9 +127,9 @@ test("launch, first-run backend window, one scan", async () => {
   let sawBackend = false;
   for (let step = 0; step < 6; step++) {
     const state = await waitFor("lock screen, backend window or Scan screen", async () => {
-      if ((await find("[data-testid='address-input']")).length) return "scan";
-      if ((await find("[aria-labelledby='app-lock-title']")).length) return "lock";
-      if ((await find("//h2[normalize-space()='Choose where blockchain data comes from']")).length) return "backend";
+      // Read in the page: WebDriver's displayed check misses the fixed full-window lock screen in WebKit
+      const seen = await wd<string | null>("POST", `/session/${session}/execute/sync`, { script: STATE_SCRIPT, args: [] });
+      if (seen) return seen;
       // The store could not be opened at all: fail with what the app says
       const failed = await find("//h1[normalize-space()='Saved data cannot be opened']/..");
       if (failed[0]) throw new Error(`store: ${await text(failed[0])}`);
@@ -123,10 +138,10 @@ test("launch, first-run backend window, one scan", async () => {
     console.log(`step ${step}: ${state}`);
     if (state === "scan") break;
     if (state === "lock") {
-      for (const input of await find("[aria-labelledby='app-lock-title'] input[type='password']")) await type(input, PASSPHRASE);
-      await click((await find("[aria-labelledby='app-lock-title'] button[type='submit']"))[0]!);
+      for (const input of await findAll("[aria-labelledby='app-lock-title'] input[type='password']")) await type(input, PASSPHRASE);
+      await click((await findAll("[aria-labelledby='app-lock-title'] button[type='submit']"))[0]!);
       // Argon2id in a debug build is slow: wait until the lock screen is gone
-      await waitFor("the store to open", async () => (await find("[aria-labelledby='app-lock-title']")).length === 0, 180_000);
+      await waitFor("the store to open", async () => (await wd<string | null>("POST", `/session/${session}/execute/sync`, { script: STATE_SCRIPT, args: [] })) !== "lock", 180_000);
       console.log(`step ${step}: passphrase set`);
       continue;
     }
