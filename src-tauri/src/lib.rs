@@ -7,6 +7,7 @@ mod entity;
 mod http;
 mod integrations;
 mod store;
+mod tor;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -109,7 +110,12 @@ pub fn run() {
             entity::entity_lookup,
             entity::entity_full_open,
             entity::entity_full_check,
-            entity::entity_full_download
+            entity::entity_full_download,
+            tor::tor_start,
+            tor::tor_stop,
+            tor::tor_status,
+            tor::tor_proxy,
+            tor::tor_wipe
         ]);
     #[cfg(target_os = "android")]
     let builder = builder

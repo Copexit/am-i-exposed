@@ -32,6 +32,8 @@ const invoke = vi.fn(async (cmd: string, a: Args = { ns: "" }): Promise<unknown>
     case "store_wipe":
       db.clear();
       return null;
+    case "tor_wipe":
+      return null;
     default:
       throw new Error(`unexpected ${cmd}`);
   }
@@ -140,6 +142,7 @@ describe("platform storage (native, Tauri invoke mocked)", () => {
     localStorage.setItem("ami-theme", "dark");
     await p.wipeNativeData();
     expect(db.size).toBe(0);
+    expect(invoke).toHaveBeenCalledWith("tor_wipe", undefined);
     expect(localStorage.length).toBe(0);
     expect(p.storage.getItem("bookmarks")).toBeNull();
   });

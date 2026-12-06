@@ -3794,7 +3794,6 @@
   "native.setup.save": "Guardar y continuar",
   "native.setup.test": "Probar conexión",
   "native.setup.title": "Elige de dónde vienen los datos de la blockchain",
-  "native.setup.torDesc": "Las peticiones pasan por un proxy Tor local hacia un servicio onion, así el backend no puede ver tu dirección IP.",
   "native.setup.torTitle": "A través de Tor",
   "native.setup.unknownNetwork": "red desconocida",
   "native.setup.urlLabel": "URL de la API de mempool",
@@ -3924,6 +3923,16 @@
   "native.lock.keychainDown": "El llavero del sistema no respondió. Desbloquéalo y vuelve a intentarlo.",
   "native.lock.failedDetail": "Error: {{detail}}",
   "native.lock.retry": "Reintentar",
+  "native.tor.builtin": "Tor integrado",
+  "native.tor.builtinDesc": "Tor funciona dentro de la app: no hay que instalar nada más. La primera conexión tarda hasta un minuto. Todas las peticiones pasan por Tor; mientras Tor se conecta, las peticiones esperan y fallan en lugar de salir directamente.",
+  "native.tor.connecting": "Conectando a Tor: {{progress}}%",
+  "native.tor.external": "Tor externo",
+  "native.tor.externalOrbot": "Tor externo (Orbot)",
+  "native.tor.failed": "Tor no ha podido conectarse. Comprueba la conexión a internet y vuelve a probar. Detalles: {{detail}}",
+  "native.tor.mode": "Conexión Tor",
+  "native.tor.statusConnecting": "Tor {{progress}}%",
+  "native.tor.statusError": "Tor sin conexión",
+  "native.tor.timeout": "Tor está tardando demasiado en conectarse. Comprueba la conexión a internet y vuelve a probar.",
   "native.wipe.title": "Borrar todos los datos",
   "native.wipe.desc": "Elimina todo lo que esta app guardó y sus claves, y empieza de cero.",
   "native.wipe.confirm": "¿Eliminar de este dispositivo todos los monederos guardados, marcadores, historial, grafos, etiquetas, ajustes y la caché? No se puede deshacer.",
@@ -4000,5 +4009,7 @@
   "native.bitcoinHandler.desc": "Los enlaces de pago se abren aquí primero, para comprobar la dirección antes de pagar. Mientras esté activado, ya no se abren directamente en tu cartera; desactívalo para devolvérselos (quizá tengas que volver a elegir tu cartera como predeterminada).",
   "native.bitcoinHandler.failed": "El sistema no aceptó el cambio. No se ha cambiado nada.",
   "export.print": "Imprimir / Guardar como PDF",
-  "qr.nativeHint": "Apunta la cámara a un código QR"
+  "qr.nativeHint": "Apunta la cámara a un código QR",
+  "native.setup.torDescBuiltin": "Tor viene integrado. Las consultas van al servicio onion de mempool.space, que no puede ver tu dirección IP.",
+  "native.tor.correlation": "Tor oculta tu dirección IP, no tus consultas: mempool.space sigue viendo cada dirección y transacción que consultas y puede vincular entre sí las consultas de una misma sesión. Solo tu propio nodo las mantiene privadas."
 }

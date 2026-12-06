@@ -16,7 +16,7 @@ use tokio::sync::oneshot;
 
 #[derive(Default)]
 pub struct Http {
-    /// Key: the SOCKS5 proxy URL, "" for direct.
+    /// Key: the SOCKS5 proxy URL (built-in Tor resolved to its port), "" for direct.
     clients: Mutex<HashMap<String, reqwest::Client>>,
     /// Dropping a sender cancels its request.
     inflight: Mutex<HashMap<u32, oneshot::Sender<()>>>,
@@ -35,6 +35,14 @@ pub struct Req {
 
 impl Http {
     pub(crate) fn client(&self, proxy: Option<&str>) -> Result<reqwest::Client, String> {
+        // Built-in Tor: its local SOCKS port, or an error while it is off or connecting
+        let tor;
+        let proxy = if proxy == Some(crate::tor::BUILTIN) {
+            tor = crate::tor::proxy_url()?;
+            Some(tor.as_str())
+        } else {
+            proxy
+        };
         let key = proxy.unwrap_or_default();
         let mut clients = self.clients.lock().unwrap();
         if let Some(c) = clients.get(key) {

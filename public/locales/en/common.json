@@ -3788,7 +3788,6 @@
   "native.setup.save": "Save and continue",
   "native.setup.test": "Test connection",
   "native.setup.title": "Choose where blockchain data comes from",
-  "native.setup.torDesc": "Requests go through a local Tor proxy to an onion service, so the backend cannot see your IP address.",
   "native.setup.torTitle": "Through Tor",
   "native.setup.unknownNetwork": "unknown network",
   "native.setup.urlLabel": "Mempool API URL",
@@ -3918,6 +3917,16 @@
   "native.lock.keychainDown": "The system keychain did not answer. Unlock it and retry.",
   "native.lock.failedDetail": "Error: {{detail}}",
   "native.lock.retry": "Retry",
+  "native.tor.builtin": "Built-in Tor",
+  "native.tor.builtinDesc": "Tor runs inside the app: nothing else to install. The first connection takes up to a minute. Every request goes through Tor; while Tor is connecting, requests wait and fail rather than go out directly.",
+  "native.tor.connecting": "Connecting to Tor: {{progress}}%",
+  "native.tor.external": "External Tor",
+  "native.tor.externalOrbot": "External Tor (Orbot)",
+  "native.tor.failed": "Tor could not connect. Check the internet connection, then test again. Details: {{detail}}",
+  "native.tor.mode": "Tor connection",
+  "native.tor.statusConnecting": "Tor {{progress}}%",
+  "native.tor.statusError": "Tor not connected",
+  "native.tor.timeout": "Tor is taking too long to connect. Check the internet connection, then test again.",
   "native.wipe.title": "Wipe all data",
   "native.wipe.desc": "Deletes everything this app stored and its keys, then starts over.",
   "native.wipe.confirm": "Delete all saved wallets, bookmarks, history, graphs, labels, settings and the cache from this device? This cannot be undone.",
@@ -3994,5 +4003,7 @@
   "native.bitcoinHandler.desc": "Payment links open here first, to check the address before paying. While on, they no longer open in your wallet directly; switch off to give them back (you may need to pick your wallet again as the default).",
   "native.bitcoinHandler.failed": "The system did not accept the change. Nothing was changed.",
   "export.print": "Print / Save as PDF",
-  "qr.nativeHint": "Point the camera at a QR code"
+  "qr.nativeHint": "Point the camera at a QR code",
+  "native.setup.torDescBuiltin": "Tor is built in. Lookups go to the mempool.space onion service, which cannot see your IP address.",
+  "native.tor.correlation": "Tor hides your IP address, not your lookups: mempool.space still sees every address and transaction you check and can link the lookups of one session to each other. Only your own node keeps them private."
 }

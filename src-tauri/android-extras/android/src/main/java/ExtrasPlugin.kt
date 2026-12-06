@@ -29,8 +29,10 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import java.net.Authenticator
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
+import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.URL
 import java.security.KeyStore
@@ -60,7 +62,7 @@ class DownloadArgs {
     var url: String = ""
     /** Expected SHA-256 (hex), from the release's SHA256SUMS */
     var sha256: String = ""
-    /** socks5:// or socks5h:// host:port, as configured in the app; absent: direct */
+    /** socks5:// or socks5h:// [user:pass@]host:port, as configured in the app; absent: direct */
     var proxy: String? = null
 }
 
@@ -328,6 +330,16 @@ class ExtrasPlugin(private val activity: Activity) : Plugin(activity) {
                 file.delete()
                 val proxy = args.proxy?.let {
                     val u = Uri.parse(it)
+                    // Built-in Tor: user:pass@ (RFC 1929), answered by Java's SOCKS client
+                    // through the default Authenticator, only for this proxy host and port
+                    val info = u.userInfo?.split(":", limit = 2)
+                    if (info?.size == 2) {
+                        val pw = PasswordAuthentication(info[0], info[1].toCharArray())
+                        Authenticator.setDefault(object : Authenticator() {
+                            override fun getPasswordAuthentication() =
+                                if (requestingProtocol == "SOCKS5" && requestingHost == u.host && requestingPort == u.port) pw else null
+                        })
+                    }
                     Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(u.host, u.port))
                 } ?: Proxy.NO_PROXY
                 // Redirects (github.com to its download host) are followed through the same proxy
