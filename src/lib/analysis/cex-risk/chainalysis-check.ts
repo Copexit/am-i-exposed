@@ -43,6 +43,17 @@ export class ChainalysisServiceError extends Error {
 }
 
 /**
+ * Chainalysis refuses the request (HTTP 403): its public API is limited to IP addresses
+ * on its allow list, so the proxy is turned away. Not a fault of the user's connection.
+ */
+export class ChainalysisRestrictedError extends Error {
+  constructor() {
+    super("Chainalysis restricted its API to allow-listed IP addresses");
+    this.name = "ChainalysisRestrictedError";
+  }
+}
+
+/**
  * Per-session results by address (memory only, never persisted). Re-checks
  * and retries after a 429 do not spend the proxy's per-IP quota again.
  */
@@ -82,6 +93,7 @@ async function checkSingleAddress(
   });
 
   if (res.status === 429) throw new ChainalysisRateLimitError();
+  if (res.status === 403) throw new ChainalysisRestrictedError();
   if (!res.ok) {
     throw new Error(`Chainalysis proxy returned ${res.status}`);
   }

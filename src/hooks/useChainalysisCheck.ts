@@ -7,7 +7,7 @@ import {
   checkChainalysisViaTor,
   checkChainalysisDirect,
   ChainalysisRateLimitError,
-  ChainalysisServiceError,
+  ChainalysisRestrictedError, ChainalysisServiceError,
   type ChainalysisRoute,
 } from "@/lib/analysis/cex-risk/chainalysis-check";
 import type { ChainalysisCheckResult } from "@/lib/analysis/cex-risk/types";
@@ -77,7 +77,9 @@ export function useChainalysisCheck(
         status: "error",
         error: err instanceof ChainalysisRateLimitError
           ? rateLimitedError()
-          : err instanceof ChainalysisServiceError
+          : err instanceof ChainalysisRestrictedError
+            ? t("cex.errorRestricted", { defaultValue: "Chainalysis now limits its sanctions API to approved IP addresses, so this check is unavailable for now. Nothing is wrong with this connection." })
+            : err instanceof ChainalysisServiceError
             ? t("cex.errorService", { defaultValue: "Chainalysis screening is temporarily unavailable: the Chainalysis service returned an error. Try again later." })
             : fallbackMsg,
       }));
