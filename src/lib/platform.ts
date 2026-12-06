@@ -492,6 +492,8 @@ export function printReport(): void {
   // print operation, which fires no afterprint: the first input after the dialog restores.
   document.addEventListener("pointerdown", restore, true);
   document.addEventListener("keydown", restore, true);
+}
+
 // ---------- Encrypted store (roadmap 6.4) ----------
 
 /**
