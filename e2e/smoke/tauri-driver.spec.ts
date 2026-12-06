@@ -1,0 +1,130 @@
+import { test, expect } from "@playwright/test";
+import { createServer, type Server } from "http";
+import type { AddressInfo } from "net";
+import { fixtureRouter } from "../native/tauri-mock";
+
+/**
+ * Real-binary smoke: the debug app (TAURI_APP) under tauri-driver (WebDriver on
+ * :4444, WebKitWebDriver on Linux, Xvfb in CI). Launch, first-run backend window,
+ * a fixture mempool backend served here, one scan to a grade. Real Rust on the
+ * way: ACL, http_fetch, the encrypted store, entity data, CSP.
+ *
+ * Plain W3C WebDriver over fetch, no client library.
+ */
+const APP = process.env.TAURI_APP;
+const DRIVER = process.env.TAURI_DRIVER_URL ?? "http://127.0.0.1:4444";
+const LEGACY_TX = "0b6461de422c46a221db99608fcbe0326e4f2325ebf2a47c9faf660ed61ee6a4";
+const PASSPHRASE = "smoke test passphrase";
+const ELEMENT = "element-6066-11e4-a07c-4abacb05f8f8";
+
+test.skip(!APP, "TAURI_APP (path of the debug binary) not set");
+
+async function wd<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${DRIVER}${path}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = (await res.json()) as { value: T };
+  if (!res.ok) throw new Error(`${method} ${path}: ${JSON.stringify(json.value)}`);
+  return json.value;
+}
+
+let server: Server;
+let backend = "";
+let session = "";
+
+test.beforeAll(async () => {
+  const dispatch = await fixtureRouter();
+  server = createServer((req, res) => {
+    void dispatch(`http://${req.headers.host}${req.url}`, req.method ?? "GET", null).then((out) => {
+      if (out.kind !== "fulfill") {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(out.res.status ?? 200, { ...(out.res.headers ?? {}), ...(out.res.contentType ? { "content-type": out.res.contentType } : {}) });
+      res.end(out.res.body ?? "");
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  backend = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+});
+
+test.afterAll(async () => {
+  if (session) await wd("DELETE", `/session/${session}`).catch(() => {});
+  server?.close();
+});
+
+/** Displayed elements for a CSS selector or an XPath (starts with "/"). */
+async function find(selector: string): Promise<string[]> {
+  const using = selector.startsWith("/") ? "xpath" : "css selector";
+  const found = await wd<Record<string, string>[]>("POST", `/session/${session}/elements`, { using, value: selector });
+  const shown: string[] = [];
+  for (const el of found) {
+    const id = el[ELEMENT]!;
+    if (await wd<boolean>("GET", `/session/${session}/element/${id}/displayed`).catch(() => false)) shown.push(id);
+  }
+  return shown;
+}
+
+async function waitFor<T>(what: string, fn: () => Promise<T | null | undefined | false>, ms = 60_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn().catch(() => null);
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+const click = (id: string) => wd("POST", `/session/${session}/element/${id}/click`, {});
+const type = async (id: string, text: string) => {
+  await wd("POST", `/session/${session}/element/${id}/clear`, {});
+  await wd("POST", `/session/${session}/element/${id}/value`, { text });
+};
+const text = (id: string) => wd<string>("GET", `/session/${session}/element/${id}/text`);
+const button = (label: string) => `//button[normalize-space()='${label}']`;
+
+test("launch, first-run backend window, one scan", async () => {
+  const s = await wd<{ sessionId: string }>("POST", "/session", {
+    capabilities: { alwaysMatch: { browserName: "wry", "tauri:options": { application: APP } } },
+  });
+  session = s.sessionId;
+
+  // Lock screen (no keychain on the runner: a passphrase protects the store), backend
+  // window, then the Scan screen. Saving the backend reloads the app, so loop.
+  let sawBackend = false;
+  for (let step = 0; step < 6; step++) {
+    const state = await waitFor("lock screen, backend window or Scan screen", async () => {
+      if ((await find("[data-testid='address-input']")).length) return "scan";
+      if ((await find("[aria-labelledby='app-lock-title']")).length) return "lock";
+      if ((await find("//h2[normalize-space()='Choose where blockchain data comes from']")).length) return "backend";
+      // The store could not be opened at all: fail with what the app says
+      const failed = await find("//h1[normalize-space()='Saved data cannot be opened']/..");
+      if (failed[0]) throw new Error(`store: ${await text(failed[0])}`);
+      return null;
+    });
+    if (state === "scan") break;
+    if (state === "lock") {
+      for (const input of await find("[aria-labelledby='app-lock-title'] input[type='password']")) await type(input, PASSPHRASE);
+      await click((await find("[aria-labelledby='app-lock-title'] button[type='submit']"))[0]!);
+      await new Promise((r) => setTimeout(r, 1500)); // Argon2id
+      continue;
+    }
+    sawBackend = true;
+    await type((await find("input[placeholder='http://umbrel.local:3006/api']"))[0]!, backend);
+    await click((await find(button("Test connection")))[0]!);
+    const status = await waitFor("connection test", async () => (await find("[role='status']"))[0]);
+    expect(await text(status)).toContain("block 880,000");
+    await click((await find(button("Save and continue")))[0]!);
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  expect(sawBackend).toBe(true);
+
+  await type((await find("[data-testid='address-input']"))[0]!, LEGACY_TX);
+  await click((await find("[data-testid='scan-button']"))[0]!);
+  const score = await waitFor("score", async () => (await find("[data-testid='score-display'][data-grade]"))[0], 90_000);
+  const grade = await wd<string>("GET", `/session/${session}/element/${score}/attribute/data-grade`);
+  console.log(`grade ${grade}`);
+  expect(grade).toMatch(/^[A-F][+]?$/);
+});

@@ -8,7 +8,8 @@
 - **Lint:** `pnpm lint` (`--max-warnings 0`, type-aware rules)
 - **Type-check:** `pnpm type-check`
 - **Unit/hook tests:** `pnpm test` (one Vitest run; DOM tests opt into jsdom per file), `pnpm test:coverage`
-- **E2E:** `pnpm test:e2e` (Playwright against `out/`, run `pnpm build` first)
+- **E2E:** `pnpm test:e2e` (Playwright against `out/`, run `pnpm build` first). Native app e2e (mocked Tauri IPC, tauri.conf.json CSP): `pnpm build:desktop && mv out out-native`, then `pnpm test:e2e` also runs the `native` project
+- **Tauri (Rust):** `cd src-tauri && cargo test`; capabilities and the app manifest (`src-tauri/build.rs`) must list every command of `generate_handler!` (checked by `src/lib/__tests__/tauri-acl.test.ts`)
 - **CLI tests:** `cd cli && pnpm test`
 
 ## Code Style Rules

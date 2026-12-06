@@ -399,6 +399,8 @@ Two parts, both opt-in (asked once after the first successful scan; Settings, Up
 - **No devtools in release** (Tauri default), no remote URLs loaded in the webview, `withGlobalTauri: false`.
 - **No logs:** no `tauri-plugin-log`, no Rust `println!` of request URLs; panics without URLs.
 - **OS surfaces:** window titles (3.11), notifications (4.13), recents and screenshots (4.16), clipboard (4.5) reviewed for address/txid leaks.
+**Done (branch `n3/tests-hardening`):** CSP in `tauri.conf.json` with `script-src 'self'` (no `'unsafe-inline'`: Tauri hashes the exported pages' inline scripts) and `connect-src 'self' ipc: http://ipc.localhost`; the meta tag is web-only. Capabilities split into `default`, `desktop`, `android`, no plugin default sets, every app command in the manifest and granted (before, the manifest listed only `http_fetch`, so the store, entity, Boltzmann and integration commands were refused by the ACL in the real app, and the opener had no URL scope); a unit test keeps `generate_handler!`, manifest and capabilities in step. `withGlobalTauri: false` explicit; no Rust logging found (the only `println!` is in an entity benchmark test). Details in `docs/desktop.md` (Development).
+
 - **Reproducible-ish builds** and provenance attestations (v1 has attestations); F-Droid later needs fully reproducible builds.
 - **Wipe:** one action deletes the app data folder, keychain entries and Arti state.
 
@@ -440,6 +442,8 @@ src-tauri/src/
 - **Unit:** every `platform.ts` capability with its web fallback and with Tauri mocked (`@tauri-apps/api/mocks` `mockIPC`).
 - **Native UI e2e in Playwright:** build with `NEXT_PUBLIC_DESKTOP=1`, inject `mockIPC` before load, route plugin-http calls to the existing offline fixtures. Covers the shell, menus' actions, backend window, Scan, results. Runs in CI with the existing Playwright setup.
 - **Real-binary smoke:** `tauri-driver` (WebDriver) on Linux in CI under Xvfb: launch, backend window visible, choose a fixture backend served locally, run one scan. Windows can use WebView2's driver later; macOS has no WebDriver for WKWebView, so it relies on the mocked e2e plus manual checks.
+**Done (branch `n3/tests-hardening`):** `e2e/native` (CI job `e2e-native`) runs the desktop build with a `__TAURI_INTERNALS__` shim: `http_fetch` answered from the web e2e fixtures in Node (so the strict `connect-src` holds), `store_*` in memory, entity and Boltzmann commands; the CSP of `tauri.conf.json` is served on every page and any violation fails the test. Covers first-run backend window, Scan to a grade, sidebar Recent and sections, Settings pane, app lock, phone width (tab bar). `cargo test` of `src-tauri` runs in CI (`rust-tauri`). The tauri-driver smoke is `e2e/smoke` in `.github/workflows/native-smoke.yml` (weekly, manual, PRs touching the native side; `continue-on-error` until it passes once).
+
 - **Parity:** Rust vs TypeScript entity lookup vectors; Rust Boltzmann vs WASM vectors.
 - **Manual QA checklist per OS** in `docs/desktop.md`: menus, shortcuts, file dialogs, drag-drop, context menus, zoom, window state, light/dark, HiDPI, Tor.
 
