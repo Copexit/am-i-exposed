@@ -101,3 +101,23 @@ export function detectInputType(
 
   return "invalid";
 }
+
+export interface ScanOptions { pj?: string }
+
+/**
+ * Reads a Payjoin ownership claim from a pasted explorer link
+ * (`.../tx/<txid>#pj=1:<in>:<out>`). The claim is not validated here; the
+ * card checks it against the tx's input/output counts.
+ */
+export function payjoinFromUrl(raw: string): { txid: string; pj: string } | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const m = /\/tx\/([0-9a-fA-F]{64})(?:\/|$)/.exec(url.pathname);
+  const pj = new URLSearchParams(url.hash.slice(1)).get("pj");
+  if (!m || !pj) return null;
+  return { txid: m[1]!.toLowerCase(), pj };
+}

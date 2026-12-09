@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { base64 } from "@scure/base";
 import { bytesToHex } from "@/lib/bitcoin/hex";
 import { buildPsbt } from "@/lib/input/__tests__/fixtures";
-import { cleanInput, detectInputType, MAX_PAYLOAD_LENGTH } from "../detect-input";
+import { cleanInput, detectInputType, payjoinFromUrl, MAX_PAYLOAD_LENGTH } from "../detect-input";
 
 describe("detectInputType", () => {
   // txid: 64 hex chars
@@ -167,4 +167,15 @@ describe("detectInputType rawtx", () => {
     expect(detectInputType("a".repeat(64))).toBe("txid");
     expect(detectInputType(bytesToHex(buildPsbt({ sign: false }).toPSBT()))).toBe("psbt");
   });
+});
+
+describe("payjoinFromUrl", () => {
+  const id = "a".repeat(64);
+  it("Bull link", () => expect(payjoinFromUrl(`https://mempool.bullbitcoin.com/tx/${id}?showDetails=true#pj=1:sr:rs`)).toEqual({ txid: id, pj: "1:sr:rs" }));
+  it("network path", () => expect(payjoinFromUrl(`https://mempool.bullbitcoin.com/signet/tx/${id}#pj=1:sr:rs`)?.pj).toBe("1:sr:rs"));
+  it("percent-encoded", () => expect(payjoinFromUrl(`https://x.org/tx/${id}#pj=1%3Asr%3Ars`)?.pj).toBe("1:sr:rs"));
+  it("other host and foreign keys", () => expect(payjoinFromUrl(`https://mempool.space/tx/${id}#vin=1&pj=1:sr:rs&flow`)).toEqual({ txid: id, pj: "1:sr:rs" }));
+  it("no fragment", () => expect(payjoinFromUrl(`https://mempool.space/tx/${id}`)).toBeNull());
+  it("address path", () => expect(payjoinFromUrl("https://mempool.space/address/bc1qxyz#pj=1:sr:rs")).toBeNull());
+  it("not a URL", () => expect(payjoinFromUrl(id)).toBeNull());
 });
