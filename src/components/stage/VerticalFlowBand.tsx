@@ -122,13 +122,14 @@ export function VerticalFlowBand({ inRows, outRows, tones, parties, partyOn, loo
                 <rect
                   {...bar}
                   onClick={() => onActivate(activeKey === r.key ? null : r.key)}
-                  style={{ fill: tone.toned ? tone.color : "var(--muted)", fillOpacity, cursor: "pointer" }}
+                  className={party ? "opacity-0 print:opacity-100" : ""}
+                  style={{ fill: tone.toned ? tone.color : "var(--muted)", fillOpacity, cursor: "pointer", transition: `opacity ${PARTY_EASE}` }}
                 />
                 {parties && (
                   <rect
                     {...bar}
                     className="print:hidden pointer-events-none"
-                    style={{ fill: party ? PARTY_VAR[party] : "transparent", fillOpacity, transition: `fill ${PARTY_EASE}` }}
+                    style={{ fill: party ? PARTY_VAR[party] : "transparent", fillOpacity: dimAll && !lit(r.key) ? 0.25 : 1, transition: `fill ${PARTY_EASE}` }}
                   />
                 )}
               </g>

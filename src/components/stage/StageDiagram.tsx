@@ -165,7 +165,7 @@ export function StageDiagram({ tx, inRows, outRows, stacked, usdPrice, lookup, l
   // The bracket fades in (with a slight settle unless reduced motion) when the Analyst view turns on.
   const bracketIn = reduce ? { opacity: 0 } : { opacity: 0, scale: 0.985 };
   const inputsCol = (
-    <div className={`relative flex flex-col gap-1 min-w-0 transition-[padding] duration-300 ${cluster ? "p-1 pt-7" : ""}`}>
+    <div className={`relative flex flex-col gap-1 min-w-0 ${cluster ? "p-1 pt-7" : ""}`}>
       <AnimatePresence>
         {cluster && (
           <motion.div

@@ -95,6 +95,14 @@ describe("TxStage with a Payjoin claim", () => {
     expect(onViewChange).toHaveBeenCalledWith("outsider");
   });
 
+  it("a tier with mixed parties gets no chip", () => {
+    const cj = load("wabisabi-coinjoin.json");
+    const alt = (n: number): Party[] => Array.from({ length: n }, (_, i) => (i % 2 ? "r" : "s"));
+    render(<TxStage tx={cj} vm={vmOf(cj)} payjoin={pj("clear", { inputs: alt(cj.vin.length), outputs: alt(cj.vout.length) })} />);
+    const tier = screen.getAllByText(/^\d+ × /)[0]!.closest("[data-port]") as HTMLElement;
+    expect(within(tier).queryByText(/Sender|Recipient/)).toBeNull();
+  });
+
   it("party overlay elements are hidden in print", () => {
     render(<TxStage tx={tx2x2} vm={vm} payjoin={pj("clear")} />);
     const chip = screen.getAllByText("Sender")[0]!.closest("[data-party-chip]") as HTMLElement;
