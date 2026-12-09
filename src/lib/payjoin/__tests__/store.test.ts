@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as btc from "@scure/btc-signer";
+import { hexToBytes } from "@/lib/bitcoin/hex";
+import { toBase64 } from "@/lib/wallet/psbt-builder";
 import type { PayjoinLock, PayjoinProgress } from "../store";
 
 /** In-memory stand-in for src-tauri/src/store.rs (one write = one transaction). */
@@ -56,57 +59,92 @@ function session(id = "s1", hash = "ab".repeat(32)): { lock: PayjoinLock; progre
   };
 }
 
+const PUB = hexToBytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798");
+/** A proposal-like PSBT; with `der` an input and the output carry a derivation, with `xpub` a global xpub. */
+function psbt(opts: { der?: "bip32" | "tap"; xpub?: boolean } = {}): string {
+  const tx = new btc.Transaction();
+  const der = opts.der === "bip32"
+    ? { bip32Derivation: [[PUB, { fingerprint: 0x12345678, path: [0x80000054, 0x80000001, 0x80000000, 0, 3] }]] as [Uint8Array, { fingerprint: number; path: number[] }][] }
+    : opts.der === "tap"
+      ? { tapBip32Derivation: [[PUB.subarray(1), { hashes: [], der: { fingerprint: 0x12345678, path: [0x80000056, 0, 1] } }]] as [Uint8Array, { hashes: Uint8Array[]; der: { fingerprint: number; path: number[] } }][] }
+      : {};
+  tx.addInput({ txid: "c".repeat(64), index: 0, witnessUtxo: { script: btc.p2wpkh(PUB).script, amount: 50_000n }, ...der });
+  tx.addOutput({ script: btc.p2wpkh(PUB).script, amount: 40_000n });
+  if (opts.xpub) {
+    (tx as unknown as { global: { xpub?: unknown[] } }).global.xpub = [[{
+      version: 0x043587cf, depth: 3, parentFingerprint: 1, childNumber: 0x80000000, chainCode: new Uint8Array(32).fill(1), publicKey: PUB,
+    }, { fingerprint: 0x12345678, path: [0x80000054, 0x80000001, 0x80000000] }]];
+  }
+  return toBase64(tx.toPSBT(0));
+}
+const RAW_TX_HEX = "02000000000100000000";
+
 type StoreModule = typeof import("../store");
 type Platform = typeof import("@/lib/platform");
 
 /** The behaviour both backends share. */
-function shared(get: () => StoreModule) {
+function shared(get: () => StoreModule, corruptRow: (kind: "lock" | "progress", id: string) => Promise<void>) {
   const store = () => get().payjoinStore();
+  const records = async () => (await store().open()).records;
 
   it("round trips create and open", async () => {
     const s = session();
     await store().create(s);
-    expect(await store().open()).toEqual([s]);
+    expect(await store().open()).toEqual({ records: [s], corrupt: [] });
     expect(await store().isMailboxUsed(s.lock.mailboxHash)).toBe(true);
     expect(await store().isMailboxUsed("ff".repeat(32))).toBe(false);
   });
 
   it("opens empty as [] when nothing is stored", async () => {
-    expect(await store().open()).toEqual([]);
+    expect(await store().open()).toEqual({ records: [], corrupt: [] });
   });
 
   it("refuses a used mailbox atomically: nothing of the second session is written", async () => {
     await store().create(session("s1"));
     await expect(store().create(session("s2"))).rejects.toThrow("mailbox-used");
-    expect((await store().open()).map((r) => r.lock.id)).toEqual(["s1"]);
+    expect((await records()).map((r) => r.lock.id)).toEqual(["s1"]);
+    expect(await store().isMailboxUsed("ab".repeat(32))).toBe(true);
+  });
+
+  it("refuses an existing session id with session-exists, writing nothing", async () => {
+    await store().create(session("s1"));
+    await expect(store().create(session("s1", "ee".repeat(32)))).rejects.toThrow("session-exists");
+    expect(await store().isMailboxUsed("ee".repeat(32))).toBe(false);
   });
 
   it("transition: compare-and-set on updatedAt, lock and progress in one write", async () => {
     const s = session();
     await store().create(s);
-    expect(await store().transition("s1", T0, { state: "proposal", updatedAt: T0 + 5 }, { proposal: "cHNidP8", events: ["start-1", "start-2", "p"] })).toBe("ok");
-    const r = (await store().open())[0]!;
+    expect(await store().transition("s1", T0, { state: "proposal", updatedAt: T0 + 5 }, { proposal: psbt(), events: ["start-1", "start-2", "p"] })).toEqual({ status: "ok", updatedAt: T0 + 5 });
+    const r = (await records())[0]!;
     expect(r.lock.state).toBe("proposal");
     expect(r.lock.updatedAt).toBe(T0 + 5);
-    expect(r.progress?.proposal).toBe("cHNidP8");
+    expect(r.progress?.proposal).toBe(psbt());
     expect(r.progress?.events).toHaveLength(3);
   });
 
   it("transition with a stale updatedAt returns conflict and changes nothing", async () => {
     await store().create(session());
-    expect(await store().transition("s1", T0, { state: "proposal", updatedAt: T0 + 5 })).toBe("ok");
+    expect((await store().transition("s1", T0, { state: "proposal", updatedAt: T0 + 5 })).status).toBe("ok");
     const before = await store().open();
-    expect(await store().transition("s1", T0, { state: "stopped" }, { events: ["x"] })).toBe("conflict");
+    expect(await store().transition("s1", T0, { state: "stopped" }, { events: ["x"] })).toEqual({ status: "conflict" });
     expect(await store().open()).toEqual(before);
   });
 
-  it("transition picks a newer updatedAt when the patch has none, and never an older one", async () => {
+  it("transition returns the new updatedAt: chained transitions need no re-read", async () => {
     await store().create(session());
-    expect(await store().transition("s1", T0, { state: "signed" })).toBe("ok");
-    const r = (await store().open())[0]!;
-    expect(r.lock.updatedAt).toBeGreaterThan(T0);
-    await expect(store().transition("s1", r.lock.updatedAt, { updatedAt: r.lock.updatedAt })).rejects.toThrow();
-    expect(await store().transition("missing", T0, { state: "signed" })).toBe("conflict");
+    const a = await store().transition("s1", T0, { state: "proposal" });
+    if (a.status !== "ok") throw new Error("expected ok");
+    expect(a.updatedAt).toBeGreaterThan(T0);
+    const b = await store().transition("s1", a.updatedAt, { state: "signed" });
+    if (b.status !== "ok") throw new Error("expected ok");
+    expect(b.updatedAt).toBeGreaterThan(a.updatedAt);
+    expect(await store().transition("s1", a.updatedAt, { state: "stopped" })).toEqual({ status: "conflict" });
+    const r = (await records())[0]!;
+    expect(r.lock.state).toBe("signed");
+    expect(r.lock.updatedAt).toBe(b.updatedAt);
+    await expect(store().transition("s1", b.updatedAt, { updatedAt: b.updatedAt })).rejects.toThrow();
+    expect(await store().transition("missing", T0, { state: "signed" })).toEqual({ status: "conflict" });
   });
 
   it("two concurrent transitions from the same updatedAt: exactly one wins", async () => {
@@ -115,17 +153,21 @@ function shared(get: () => StoreModule) {
       store().transition("s1", T0, { state: "proposal", updatedAt: T0 + 1 }),
       store().transition("s1", T0, { state: "stopped", updatedAt: T0 + 2 }),
     ]);
-    expect(results.sort()).toEqual(["conflict", "ok"]);
+    expect(results.map((r) => r.status).sort()).toEqual(["conflict", "ok"]);
   });
 
-  it("remove is refused until the outcome was seen; the mailbox mark survives it", async () => {
+  it("remove needs a terminal state and a seen outcome; the mailbox mark survives it", async () => {
     const s = session();
     await store().create(s);
+    await expect(store().remove("s1")).rejects.toThrow("not-terminal");
+    expect((await store().transition("s1", T0, { seenAt: T0 + 1, updatedAt: T0 + 1 })).status).toBe("ok");
+    await expect(store().remove("s1")).rejects.toThrow("not-terminal");
+    expect((await store().transition("s1", T0 + 1, { state: "paid-payjoin", seenAt: undefined, updatedAt: T0 + 2 })).status).toBe("ok");
     await expect(store().remove("s1")).rejects.toThrow("not-seen");
-    expect(await store().open()).toHaveLength(1);
-    expect(await store().transition("s1", T0, { state: "paid-payjoin", seenAt: T0 + 9, updatedAt: T0 + 9 })).toBe("ok");
+    expect(await records()).toHaveLength(1);
+    expect((await store().transition("s1", T0 + 2, { seenAt: T0 + 9, updatedAt: T0 + 9 })).status).toBe("ok");
     await store().remove("s1");
-    expect(await store().open()).toEqual([]);
+    expect(await store().open()).toEqual({ records: [], corrupt: [] });
     expect(await store().isMailboxUsed(s.lock.mailboxHash)).toBe(true);
   });
 
@@ -133,7 +175,7 @@ function shared(get: () => StoreModule) {
     const s = session();
     await expect(store().create({ ...s, lock: { ...s.lock, recipient: { ...s.lock.recipient, label: XPUB } } })).rejects.toThrow();
     await expect(store().create({ ...s, progress: { ...s.progress, events: ["m/84'/1'/0'/0/3"] } })).rejects.toThrow();
-    await expect(store().transition("s1", T0, { originalTx: XPUB })).resolves.toBe("conflict");
+    await expect(store().transition("s1", T0, { originalTx: XPUB })).resolves.toEqual({ status: "conflict" });
     await store().create(s);
     await expect(store().transition("s1", T0, { originalTx: XPUB })).rejects.toThrow();
     const json = JSON.stringify(await store().open());
@@ -142,12 +184,69 @@ function shared(get: () => StoreModule) {
     expect(json).not.toMatch(/[xyztuv]pub/i);
   });
 
+  it("checks for paths in every field but the uri and the recipient's label", async () => {
+    const s = session();
+    await expect(store().create({ ...s, lock: { ...s.lock, originalTxid: "84'/1'/0'" } })).rejects.toThrow("record-has-key-data");
+    const ok = {
+      lock: { ...s.lock, recipient: { ...s.lock.recipient, label: "Invoice m/84'/1'/" } },
+      progress: { ...s.progress, uri: `${s.progress.uri}&message=m/84'/1'/0'` },
+    };
+    await store().create(ok);
+    expect(await records()).toEqual([ok]);
+  });
+
+  it("refuses a proposal PSBT carrying a global xpub or a bip32 / taproot derivation", async () => {
+    const s = session();
+    for (const bad of [psbt({ der: "bip32" }), psbt({ der: "tap" }), psbt({ xpub: true })]) {
+      await expect(store().create({ ...s, progress: { ...s.progress, proposal: bad } })).rejects.toThrow("record-has-key-data");
+    }
+    await expect(store().create({ ...s, progress: { ...s.progress, proposal: "not a psbt" } })).rejects.toThrow("proposal-not-psbt");
+    await store().create(s);
+    await expect(store().transition("s1", T0, {}, { proposal: psbt({ der: "bip32" }) })).rejects.toThrow("record-has-key-data");
+    expect((await store().transition("s1", T0, { updatedAt: T0 + 1 }, { proposal: psbt() })).status).toBe("ok");
+  });
+
+  it("stores signedPayjoin only as raw transaction hex, never a PSBT", async () => {
+    await store().create(session());
+    const psbtHex = Array.from(atob(psbt()), (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+    await expect(store().transition("s1", T0, {}, { signedPayjoin: psbt() })).rejects.toThrow("signed-payjoin-not-raw-tx");
+    await expect(store().transition("s1", T0, {}, { signedPayjoin: psbtHex })).rejects.toThrow("signed-payjoin-not-raw-tx");
+    expect((await store().transition("s1", T0, { updatedAt: T0 + 1 }, { signedPayjoin: RAW_TX_HEX })).status).toBe("ok");
+    expect((await records())[0]!.progress?.signedPayjoin).toBe(RAW_TX_HEX);
+  });
+
+  it("a corrupt lock hides only its own session; discardCorrupt drops it and keeps the mailbox mark", async () => {
+    await store().create(session("s1", "01".repeat(32)));
+    await store().create(session("s2", "02".repeat(32)));
+    await expect(store().discardCorrupt("s1")).rejects.toThrow("not-corrupt");
+    await corruptRow("lock", "s1");
+    // Not reported by open() yet
+    await expect(store().discardCorrupt("s1")).rejects.toThrow("not-corrupt");
+    const r = await store().open();
+    expect(r.corrupt).toEqual(["s1"]);
+    expect(r.records.map((x) => x.lock.id)).toEqual(["s2"]);
+    await expect(store().discardCorrupt("s2")).rejects.toThrow("not-corrupt");
+    await expect(store().transition("s1", T0, { state: "stopped" })).rejects.toThrow("corrupt");
+    await store().discardCorrupt("s1");
+    expect(await store().open()).toEqual({ records: [session("s2", "02".repeat(32))], corrupt: [] });
+    expect(await store().isMailboxUsed("01".repeat(32))).toBe(true);
+  });
+
+  it("a corrupt progress returns the lock with progress null and lists the id", async () => {
+    const s = session();
+    await store().create(s);
+    await corruptRow("progress", "s1");
+    expect(await store().open()).toEqual({ records: [{ lock: s.lock, progress: null }], corrupt: ["s1"] });
+    await store().discardCorrupt("s1");
+    expect(await store().open()).toEqual({ records: [], corrupt: [] });
+  });
+
   it("records survive the cache clear", async () => {
     await store().create(session());
     const { idbClear } = await import("@/lib/api/idb-cache");
     const { clearSavedWallets } = await import("@/lib/wallet/saved-wallets");
     await Promise.all([idbClear(), clearSavedWallets()]);
-    expect(await store().open()).toHaveLength(1);
+    expect(await records()).toHaveLength(1);
   });
 
   it("is not part of the encrypted backup", async () => {
@@ -173,14 +272,23 @@ describe("payjoin store (web, IndexedDB)", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  shared(() => m);
+  shared(() => m, (kind, id) => new Promise<void>((resolve, reject) => {
+    const r = indexedDB.open("aie-payjoin");
+    r.onsuccess = () => {
+      const store = kind === "lock" ? "locks" : "progress";
+      const tx = r.result.transaction(store, "readwrite");
+      tx.objectStore(store).put({ id, state: "bogus", events: "nope" });
+      tx.oncomplete = () => { r.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+  }));
 
   it("create is all-or-nothing: a failing put inside the transaction leaves no lock, progress or mailbox mark", async () => {
     const s = session();
     // A function cannot be cloned into IndexedDB: the progress put throws inside the transaction
     const bad = { ...s, progress: { ...s.progress, relay: (() => 1) as unknown as string } };
     await expect(m.payjoinStore().create(bad)).rejects.toThrow();
-    expect(await m.payjoinStore().open()).toEqual([]);
+    expect(await m.payjoinStore().open()).toEqual({ records: [], corrupt: [] });
     expect(await m.payjoinStore().isMailboxUsed(s.lock.mailboxHash)).toBe(false);
   });
 
@@ -195,9 +303,18 @@ describe("payjoin store (web, IndexedDB)", () => {
         tx.onerror = () => reject(tx.error);
       };
     });
-    const r = (await m.payjoinStore().open())[0]!;
+    const r = (await m.payjoinStore().open()).records[0]!;
     expect(r.lock.id).toBe("s1");
     expect(r.progress).toBeNull();
+  });
+
+  it("throws StoreUnavailable when opening IndexedDB is blocked", async () => {
+    vi.spyOn(indexedDB, "open").mockImplementation(() => {
+      const req = {} as IDBOpenDBRequest;
+      setTimeout(() => (req.onblocked as (() => void) | null)?.());
+      return req;
+    });
+    await expect(m.payjoinStore().open()).rejects.toBeInstanceOf(m.StoreUnavailable);
   });
 
   it("open, isMailboxUsed and create throw StoreUnavailable when IndexedDB cannot be opened (never [] or false)", async () => {
@@ -263,7 +380,9 @@ describe("payjoin store (native, nativeStore)", () => {
     p._resetStoreForTest([]);
   });
 
-  shared(() => m);
+  shared(() => m, async (kind, id) => {
+    ns("payjoin-sessions").set(`${kind}:${id}`, "{not json");
+  });
 
   it("writes the keys lock:<id>, progress:<id>, mailbox:<hash> in namespace payjoin-sessions", async () => {
     const s = session();
@@ -276,13 +395,13 @@ describe("payjoin store (native, nativeStore)", () => {
     await expect(m.payjoinStore().create(session())).rejects.toBeDefined();
     failWrite = false;
     expect(ns("payjoin-sessions").size).toBe(0);
-    expect(await m.payjoinStore().open()).toEqual([]);
+    expect(await m.payjoinStore().open()).toEqual({ records: [], corrupt: [] });
   });
 
   it("each transition is one store_write call", async () => {
     await m.payjoinStore().create(session());
     invoke.mockClear();
-    await m.payjoinStore().transition("s1", T0, { state: "proposal", updatedAt: T0 + 1 }, { proposal: "x" });
+    await m.payjoinStore().transition("s1", T0, { state: "proposal", updatedAt: T0 + 1 }, { proposal: psbt() });
     expect(invoke.mock.calls.filter(([c]) => c === "store_write")).toHaveLength(1);
   });
 
@@ -291,15 +410,25 @@ describe("payjoin store (native, nativeStore)", () => {
     const s = session();
     // Another writer's change queued just before the transition
     void p.nativeStore.write("payjoin-sessions", [["lock:s1", JSON.stringify({ ...s.lock, updatedAt: T0 + 7 })]]);
-    expect(await m.payjoinStore().transition("s1", T0, { state: "stopped" })).toBe("conflict");
+    expect(await m.payjoinStore().transition("s1", T0, { state: "stopped" })).toEqual({ status: "conflict" });
   });
 
   it("returns a lock without progress as such", async () => {
     await m.payjoinStore().create(session());
     ns("payjoin-sessions").delete("progress:s1");
-    const r = (await m.payjoinStore().open())[0]!;
+    const r = (await m.payjoinStore().open()).records[0]!;
     expect(r.lock.id).toBe("s1");
     expect(r.progress).toBeNull();
+  });
+
+  it("create, transition and remove reject with StoreUnavailable while the store is locked", async () => {
+    p._resetStoreForTest();
+    await expect(m.payjoinStore().create(session())).rejects.toBeInstanceOf(m.StoreUnavailable);
+    await expect(m.payjoinStore().transition("s1", T0, {})).rejects.toBeInstanceOf(m.StoreUnavailable);
+    await expect(m.payjoinStore().remove("s1")).rejects.toBeInstanceOf(m.StoreUnavailable);
+    p._resetStoreForTest([]);
+    invoke.mockImplementationOnce(async () => { throw "locked"; });
+    await expect(m.payjoinStore().transition("s1", T0, {})).rejects.toBeInstanceOf(m.StoreUnavailable);
   });
 
   it("open throws StoreUnavailable while the store is locked, and on a store error", async () => {
@@ -308,11 +437,6 @@ describe("payjoin store (native, nativeStore)", () => {
     await expect(m.payjoinStore().isMailboxUsed("ab".repeat(32))).rejects.toBeInstanceOf(m.StoreUnavailable);
     p._resetStoreForTest([]);
     invoke.mockImplementationOnce(async () => { throw "locked"; });
-    await expect(m.payjoinStore().open()).rejects.toBeInstanceOf(m.StoreUnavailable);
-  });
-
-  it("open throws StoreUnavailable on an unreadable record instead of dropping it", async () => {
-    ns("payjoin-sessions").set("lock:s1", "{not json");
     await expect(m.payjoinStore().open()).rejects.toBeInstanceOf(m.StoreUnavailable);
   });
 
