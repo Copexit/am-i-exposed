@@ -88,7 +88,9 @@ function patchFor(lock: PayjoinLock, e: PjEvent, now: number): Partial<PayjoinLo
     case "spent":
       if (e.by === "other") return { state: "stopped", stopKind: "spent-elsewhere", missedAt: undefined };
       if (e.by === "payjoin") return { state: e.confirmed ? "paid-payjoin" : "confirming", sent: "payjoin", stopKind: undefined, missedAt: undefined };
-      return { state: !e.confirmed && s === "confirming" && lock.sent === "original" ? "confirming" : "paid-fallback", stopKind: undefined, missedAt: undefined };
+      // Unconfirmed: the original may still leave the mempool, so coins stay locked and drop detection runs
+      if (e.confirmed) return { state: "paid-fallback", stopKind: undefined, missedAt: undefined };
+      return s === "paid-fallback" || s === "paid-payjoin" ? {} : { state: "confirming", sent: "original", stopKind: undefined, missedAt: undefined };
     case "miss":
       if (s !== "confirming") return {};
       if (lock.missedAt === undefined) return { missedAt: now };

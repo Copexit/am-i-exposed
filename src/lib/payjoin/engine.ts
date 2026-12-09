@@ -61,13 +61,13 @@ function bytesToBase64(bytes: Uint8Array): string {
  * app's http_fetch, so plain fetch is right on both. The mailroom long-polls
  * ~30 s, hence 60 s. Timeouts and network errors are status 0.
  */
-export async function relayPost(req: HttpReq): Promise<{ status: number; bodyB64: string }> {
+export async function relayPost(req: HttpReq, signal?: AbortSignal): Promise<{ status: number; bodyB64: string }> {
   try {
     const res = await fetch(req.url, {
       method: "POST",
       body: base64ToBytes(req.bodyB64) as BodyInit,
       headers: { "content-type": req.contentType },
-      signal: AbortSignal.timeout(60_000),
+      signal: signal && typeof AbortSignal.any === "function" ? AbortSignal.any([AbortSignal.timeout(60_000), signal]) : AbortSignal.timeout(60_000),
     });
     return { status: res.status, bodyB64: bytesToBase64(new Uint8Array(await res.arrayBuffer())) };
   } catch {

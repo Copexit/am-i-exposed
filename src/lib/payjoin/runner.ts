@@ -42,6 +42,16 @@ const WATCH_MIN_MS = 30_000;
 const HIDDEN_MS = 10_000;
 const TERMINAL: readonly PayjoinLock["state"][] = ["paid-payjoin", "paid-fallback", "stopped", "expired"];
 
+/** `p`, or a rejection as soon as `signal` aborts: an engine call or relay request that never returns cannot keep the loop (and its lease) alive. */
+function untilAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException("aborted", "AbortError"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException("aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 export async function loadRecord(store: PayjoinStore, id: string): Promise<PayjoinRecord | null> {
   return (await store.open()).records.find((r) => r.lock.id === id) ?? null;
 }
@@ -139,7 +149,9 @@ async function watch(deps: RunnerDeps, rec: PayjoinRecord): Promise<PayjoinRecor
     } else if (st === "not-found") e = { t: "miss" };
   }
   const next = e ? await commit(deps.store, lock.id, rec, e, deps.now()) : rec;
-  if (next && confirmed && TERMINAL.includes(next.lock.state) && next.lock.seenAt !== undefined) {
+  // A seen not-sent session has nothing pending (nothing left this device): it goes without a confirmation
+  const done = confirmed || next?.lock.stopKind === "not-sent";
+  if (next && done && TERMINAL.includes(next.lock.state) && next.lock.seenAt !== undefined) {
     try {
       await deps.store.remove(lock.id);
       return "removed";
@@ -215,14 +227,14 @@ export async function* runSession(id: string, deps: RunnerDeps, signal: AbortSig
     let fast = false;
     try {
       if (!resumed) {
-        const st = await deps.engine.resume(id, progress.events);
+        const st = await untilAbort(deps.engine.resume(id, progress.events), signal);
         resumed = true;
         if (st === "expired") outcome = { t: "expired" };
         // Closed without a stored proposal: the library session ended
         else if (st === "closed") outcome = { t: "fatal", error: "closed" };
       }
       if (!outcome) {
-        const req = await deps.engine.nextRequest(id, progress.relay);
+        const req = await untilAbort(deps.engine.nextRequest(id, progress.relay), signal);
         if (lock.attemptedAt === undefined) {
           const r = await commit(deps.store, id, rec, { t: "attempt" }, deps.now());
           if (!r) return;
@@ -237,8 +249,8 @@ export async function* runSession(id: string, deps: RunnerDeps, signal: AbortSig
           if (signal.aborted) return;
         }
         const t0 = deps.now();
-        const res = await deps.relayPost(req);
-        const p = await deps.engine.processResponse(id, req.reqId, res.status, res.bodyB64);
+        const res = await untilAbort(deps.relayPost(req, signal), signal);
+        const p = await untilAbort(deps.engine.processResponse(id, req.reqId, res.status, res.bodyB64), signal);
         retried = false;
         suspect = p.relaySuspect;
         fast = p.outcome === "waiting" && deps.now() - t0 < 1000;
@@ -249,9 +261,14 @@ export async function* runSession(id: string, deps: RunnerDeps, signal: AbortSig
         if (p.eventsAppended.length > 0) extra = (cur) => ({ events: [...cur.events, ...p.eventsAppended] });
       }
     } catch (err) {
+      // Aborted (tab closing, lease lost): write nothing more
+      if (signal.aborted) return;
       if (err instanceof PayjoinEngineError) {
         if (err.kind === "unknown-session" && !retried) {
-          // The engine lost its memory (worker trap, reload): resume and retry once
+          // The engine lost its memory (worker trap, reload): resume and retry once.
+          // If this hit after a POST whose "posted" event was not stored yet, the resumed
+          // session posts the same Original again: harmless, the mailbox is write-once and
+          // the directory answers a second POST without change.
           resumed = false;
           retried = true;
           continue;

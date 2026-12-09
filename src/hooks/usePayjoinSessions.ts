@@ -27,8 +27,9 @@ export interface PayjoinSessionsValue {
   /** Ids of unreadable records (open().corrupt) */
   corrupt: string[];
   register(id: string): void;
-  act(id: string, e: PjEvent): void;
-  markSeen(id: string): void;
+  /** Resolves after the compare-and-set write (null: no such session); rejects when it fails */
+  act(id: string, e: PjEvent): Promise<SessionView | null>;
+  markSeen(id: string): Promise<void>;
   /** Drops an unreadable record (store.discardCorrupt), then reloads */
   discard(id: string): Promise<void>;
 }
@@ -40,8 +41,6 @@ export interface ProviderDeps extends Omit<RunnerDeps, "engine" | "sleep"> {
 
 const Ctx = createContext<PayjoinSessionsValue | null>(null);
 
-type Cmd = ({ k: "register" | "seen" | "discard"; id: string } | { k: "act"; id: string; e: PjEvent }) & { resolve: () => void };
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 const visibleDefault = () => (IS_NATIVE && !IS_MOBILE_APP) || typeof document === "undefined" || document.visibilityState === "visible";
 
@@ -61,22 +60,27 @@ async function defaultDeps(configFor: () => (n: BitcoinNetwork) => NetworkConfig
   };
 }
 
+/** Reloads the store this often anyway: a session nobody registered still gets a runner. */
+const RELOAD_MS = 5 * 60_000;
+
 /** The session logic, outside React: one per provider. */
 function createController(getDeps: () => Promise<ProviderDeps>, on: {
   set(id: string, v: SessionView | null): void;
   status(s: "ok" | "unavailable"): void;
   corrupt(ids: string[]): void;
 }) {
-  const runners = new Map<string, { ctrl: AbortController; wake: () => void; lease: Lease }>();
+  const runners = new Map<string, { ctrl: AbortController; wake: () => void }>();
   const claims = new Map<string, Promise<boolean>>();
   const known = new Set<string>();
   let unavailable = false;
   let disposed = false;
+  let lastLoad = 0;
   const runnerMod = import("@/lib/payjoin/runner");
 
   const channel = openChannel((m: ChannelMsg) => {
-    if (m.type === "act") {
-      if (runners.has(m.id)) void apply(m.id, m.e);
+    if (m.type === "wake") {
+      // Not running here: nothing to wake (a runner starting reads the store first)
+      runners.get(m.id)?.wake();
     } else if (m.type === "state") {
       if (runners.has(m.id)) return;
       known.add(m.id);
@@ -87,8 +91,15 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
     }
   });
   const mirror = (id: string, v: SessionView) => channel?.post({ type: "state", id, lock: v.lock, screen: v.screen });
+  /** After a write: the runner (here or in the holder tab) runs its next cycle now. */
+  const wake = (id: string) => {
+    const r = runners.get(id);
+    if (r) r.wake();
+    else channel?.post({ type: "wake", id });
+  };
 
   async function load(): Promise<void> {
+    lastLoad = Date.now();
     const d = await getDeps();
     const { sessionView } = await runnerMod;
     let opened;
@@ -123,18 +134,9 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
         runners.delete(id);
       });
       if (!lease) return false;
-      if (disposed) {
-        lease.release();
-        return false;
-      }
-      let engine: PayjoinEngine;
-      try {
-        engine = await d.loadEngine();
-      } catch {
-        lease.release();
-        return false; // retried at the next tick
-      }
-      if (disposed) {
+      let engine: PayjoinEngine | null = null;
+      if (!disposed) engine = await d.loadEngine().catch(() => null); // a failed load is retried at the next tick
+      if (!engine || disposed) {
         lease.release();
         return false;
       }
@@ -147,10 +149,18 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
 
   function start(id: string, d: ProviderDeps, engine: PayjoinEngine, lease: Lease) {
     const ctrl = new AbortController();
-    let wakeNow = () => {};
+    let wakeNow: (() => void) | null = null;
+    let woken = false;
+    // A wake that comes while the runner is busy is kept: its next sleep returns at once
     const sleep = (ms: number) => new Promise<void>((resolve) => {
+      if (woken || ctrl.signal.aborted) {
+        woken = false;
+        resolve();
+        return;
+      }
       const done = () => {
         clearTimeout(t);
+        wakeNow = null;
         ctrl.signal.removeEventListener("abort", done);
         resolve();
       };
@@ -158,7 +168,13 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
       wakeNow = done;
       ctrl.signal.addEventListener("abort", done);
     });
-    runners.set(id, { ctrl, wake: () => wakeNow(), lease });
+    runners.set(id, {
+      ctrl,
+      wake: () => {
+        if (wakeNow) wakeNow();
+        else woken = true;
+      },
+    });
     void (async () => {
       let ended = false;
       try {
@@ -173,6 +189,7 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
         // Store or engine failure: the lease goes, the next tick claims it again
       } finally {
         if (runners.get(id)?.ctrl === ctrl) runners.delete(id);
+        // Only now: the loop has ended, so nothing of it can write after another tab takes over
         lease.release();
         if (ended) {
           // Records removed
@@ -184,22 +201,11 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
     })();
   }
 
-  async function apply(id: string, e: PjEvent): Promise<void> {
-    const d = await getDeps();
-    const { applyEvent } = await runnerMod;
-    const out = await applyEvent(d.store, id, e, d.now());
-    if (!out) return;
-    const v = { lock: out.lock, screen: out.screen };
-    on.set(id, v);
-    mirror(id, v);
-    runners.get(id)?.wake();
-  }
-
   const onVisible = () => { for (const r of runners.values()) r.wake(); };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
-  // Takeover after another tab closes; a store that was unavailable is read again
+  // Takeover after another tab closes; a store that was unavailable is read again; a periodic reload as a backstop
   const tick = setInterval(() => {
-    if (unavailable) void load();
+    if (unavailable || Date.now() - lastLoad >= RELOAD_MS) void load();
     for (const id of known) if (!runners.has(id)) void claim(id);
   }, LEASE_REFRESH_MS);
 
@@ -210,11 +216,21 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
       known.add(id);
       void claim(id);
     },
-    async act(id: string, e: PjEvent) {
-      if (runners.has(id) || (await claim(id)) || !channel) return apply(id, e);
-      channel.post({ type: "act", id, e });
+    /** Applied here with the store's compare-and-set (any tab may write), then the driving runner is woken. */
+    async act(id: string, e: PjEvent): Promise<SessionView | null> {
+      const d = await getDeps();
+      const { applyEvent } = await runnerMod;
+      const out = await applyEvent(d.store, id, e, d.now());
+      if (!out) return null;
+      const v = { lock: out.lock, screen: out.screen };
+      on.set(id, v);
+      mirror(id, v);
+      wake(id);
+      // No holder anywhere: this tab takes the session
+      if (!runners.has(id)) void claim(id);
+      return v;
     },
-    async markSeen(id: string) {
+    async markSeen(id: string): Promise<void> {
       const d = await getDeps();
       const { loadRecord, sessionView } = await runnerMod;
       const now = d.now();
@@ -226,10 +242,11 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
           const v = sessionView({ ...r, lock: { ...r.lock, seenAt: now, updatedAt: res.updatedAt } });
           on.set(id, v);
           mirror(id, v);
-          runners.get(id)?.wake();
+          wake(id);
           return;
         }
       }
+      throw new Error("payjoin-transition-contended");
     },
     async discard(id: string) {
       const d = await getDeps();
@@ -240,14 +257,46 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
       disposed = true;
       clearInterval(tick);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
-      // An engine call may never return: the leases go now, not when the loops end
-      for (const r of runners.values()) {
-        r.ctrl.abort();
-        r.lease.release();
-      }
+      // The loops end on abort (engine calls and relay requests race the signal) and release their leases
+      for (const r of runners.values()) r.ctrl.abort();
       channel?.close();
     },
   };
+}
+
+type Controller = ReturnType<typeof createController>;
+type Job = { run(c: Controller): Promise<unknown>; resolve(v: unknown): void; reject(e: unknown): void };
+
+/**
+ * Calls from the context reach the controller (created in the provider's effect)
+ * through this queue: a call made before the effect runs (a child's mount effect)
+ * waits for it instead of being lost. A queue left without a controller fails its calls.
+ */
+class CallQueue {
+  private jobs: Job[] = [];
+  private c: Controller | null = null;
+  call<T>(run: (c: Controller) => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const job: Job = { run, resolve: resolve as (v: unknown) => void, reject };
+      if (this.c) this.exec(this.c, job);
+      else this.jobs.push(job);
+    });
+  }
+  attach(c: Controller): () => void {
+    this.c = c;
+    for (const j of this.jobs.splice(0)) this.exec(c, j);
+    return () => {
+      if (this.c === c) this.c = null;
+      // Unmounted for good (not a StrictMode remount): nothing will run the queued calls
+      setTimeout(() => {
+        if (this.c) return;
+        for (const j of this.jobs.splice(0)) j.reject(new Error("payjoin-provider-unmounted"));
+      }, 0);
+    };
+  }
+  private exec(c: Controller, j: Job) {
+    j.run(c).then(j.resolve, j.reject);
+  }
 }
 
 export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNode; deps?: Partial<ProviderDeps> }) {
@@ -259,8 +308,7 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
   const [views, setViews] = useState<ReadonlyMap<string, SessionView>>(new Map());
   const [status, setStatus] = useState<"ok" | "unavailable">("ok");
   const [corrupt, setCorrupt] = useState<string[]>([]);
-  // Calls reach the controller (created in the effect) through this target
-  const [bus] = useState(() => new EventTarget());
+  const [queue] = useState(() => new CallQueue());
   const depsRef = useRef(deps);
 
   useEffect(() => {
@@ -276,34 +324,23 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
       status: setStatus,
       corrupt: setCorrupt,
     });
-    const onCmd = (ev: Event) => {
-      const cmd = (ev as CustomEvent<Cmd>).detail;
-      const done = cmd.k === "register" ? Promise.resolve(c.register(cmd.id))
-        : cmd.k === "act" ? c.act(cmd.id, cmd.e)
-        : cmd.k === "seen" ? c.markSeen(cmd.id)
-        : c.discard(cmd.id);
-      void done.then(cmd.resolve, cmd.resolve);
-    };
-    bus.addEventListener("cmd", onCmd);
+    const detach = queue.attach(c);
     return () => {
-      bus.removeEventListener("cmd", onCmd);
+      detach();
       c.dispose();
     };
-  }, [bus]);
+  }, [queue]);
 
-  const send = useCallback((cmd: DistributiveOmit<Cmd, "resolve">) => new Promise<void>((resolve) => {
-    bus.dispatchEvent(new CustomEvent<Cmd>("cmd", { detail: { ...cmd, resolve } as Cmd }));
-  }), [bus]);
-  const register = useCallback((id: string) => { void send({ k: "register", id }); }, [send]);
-  const act = useCallback((id: string, e: PjEvent) => { void send({ k: "act", id, e }); }, [send]);
-  const markSeen = useCallback((id: string) => { void send({ k: "seen", id }); }, [send]);
-  const discard = useCallback((id: string) => send({ k: "discard", id }), [send]);
+  const register = useCallback((id: string) => { void queue.call(async (c) => c.register(id)).catch(() => {}); }, [queue]);
+  const act = useCallback((id: string, e: PjEvent) => queue.call((c) => c.act(id, e)), [queue]);
+  const markSeen = useCallback((id: string) => queue.call((c) => c.markSeen(id)), [queue]);
+  const discard = useCallback((id: string) => queue.call((c) => c.discard(id)), [queue]);
 
   const value = useMemo<PayjoinSessionsValue>(() => {
     const sessions = [...views.values()].sort((a, b) => a.lock.createdAt - b.lock.createdAt);
     return {
       sessions,
-      openCount: sessions.filter((s) => !(isOutcome(s.screen) && s.lock.seenAt !== undefined)).length,
+      openCount: sessions.filter((s) => !(s.lock.seenAt !== undefined && (isOutcome(s.screen) || s.lock.stopKind === "not-sent"))).length,
       status, corrupt, register, act, markSeen, discard,
     };
   }, [views, status, corrupt, register, act, markSeen, discard]);
@@ -313,7 +350,7 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
 
 const EMPTY: PayjoinSessionsValue = {
   sessions: [], openCount: 0, status: "ok", corrupt: [],
-  register: () => {}, act: () => {}, markSeen: () => {}, discard: async () => {},
+  register: () => {}, act: async () => null, markSeen: async () => {}, discard: async () => {},
 };
 
 export function usePayjoinSessions(): PayjoinSessionsValue {

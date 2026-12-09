@@ -105,9 +105,16 @@ describe("payjoin session machine", () => {
     expect(apply(lock({ state: "confirming", sent: "payjoin", payjoinTxid: PJ }), { t: "spent", by: "payjoin", confirmed: true }).lock.state).toBe("paid-payjoin");
   });
 
-  it("spent by the original -> paid-fallback, or confirming it when the original was sent; expired too", () => {
-    expect(apply(lock(), { t: "spent", by: "original", confirmed: false }).lock.state).toBe("paid-fallback");
-    expect(apply(lock({ state: "expired" }), { t: "spent", by: "original", confirmed: false }).screen).toBe("paid-fallback");
+  it("spent by the original: confirming it (coins locked) until confirmed, then paid-fallback; expired too", () => {
+    for (const state of ["waiting", "proposal", "signed", "stopped", "expired"] as const) {
+      const r = apply(lock({ state, stopKind: state === "stopped" ? "stop" : undefined }), { t: "spent", by: "original", confirmed: false });
+      expect(r.lock).toMatchObject({ state: "confirming", sent: "original" });
+      expect(r.screen).toBe("paid-fallback");
+      expect(coinsLocked(r.lock)).toBe(true);
+    }
+    expect(apply(lock(), { t: "spent", by: "original", confirmed: true }).lock.state).toBe("paid-fallback");
+    // Already paid: an unconfirmed sighting moves nothing
+    expect(step(lock({ state: "paid-fallback" }), { t: "spent", by: "original", confirmed: false }, T0).lock).toEqual({});
     const sent = apply(lock({ state: "confirming", sent: "original" }), { t: "spent", by: "original", confirmed: false });
     expect(sent.patch).toEqual({});
     expect(sent.screen).toBe("paid-fallback");

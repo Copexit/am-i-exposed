@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
+import { createElement, useEffect, type ReactNode } from "react";
+import * as btc from "@scure/btc-signer";
+import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
 import { deleteIdb } from "@/lib/platform";
 import { payjoinStore, StoreUnavailable, type PayjoinLock, type PayjoinProgress, type PayjoinStore } from "@/lib/payjoin/store";
 import type { ChannelMsg } from "@/lib/payjoin/lease";
@@ -116,34 +118,97 @@ describe("usePayjoinSessions", () => {
     await waitFor(() => expect(p.resume).toHaveBeenCalledTimes(1));
   });
 
-  it("the lease holder applies an act sent by another tab, and mirrors the result", async () => {
-    await payjoinStore().create(session());
-    const p = parkedEngine();
-    const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ loadEngine: async () => p.engine })) });
-    await waitFor(() => expect(p.resume).toHaveBeenCalled());
+  it("a write from another tab wakes the holder's runner at once", async () => {
+    await payjoinStore().create({ ...session(), lock: { ...session().lock, state: "stopped", stopKind: "stop" } });
+    const outspends = vi.fn(async () => [{ spent: false }]);
+    const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ outspends })) });
+    // Watch-only session: the runner checks the chain, then sleeps 60 s
+    await waitFor(() => expect(outspends).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.sessions).toHaveLength(1));
     const tab = otherTab();
-    tab.post({ type: "act", id: "s1", e: { t: "stop" } });
-    await waitFor(() => expect(result.current.sessions[0]!.screen).toBe("stop"));
-    expect((await payjoinStore().open()).records[0]!.lock.state).toBe("stopped");
-    await waitFor(() => expect(tab.got.some((m) => m.type === "state" && m.screen === "stop")).toBe(true));
+    tab.post({ type: "wake", id: "s1" });
+    // Woken: the next cycle runs now, not in 60 s (the chain check is throttled, the reload is not)
+    const s0 = (await payjoinStore().open()).records[0]!;
+    await payjoinStore().transition("s1", s0.lock.updatedAt, { state: "waiting", stopKind: undefined });
+    tab.post({ type: "wake", id: "s1" });
+    await waitFor(() => expect(result.current.sessions[0]!.screen).toBe("waiting"));
     tab.close();
   });
 
-  it("a tab without the lease sends its act to the holder and mirrors the holder's state", async () => {
+  it("a tab without the lease applies its act with the compare-and-set and wakes the holder", async () => {
     await payjoinStore().create(session());
     const loadEngine = vi.fn(async () => parkedEngine().engine);
     const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ loadEngine, acquireLease: async () => null })) });
     await waitFor(() => expect(result.current.sessions).toHaveLength(1));
     const tab = otherTab();
-    act(() => result.current.act("s1", { t: "stop" }));
-    await waitFor(() => expect(tab.got).toContainEqual({ type: "act", id: "s1", e: { t: "stop" } }));
-    // Not applied here: the holder does it
-    expect((await payjoinStore().open()).records[0]!.lock.state).toBe("waiting");
+    let out: Awaited<ReturnType<typeof result.current.act>> = null;
+    await act(async () => { out = await result.current.act("s1", { t: "stop" }); });
+    expect(out!.screen).toBe("stop");
+    expect((await payjoinStore().open()).records[0]!.lock.state).toBe("stopped");
+    await waitFor(() => expect(tab.got).toContainEqual({ type: "wake", id: "s1" }));
     expect(loadEngine).not.toHaveBeenCalled();
-    const lock = { ...session().lock, state: "stopped" as const, stopKind: "stop" as const };
-    tab.post({ type: "state", id: "s1", lock, screen: "stop" });
-    await waitFor(() => expect(result.current.sessions[0]!.screen).toBe("stop"));
+    // The holder's state is mirrored
+    const lock = { ...session().lock, state: "waiting" as const };
+    tab.post({ type: "state", id: "s1", lock, screen: "waiting" });
+    await waitFor(() => expect(result.current.sessions[0]!.screen).toBe("waiting"));
     tab.close();
+  });
+
+  it("a Stop while the holder's engine is still loading is applied", async () => {
+    await payjoinStore().create(session());
+    let release: (e: ReturnType<typeof parkedEngine>["engine"]) => void = () => {};
+    const p = parkedEngine();
+    const loadEngine = vi.fn(() => new Promise<typeof p.engine>((r) => { release = r; }));
+    const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ loadEngine })) });
+    await waitFor(() => expect(loadEngine).toHaveBeenCalled());
+    let out: Awaited<ReturnType<typeof result.current.act>> = null;
+    await act(async () => { out = await result.current.act("s1", { t: "stop" }); });
+    expect(out!.lock.state).toBe("stopped");
+    release(p.engine);
+    await new Promise((r) => setTimeout(r, 30));
+    expect((await payjoinStore().open()).records[0]!.lock.state).toBe("stopped");
+    expect(p.resume).not.toHaveBeenCalled(); // stopped: nothing to poll
+  });
+
+  it("await act(signed) resolves after the write, with payjoinTxid", async () => {
+    await payjoinStore().create({ ...session(), lock: { ...session().lock, state: "proposal" } });
+    const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps()) });
+    await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+    const tx = new btc.Transaction({ allowUnknownOutputs: true });
+    tx.addInput({ txid: "a".repeat(64), index: 0 });
+    tx.addOutput({ script: btc.p2wpkh(hexToBytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")).script, amount: 40_000n });
+    const hex = bytesToHex(tx.toBytes(true, false));
+    let out: Awaited<ReturnType<typeof result.current.act>> = null;
+    await act(async () => { out = await result.current.act("s1", { t: "signed", tx: hex }); });
+    expect(out!.lock.payjoinTxid).toBe(tx.id);
+    expect((await payjoinStore().open()).records[0]!.progress!.signedPayjoin).toBe(hex);
+  });
+
+  it("calls made in a child's mount effect (before the provider attaches) are queued, not lost", async () => {
+    await payjoinStore().create(session());
+    const p = parkedEngine();
+    const results: unknown[] = [];
+    function Child() {
+      const pj = usePayjoinSessions();
+      useEffect(() => {
+        pj.register("s1");
+        void pj.act("s1", { t: "stop" }).then((v) => results.push(v?.screen));
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+      }, []);
+      return null;
+    }
+    render(createElement(PayjoinSessionsProvider, { deps: deps({ loadEngine: async () => p.engine }) }, createElement(Child)));
+    await waitFor(() => expect(results).toEqual(["stop"]));
+    expect((await payjoinStore().open()).records[0]!.lock.state).toBe("stopped");
+  });
+
+  it("a seen not-sent session no longer counts as open", async () => {
+    await payjoinStore().create({ ...session(), lock: { ...session().lock, state: "stopped", stopKind: "not-sent" } });
+    const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps()) });
+    await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+    expect(result.current.openCount).toBe(1);
+    await act(() => result.current.markSeen("s1"));
+    expect(result.current.openCount).toBe(0);
   });
 
   it("markSeen records the shown outcome", async () => {
@@ -151,8 +216,8 @@ describe("usePayjoinSessions", () => {
     const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps()) });
     await waitFor(() => expect(result.current.sessions).toHaveLength(1));
     expect(result.current.openCount).toBe(1);
-    act(() => result.current.markSeen("s1"));
-    await waitFor(() => expect(result.current.openCount).toBe(0));
+    await act(() => result.current.markSeen("s1"));
+    expect(result.current.openCount).toBe(0);
     expect((await payjoinStore().open()).records[0]!.lock.seenAt).toBeDefined();
   });
 

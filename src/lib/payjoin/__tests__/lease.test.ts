@@ -9,6 +9,13 @@ async function tab(): Promise<LeaseModule> {
   return import("../lease");
 }
 
+/** The fallback pauses 20-80 ms before its read-back: move the fake clock past it. */
+async function acq(m: LeaseModule, id: string, lost: () => void = () => {}) {
+  const p = m.acquireLease(id, lost);
+  await vi.advanceTimersByTimeAsync(100);
+  return p;
+}
+
 describe("payjoin tab lease (localStorage fallback)", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -19,26 +26,34 @@ describe("payjoin tab lease (localStorage fallback)", () => {
   it("a second tab cannot acquire; it can once the first releases", async () => {
     const a = await tab();
     const b = await tab();
-    const la = await a.acquireLease("s1", () => {});
+    const la = await acq(a, "s1");
     expect(la).not.toBeNull();
-    expect(await b.acquireLease("s1", () => {})).toBeNull();
-    expect(await b.acquireLease("s2", () => {})).not.toBeNull();
+    expect(await acq(b, "s1")).toBeNull();
+    expect(await acq(b, "s2")).not.toBeNull();
     // Same tab, second caller: refused too (one runner per session per tab)
-    expect(await a.acquireLease("s1", () => {})).toBeNull();
+    expect(await acq(a, "s1")).toBeNull();
     la!.release();
-    expect(await b.acquireLease("s1", () => {})).not.toBeNull();
+    expect(await acq(b, "s1")).not.toBeNull();
+  });
+
+  it("two tabs racing for a free lease: exactly one gets it", async () => {
+    const a = await tab();
+    const b = await tab();
+    const both = Promise.all([a.acquireLease("s1", () => {}), b.acquireLease("s1", () => {})]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await both).filter((l) => l !== null)).toHaveLength(1);
   });
 
   it("the holder keeps it by refreshing; a dead holder is taken over after expiry and learns it lost", async () => {
     const a = await tab();
     const b = await tab();
     const lost = vi.fn();
-    expect(await a.acquireLease("s1", lost)).not.toBeNull();
+    expect(await acq(a, "s1", lost)).not.toBeNull();
     await vi.advanceTimersByTimeAsync(a.LEASE_TTL_MS * 3);
-    expect(await b.acquireLease("s1", () => {})).toBeNull(); // refreshed every 10 s
+    expect(await acq(b, "s1")).toBeNull(); // refreshed every 10 s
     // The holder stops refreshing (frozen tab): only the clock moves
     vi.setSystemTime(Date.now() + a.LEASE_TTL_MS + 1);
-    expect(await b.acquireLease("s1", () => {})).not.toBeNull();
+    expect(await acq(b, "s1")).not.toBeNull();
     await vi.advanceTimersByTimeAsync(a.LEASE_REFRESH_MS);
     expect(lost).toHaveBeenCalledOnce();
   });

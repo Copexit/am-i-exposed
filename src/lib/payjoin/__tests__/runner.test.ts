@@ -162,7 +162,10 @@ describe("runSession: relay loop", () => {
     };
     const seen = await drive("s1", h, (s) => s.screen === "check");
     expect(seen[0]!.screen).toBe("waiting");
-    expect(h.posts.map((u) => u.split("/").pop())).toEqual(["post", "poll", "poll", "poll"]);
+    // Exactly one POST, then only polls ("waiting" answers yield nothing, so it runs to the sleep budget)
+    expect(h.posts[0]).toMatch(/\/post$/);
+    expect(h.posts.filter((u) => u.endsWith("/post"))).toHaveLength(1);
+    expect(h.posts.length).toBeGreaterThanOrEqual(4);
     // Long-poll: no sleep after a waiting answer
     expect(h.sleeps.filter((ms) => ms >= 2000)).toEqual([]);
     const r = await record();
@@ -172,12 +175,16 @@ describe("runSession: relay loop", () => {
   });
 
   it("crash after the lock write: resume posts once", async () => {
-    await store.create(session());
+    // The attempt was written, the POST answer never stored
+    await store.create(session({ attemptedAt: T0 }, { events: ["start"] }));
     const { engine, calls } = simEngine();
     const h = harness(store, engine);
-    await drive("s1", h, () => h.posts.length >= 3);
+    await drive("s1", h, () => h.posts.length >= 4);
     expect(calls.resume).toBe(1);
+    // Exactly one POST, then only polls ("waiting" answers yield nothing, so it runs to the sleep budget)
+    expect(h.posts[0]).toMatch(/\/post$/);
     expect(h.posts.filter((u) => u.endsWith("/post"))).toHaveLength(1);
+    expect(h.posts.length).toBeGreaterThanOrEqual(4);
   });
 
   it("crash after the POST: resume polls, no second POST", async () => {
@@ -333,12 +340,39 @@ describe("runSession: relay loop", () => {
 describe("runSession: chain watch", () => {
   const spentBy = (txid: string, confirmed = false): MempoolOutspend[] => [{ spent: true, txid, vin: 0, status: { confirmed } }];
 
-  it("outspends by the original: paid-fallback", async () => {
+  it("outspends by the original: confirming it while unconfirmed, paid-fallback once confirmed", async () => {
     await store.create(session());
     const h = harness(store, simEngine().engine, { outs: { [PARENT_A]: spentBy(ORIGINAL) } });
     const seen = await drive("s1", h, (s) => s.screen === "paid-fallback");
-    expect(seen.at(-1)!.lock.state).toBe("paid-fallback");
+    expect(seen.at(-1)!.lock).toMatchObject({ state: "confirming", sent: "original" });
     expect(h.posts).toEqual([]);
+    const h2 = harness(store, simEngine().engine, { outs: { [PARENT_A]: spentBy(ORIGINAL, true) } });
+    const seen2 = await drive("s1", h2, (s) => s.lock.state === "paid-fallback");
+    expect(seen2.at(-1)!.screen).toBe("paid-fallback");
+  });
+
+  it("stopped session: the original seen unconfirmed, then missing twice 10 minutes apart -> stop", async () => {
+    await store.create(session({ state: "stopped", stopKind: "stop" }));
+    let calls = 0;
+    const h = harness(store, simEngine().engine, {
+      sleepBudget: 30,
+      outspends: async () => (calls++ === 0 ? spentBy(ORIGINAL) : [{ spent: false }]),
+    });
+    let n = 0;
+    const seen = await drive("s1", h, (s) => n++ > 0 && s.lock.state === "stopped");
+    expect(seen.some((s) => s.lock.state === "confirming" && s.lock.sent === "original")).toBe(true);
+    const first = seen.find((s) => s.lock.missedAt !== undefined)!;
+    expect(first.screen).toBe("paid-fallback");
+    expect(seen.at(-1)!.screen).toBe("stop");
+    expect(h.clock.now - first.lock.missedAt!).toBeGreaterThanOrEqual(DROP_AFTER_MS);
+  });
+
+  it("a seen not-sent session is removed without a confirmation; the mailbox mark stays", async () => {
+    await store.create(session({ state: "stopped", stopKind: "not-sent", seenAt: T0 }));
+    const h = harness(store, simEngine().engine, { sleepBudget: 3 });
+    await drive("s1", h);
+    expect(await loadRecord(store, "s1")).toBeNull();
+    expect(await store.isMailboxUsed("ab".repeat(32))).toBe(true);
   });
 
   it("outspends by the Payjoin: paid-payjoin once confirmed", async () => {
@@ -374,7 +408,7 @@ describe("runSession: chain watch", () => {
     await store.create(session({ state: "expired" }));
     const h = harness(store, simEngine().engine, { outs: { [PARENT_A]: spentBy(ORIGINAL) } });
     const seen = await drive("s1", h, (s) => s.screen === "paid-fallback");
-    expect(seen.at(-1)!.lock.state).toBe("paid-fallback");
+    expect(seen.at(-1)!.lock.state).toBe("confirming");
   });
 
   it("a signet session is watched on signet", async () => {

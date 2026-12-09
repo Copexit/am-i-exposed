@@ -5,7 +5,7 @@
  * BroadcastChannel "aie-payjoin" carries the holder's state and the other tabs' actions.
  */
 import type { PayjoinLock } from "./store";
-import type { PjEvent, PjScreen } from "./machine";
+import type { PjScreen } from "./machine";
 
 export const LEASE_REFRESH_MS = 10_000;
 export const LEASE_TTL_MS = 30_000;
@@ -46,7 +46,7 @@ function readLease(id: string): { tab: string; until: number } | null {
   }
 }
 
-function storageLease(id: string, onLost: () => void): Lease | null {
+async function storageLease(id: string, onLost: () => void): Promise<Lease | null> {
   const cur = readLease(id);
   if (cur && cur.tab !== TAB && cur.until > Date.now()) return null;
   const write = () => localStorage.setItem(leaseKey(id), JSON.stringify({ tab: TAB, until: Date.now() + LEASE_TTL_MS }));
@@ -55,7 +55,9 @@ function storageLease(id: string, onLost: () => void): Lease | null {
   } catch {
     return null;
   }
-  if (readLease(id)?.tab !== TAB) return null;
+  // Two tabs that both saw a free lease both write: a random pause, then the last writer wins
+  await new Promise((r) => setTimeout(r, 20 + Math.random() * 60));
+  if (readLease(id)?.tab !== TAB || held.has(id)) return null;
   held.add(id);
   const timer = setInterval(() => {
     if (readLease(id)?.tab !== TAB) {
@@ -86,7 +88,8 @@ export async function acquireLease(id: string, onLost: () => void): Promise<Leas
 export type ChannelMsg =
   | { type: "state"; id: string; lock: PayjoinLock; screen: PjScreen }
   | { type: "removed"; id: string }
-  | { type: "act"; id: string; e: PjEvent };
+  /** A tab wrote to the session: the holder runs its next cycle now */
+  | { type: "wake"; id: string };
 
 /** The tabs' channel, or null where BroadcastChannel is missing. Each call opens its own end. */
 export function openChannel(onMessage: (m: ChannelMsg) => void): { post(m: ChannelMsg): void; close(): void } | null {
