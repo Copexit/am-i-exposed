@@ -4175,7 +4175,7 @@
   "results.payjoin.fee": "Comisión",
   "results.payjoin.claimedNote": "Declarado por este enlace, no es una prueba de pago.",
   "results.payjoin.noTotals": "Los importes de esta declaración no cuadran, así que no se muestran totales.",
-  "results.payjoin.right": "Ellos lo ven bien",
+  "results.payjoin.right": "Esto lo aciertan",
   "results.payjoin.copyWithView": "Copiar enlace con vista Payjoin",
   "results.payjoin.copyWarning": "Cualquiera que tenga este enlace ve de quién es cada moneda.",
   "results.payjoin.hide": "Ocultar",

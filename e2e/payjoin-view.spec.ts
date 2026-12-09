@@ -117,12 +117,13 @@ for (const [w, h] of [[1440, 900], [390, 844]] as const) {
       await expect(score(page)).toBeVisible();
       const before = txFetches;
       expect(before).toBeGreaterThan(0);
+      // A rescan would unmount the result: the tagged node must survive Hide
+      await score(page).evaluate((el) => el.setAttribute("data-pj-tag", "kept"));
 
       await card(page).getByRole("button", { name: "Hide" }).click();
       await expect(card(page)).toHaveCount(0);
-      expect(await page.evaluate(() => location.hash)).toBe(`#tx=${ID}`);
-      await expect(score(page)).toBeVisible();
-      await page.waitForTimeout(500);
+      await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#tx=${ID}`);
+      await expect(score(page)).toHaveAttribute("data-pj-tag", "kept");
       expect(txFetches).toBe(before);
     });
 

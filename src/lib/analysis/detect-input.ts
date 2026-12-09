@@ -104,16 +104,17 @@ export function detectInputType(
 
 export interface ScanOptions { pj?: string }
 
-/**
- * Reads a Payjoin ownership claim from a pasted explorer link
- * (`.../tx/<txid>#pj=1:<in>:<out>`). The claim is not validated here; the
- * card checks it against the tx's input/output counts.
- */
+/** Scan options carrying the link's claim when the pasted link is for the scanned txid. */
 export function payjoinOptsFor(raw: string, cleaned: string): ScanOptions | undefined {
   const c = payjoinFromUrl(raw);
   return c && c.txid === cleaned.toLowerCase() ? { pj: c.pj } : undefined;
 }
 
+/**
+ * Reads a Payjoin ownership claim from a pasted explorer link
+ * (`.../tx/<txid>#pj=1:<in>:<out>`). The claim is not validated here; the
+ * card checks it against the tx's input/output counts.
+ */
 export function payjoinFromUrl(raw: string): { txid: string; pj: string } | null {
   let url: URL;
   try {

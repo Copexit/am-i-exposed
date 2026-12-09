@@ -4163,7 +4163,7 @@
   "results.payjoin.reading.summaryNone": "Außenstehende können aus dieser Transaktion keine Zuordnung ablesen",
   "results.payjoin.title": "Payjoin, behauptet von diesem Link",
   "results.payjoin.chip": "Nur für dich sichtbar",
-  "results.payjoin.detail": "Stammt aus dem #-Teil dieses Links. Er wird nie an einen Server gesendet. Dein Browserverlauf behält den Link, und jeder, mit dem du ihn teilst, sieht dies ebenfalls.",
+  "results.payjoin.detail": "Stammt aus dem #-Teil dieses Links und wird nie an einen Server gesendet. Dein Browserverlauf behält den Link, und jeder, mit dem du ihn teilst, sieht dies ebenfalls.",
   "results.payjoin.senderPaid": "Sender hat bezahlt",
   "results.payjoin.recipientReceived": "Empfänger hat erhalten",
   "results.payjoin.fee": "Gebühr",
