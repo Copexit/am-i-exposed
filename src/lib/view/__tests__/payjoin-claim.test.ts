@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { MempoolTransaction } from "@/lib/api/types";
-import { parsePayjoinClaim, formatPayjoinClaim, payjoinNet, withoutPj } from "../payjoin-claim";
+import type { ClaimReadings } from "../payjoin-claim";
+import { parsePayjoinClaim, formatPayjoinClaim, payjoinNet, withoutPj, outsiderReading } from "../payjoin-claim";
 
 function tx(ins: number[], outs: number[], fee: number): MempoolTransaction {
   return {
@@ -51,4 +52,62 @@ describe("withoutPj", () => {
   it("drops pj and keeps the rest", () => expect(withoutPj("tx=ab&pj=1:sr:rs&x=1")).toBe("tx=ab&x=1"));
   it("no pj, unchanged", () => expect(withoutPj("tx=ab")).toBe("tx=ab"));
   it("only pj leaves empty", () => expect(withoutPj("pj=1:sr:rs")).toBe(""));
+});
+
+type OutputReading = ClaimReadings["outputs"] extends Map<number, infer V> ? V : never;
+const change: OutputReading = { kind: "change" };
+const payment: OutputReading = { kind: "payment" };
+const selfSend: OutputReading = { kind: "self-send" };
+const blinded: OutputReading = { kind: "blinded" };
+function readings(o: { cluster?: number; outputs?: Record<number, OutputReading> }): ClaimReadings {
+  return {
+    outputs: new Map(Object.entries(o.outputs ?? {}).map(([k, v]) => [Number(k), v])),
+    cluster: o.cluster ? { inputCount: o.cluster } : null,
+  };
+}
+const claim = (v: string, i = 2, o = 2) => parsePayjoinClaim(v, i, o)!;
+const tx2x2 = tx([60_000, 40_000], [70_000, 29_000], 1_000);
+const row = (r: ReturnType<typeof outsiderReading>, id: string) => r.readings.find((x) => x.id === id);
+
+describe("outsiderReading", () => {
+  it("change read on the sender's output is right", () => {
+    const r = outsiderReading(tx2x2, claim("1:sr:rs"), readings({ cluster: 2, outputs: { 1: change } }));
+    expect(row(r, "out-1")!.wrong).toBe(false);
+    expect(row(r, "inputs")!.wrong).toBe(true);
+    expect(row(r, "inputs")!.truth.params).toEqual({ k: 1 });
+    expect(r.summary.key).toBe("results.payjoin.reading.summaryClusterChange");
+    expect(r.summary.params).toEqual({ n: 2, paidSat: 70_000, changeSat: 29_000 });
+    expect(row(r, "spent")).toMatchObject({ wrong: true, outsider: { params: { apparentSat: 71_000 } }, truth: { params: { netSat: 31_000 } } });
+  });
+  it("change read on the recipient's output is wrong", () => {
+    const r = outsiderReading(tx([60_000, 40_000], [29_000, 70_000], 1_000), claim("1:sr:sr"), readings({ cluster: 2, outputs: { 0: payment, 1: change } }));
+    expect(row(r, "out-1")!.wrong).toBe(true);
+    expect(row(r, "out-0")!.wrong).toBe(true);
+  });
+  it("no cluster reading, no inputs row", () => {
+    const r = outsiderReading(tx2x2, claim("1:sr:rs"), readings({ outputs: { 1: change } }));
+    expect(row(r, "inputs")).toBeUndefined();
+    expect(r.summary.key).toBe("results.payjoin.reading.summaryChange");
+  });
+  it("address-reuse self-send on a recipient output is wrong", () => {
+    const r = outsiderReading(tx2x2, claim("1:sr:rs"), readings({ outputs: { 0: selfSend } }));
+    expect(row(r, "out-0")!.wrong).toBe(true);
+    expect(row(r, "spent")).toBeUndefined();
+    expect(r.summary.key).toBe("results.payjoin.reading.summaryNone");
+  });
+  it("3+ outputs with no change reading: only the inputs row, summaryCluster", () => {
+    const t = tx([60_000, 30_000, 40_000], [70_000, 20_000, 39_000], 1_000);
+    const r = outsiderReading(t, claim("1:ssr:rss", 3, 3), readings({ cluster: 3 }));
+    expect(r.readings.map((x) => x.id)).toEqual(["inputs"]);
+    expect(r.summary).toMatchObject({ key: "results.payjoin.reading.summaryCluster", params: { n: 3 } });
+  });
+  it("no spent row when payjoinNet is null", () => {
+    const t = tx([10_000, 50_000], [5_000, 54_000], 1_000);
+    const r = outsiderReading(t, claim("1:sr:rs"), readings({ outputs: { 1: change } }));
+    expect(row(r, "spent")).toBeUndefined();
+  });
+  it("blinded readings are skipped", () => {
+    const r = outsiderReading(tx2x2, claim("1:sr:rs"), readings({ outputs: { 0: blinded } }));
+    expect(r.readings).toEqual([]);
+  });
 });
