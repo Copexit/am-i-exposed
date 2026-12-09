@@ -29,6 +29,8 @@ pub struct Req {
     method: String,
     headers: Vec<(String, String)>,
     body: Option<String>,
+    /// Binary body (base64), sent as exact bytes; wins over `body`.
+    body_b64: Option<String>,
     /// A configured proxy is never bypassed: if it is down, the request fails.
     proxy: Option<String>,
 }
@@ -65,7 +67,10 @@ async fn send(client: reqwest::Client, req: Req) -> Result<Response, String> {
     for (k, v) in &req.headers {
         rb = rb.header(k, v);
     }
-    if let Some(body) = req.body {
+    if let Some(b64) = req.body_b64 {
+        use base64::Engine as _;
+        rb = rb.body(base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?);
+    } else if let Some(body) = req.body {
         rb = rb.body(body);
     }
     let res = rb.send().await.map_err(|e| e.to_string())?;
@@ -103,4 +108,47 @@ pub async fn http_fetch(state: State<'_, Http>, req: Req) -> Result<Response, St
 #[tauri::command]
 pub fn http_cancel(state: State<'_, Http>, id: u32) {
     state.inflight.lock().unwrap().remove(&id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn http_body_b64_sends_exact_bytes() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 1024];
+            // Read until the headers end and the 5-byte body has arrived
+            loop {
+                let n = s.read(&mut tmp).await.unwrap();
+                buf.extend_from_slice(&tmp[..n]);
+                if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    if buf.len() >= i + 4 + 5 {
+                        break;
+                    }
+                }
+            }
+            let i = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+            let body = buf[i..].to_vec();
+            s.write_all(format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len()).as_bytes())
+                .await
+                .unwrap();
+            s.write_all(&body).await.unwrap();
+            body
+        });
+        let req: Req = serde_json::from_value(serde_json::json!({
+            "id": 1, "url": format!("http://127.0.0.1:{port}/"), "method": "POST",
+            "headers": [["content-type", "message/ohttp-req"]],
+            "body": null, "body_b64": "AP+AgP8=", "proxy": null,
+        }))
+        .unwrap();
+        send(reqwest::Client::new(), req).await.unwrap();
+        // 0x00 0xFF 0x80 0x80 0xFF: not valid UTF-8, so it only survives as bytes
+        assert_eq!(server.await.unwrap(), [0x00, 0xFF, 0x80, 0x80, 0xFF]);
+    }
 }

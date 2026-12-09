@@ -90,6 +90,12 @@ function readStorage(key: string): string {
   }
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
 let installed = false;
 let nativeRequestId = 0;
 
@@ -97,13 +103,18 @@ let nativeRequestId = 0;
  * One request through the app's `http_fetch` command (src-tauri/src/http.rs):
  * one IPC round trip, a pooled keep-alive client per proxy, and the whole
  * response in one binary message: [u32 BE meta length][meta JSON][body].
- * String bodies only (every caller sends text or nothing).
+ * Text bodies go as `body`; binary ones (bytes, Blob, or `message/ohttp-req`, e.g.
+ * Payjoin relay requests) as base64 in `body_b64`, so they arrive byte for byte.
  */
 async function nativeFetch(input: RequestInfo | URL, init: RequestInit | undefined, proxy: string | null): Promise<Response> {
   const signal = init?.signal;
   signal?.throwIfAborted();
   const req = new Request(input, init);
-  const body = req.method === "GET" || req.method === "HEAD" ? null : await req.text();
+  const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  const b = init?.body;
+  const binary = hasBody && (b instanceof Uint8Array || b instanceof ArrayBuffer || b instanceof Blob || req.headers.get("content-type") === "message/ohttp-req");
+  const body = hasBody && !binary ? await req.text() : null;
+  const body_b64 = binary ? bytesToBase64(new Uint8Array(await req.arrayBuffer())) : null;
   const id = ++nativeRequestId;
   const { invoke } = await import("@tauri-apps/api/core");
   const cancel = () => void invoke("http_cancel", { id }).catch(() => {});
@@ -111,7 +122,7 @@ async function nativeFetch(input: RequestInfo | URL, init: RequestInit | undefin
   let raw: ArrayBuffer | number[];
   try {
     raw = await invoke<ArrayBuffer | number[]>("http_fetch", {
-      req: { id, url: req.url, method: req.method, headers: [...req.headers], body, proxy },
+      req: { id, url: req.url, method: req.method, headers: [...req.headers], body, body_b64, proxy },
     });
   } catch (err) {
     // A cancelled request rejects with the signal's reason (TimeoutError / AbortError)

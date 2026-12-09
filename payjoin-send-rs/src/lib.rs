@@ -23,6 +23,7 @@ use payjoin::send::v2::{
 use payjoin::{OhttpResponse, OutputSubstitution, PjParam, Uri};
 use serde::{Deserialize, Serialize};
 
+pub mod json_api;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 

@@ -6,6 +6,7 @@ mod electrum;
 mod entity;
 mod http;
 mod integrations;
+mod payjoin;
 mod store;
 mod tor;
 mod watch;
@@ -81,6 +82,8 @@ pub fn run() {
         .manage(store::Store::default())
         // Entity data memory-mapped in Rust; the matching logic stays in TypeScript
         .manage(entity::Entity::default())
+        // Payjoin sender engine (BIP77 v2), same crate as the website's WASM
+        .manage(payjoin::Payjoin::default())
         // External links open in the system browser.
         .plugin(tauri_plugin_opener::init())
         // Native save dialogs and yes/no prompts; fs writes only to the path the user picked.
@@ -120,6 +123,13 @@ pub fn run() {
             tor::tor_status,
             tor::tor_proxy,
             tor::tor_wipe,
+            payjoin::payjoin_parse_uri,
+            payjoin::payjoin_check,
+            payjoin::payjoin_start,
+            payjoin::payjoin_next_request,
+            payjoin::payjoin_process_response,
+            payjoin::payjoin_resume,
+            payjoin::payjoin_version,
             watch::launched_hidden
         ]);
     #[cfg(target_os = "android")]
