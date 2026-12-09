@@ -53,7 +53,7 @@ export function EvidencePanel({ inputType, vm, result, txData, addressData, preS
       </div>
 
       {txData && claim && (
-        <PayjoinCard tx={txData} vm={vm} claim={claim} view={view} onViewChange={setView} network={network} onHide={() => { hide(); setView("clear"); titleRef.current?.focus(); }} />
+        <PayjoinCard tx={txData} vm={vm} claim={claim} view={view} onViewChange={setView} network={network} onHide={() => { hide(); setView("clear"); titleRef.current?.focus({ preventScroll: true }); }} />
       )}
       {invalid && (
         <p className="text-[13px] text-muted print:hidden">{t("results.payjoin.invalid", { defaultValue: "This link's Payjoin details don't match this transaction" })}</p>

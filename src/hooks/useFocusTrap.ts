@@ -2,7 +2,7 @@
 
 import { useEffect, type RefObject } from "react";
 
-const FOCUSABLE = 'button, [href], input, select, [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]';
 
 /**
  * While `active`, keep Tab / Shift+Tab cycling inside `ref`, and restore focus
@@ -15,7 +15,8 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
 
     function handleTrap(e: KeyboardEvent) {
       if (e.key !== "Tab" || !ref.current) return;
-      const focusable = ref.current.querySelectorAll<HTMLElement>(FOCUSABLE);
+      // Only real Tab stops: roving-tabindex groups keep their inactive items at -1.
+      const focusable = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0 && !el.hasAttribute("disabled"));
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (!first || !last) return;

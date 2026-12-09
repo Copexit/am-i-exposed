@@ -26,11 +26,12 @@ export function PayjoinViewSwitch({ view, onChange, className = "", idBase }: { 
     { v: "outsider", label: t("results.payjoin.viewOutsider", { defaultValue: "Everyone else's view" }), dot: "var(--muted)" },
   ];
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const i = options.findIndex((o) => o.v === view);
     const n = options.length;
     const next =
-      e.key === "ArrowRight" ? options[(i + 1) % n]
-      : e.key === "ArrowLeft" ? options[(i - 1 + n) % n]
+      e.key === "ArrowRight" || (!idBase && e.key === "ArrowDown") ? options[(i + 1) % n]
+      : e.key === "ArrowLeft" || (!idBase && e.key === "ArrowUp") ? options[(i - 1 + n) % n]
       : e.key === "Home" ? options[0]
       : e.key === "End" ? options[n - 1]
       : undefined;

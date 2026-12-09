@@ -32,6 +32,24 @@ describe("useFocusTrap", () => {
     expect(document.activeElement).toBe(last);
   });
 
+  it("skips tabindex=-1 buttons (roving groups) when finding the first stop", () => {
+    function Roving() {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, true);
+      return (
+        <div ref={ref}>
+          <button tabIndex={-1}>inactive</button>
+          <button>active</button>
+          <button>end</button>
+        </div>
+      );
+    }
+    const { getByText } = render(<Roving />);
+    getByText("active").focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(getByText("end"));
+  });
+
   it("does not trap when inactive", () => {
     const { getByText } = render(<Dialog active={false} />);
     const last = getByText("last");
