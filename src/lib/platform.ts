@@ -628,6 +628,29 @@ export const nativeStore = {
   clear: (ns: string) => queueClear(ns),
   count: (ns: string) => storeInvoke<number>("store_count", { ns }),
   evict: (ns: string, max: number) => storeInvoke<number>("store_evict", { ns, max }),
+  /** The store is unlocked (openStore succeeded and no wipe since). */
+  isOpen: () => mirror !== null,
+  /**
+   * Runs `fn` alone in the write queue, so a read-modify-write cannot interleave with
+   * any other store write. `fn` gets unqueued calls: queued ones would wait on itself.
+   */
+  exclusive<T>(fn: (raw: RawStore) => Promise<T>): Promise<T> {
+    const p = writeChain.then(() => fn(rawStore));
+    writeChain = p.catch(() => {});
+    return p;
+  },
+};
+
+export interface RawStore {
+  get(ns: string, k: string): Promise<string | null>;
+  getAll(ns: string): Promise<[string, string][]>;
+  write(ns: string, entries: [string, string | null][]): Promise<void>;
+}
+
+const rawStore: RawStore = {
+  get: (ns, k) => storeInvoke("store_get", { ns, k }),
+  getAll: (ns) => storeInvoke("store_get_all", { ns }),
+  write: (ns, entries) => storeInvoke("store_write", { ns, entries }),
 };
 
 function queueClear(ns: string): Promise<void> {
@@ -696,7 +719,7 @@ export async function wipeNativeData(): Promise<void> {
   } catch {
     /* unavailable */
   }
-  await Promise.all(["aie-cache", "aie-wallets"].map(deleteIdb));
+  await Promise.all(["aie-cache", "aie-wallets", "aie-payjoin"].map(deleteIdb));
   if (typeof caches !== "undefined") await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
 }
 

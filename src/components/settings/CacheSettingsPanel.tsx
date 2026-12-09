@@ -182,6 +182,9 @@ export function CacheSettingsPanel() {
                 "Cache is disabled. Data is only kept in memory for the current session.",
             })}
       </p>
+      <p className="text-[10px] text-muted/60 mt-1">
+        {t("wallet.payjoin.cacheKept", { defaultValue: "Payments in progress are kept until they finish." })}
+      </p>
     </div>
   );
 }

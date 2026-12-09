@@ -4078,6 +4078,7 @@
   "native.watch.needsComplete": "Some addresses could not be fetched, so this scan was not saved and cannot be watched.",
   "native.watch.scanAgain": "Scan again",
   "native.privacyScreen.lockedOn": "Always on while the app lock is on.",
+  "wallet.payjoin.cacheKept": "Payments in progress are kept until they finish.",
   "wallet.psbt.closeConfirm": "The PSBT stays valid. If you sign it later, open the signed file or QR with Scan to check and broadcast it. Close?",
   "wallet.psbt.title": "Create transaction",
   "wallet.psbt.warnFeeRate": "The fee rate ({{rate}} sat/vB) is {{factor}}x the fastest estimate.",
