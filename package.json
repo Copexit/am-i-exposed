@@ -20,7 +20,8 @@
     "test:e2e": "playwright test",
     "test:e2e:videos": "playwright test -c playwright.videos.config.ts",
     "test:e2e:ui": "playwright test --ui",
-    "build:wasm": "bash scripts/build-boltzmann-wasm.sh",
+    "build:wasm": "bash scripts/build-boltzmann-wasm.sh && bash scripts/build-payjoin-wasm.sh",
+    "build:wasm:payjoin": "bash scripts/build-payjoin-wasm.sh",
     "fetch:osint": "node scripts/fetch-osint-sources.mjs",
     "entity:update": "node scripts/update-ofac.mjs && node scripts/fetch-osint-sources.mjs --incremental --parallel && node scripts/build-entity-filter.mjs --core && node scripts/build-entity-filter.mjs --full",
     "entity:validate": "node scripts/validate-entity-data.mjs"

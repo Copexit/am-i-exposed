@@ -88,6 +88,15 @@ After rebuilding, commit the updated files in `public/wasm/boltzmann/`. The work
 - Matrix dimensions: `[nOut][nIn]` (outputs as rows, inputs as columns), sorted by value descending
 - CI builds WASM from source via `wasm-pack` (Rust deps cached)
 
+## Payjoin sender WASM
+
+BIP77 v2 sending engine in Rust (`payjoin-send-rs/`, pinned rust-payjoin rev), compiled to WASM, run in a Web Worker.
+
+- **Pre-built WASM**: `public/wasm/payjoin/` (committed). Rebuild: `pnpm build:wasm:payjoin` (`pnpm build:wasm` runs Boltzmann and Payjoin)
+- **Worker**: `public/workers/payjoin.worker.js` - plain JS, `{ id, fn, args }` -> `{ id, result | error }`; a Rust trap (panic=abort) drops the instance and replies `error: "trap: ..."`
+- **Tests**: `cd payjoin-send-rs && PAYJOIN_MAILROOM_BIN=<path> cargo test --locked` (mailroom: `cargo install --git https://github.com/payjoin/rust-payjoin --rev <pinned rev> payjoin-mailroom --locked`; CI fails if it is missing)
+- Loaded lazily, only when a v2 `pj` URI is entered or a session is open
+
 ## Session Safety
 
 - **Always commit work before ending a session.** Uncommitted changes to tracked files can be lost between sessions (IDE auto-revert, git hooks, other processes). If work is in progress and not ready to commit to main, commit to a WIP branch. Never leave substantial uncommitted changes across a session boundary.

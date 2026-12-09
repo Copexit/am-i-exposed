@@ -159,6 +159,33 @@ jobs:
       - run: cargo test --release --locked
         working-directory: boltzmann-rs
 
+  # Payjoin sender engine: native tests against a real mailroom (pinned rev),
+  # then proof that the WASM build works. Artifacts are committed (no diff check).
+  payjoin-rs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: sudo apt-get update && sudo apt-get install -y clang
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: payjoin-send-rs
+
+      - run: cargo install wasm-pack --locked
+
+      - name: Install payjoin-mailroom (pinned rev)
+        run: cargo install --git https://github.com/payjoin/rust-payjoin --rev 4cb8471d7d6ef618ba4ba1812d6afbd4544c999d payjoin-mailroom --locked
+
+      - run: PAYJOIN_MAILROOM_BIN="$HOME/.cargo/bin/payjoin-mailroom" cargo test --locked
+        working-directory: payjoin-send-rs
+
+      - run: bash scripts/build-payjoin-wasm.sh
+
   # Tauri app crate (src-tauri): store, entity parity vectors, HTTP, Boltzmann bridge.
   # generate_context! embeds ../out at compile time; these tests do not need the UI,
   # so a placeholder page stands in for the frontend build.
