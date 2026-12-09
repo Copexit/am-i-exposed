@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-payjoin-parse-uri"
+description = "Enables the payjoin_parse_uri command without any pre-configured scope."
+commands.allow = ["payjoin_parse_uri"]
+
+[[permission]]
+identifier = "deny-payjoin-parse-uri"
+description = "Denies the payjoin_parse_uri command without any pre-configured scope."
+commands.deny = ["payjoin_parse_uri"]
