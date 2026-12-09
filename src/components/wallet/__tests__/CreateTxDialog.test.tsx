@@ -39,6 +39,9 @@ vi.mock("@/lib/api/client", () => ({
   createApiClient: () => ({ getRecommendedFees, getAddressUtxos, getTxHex: async () => FUND_HEX, getAddress }),
 }));
 vi.mock("@/hooks/useWalletAnalysis", () => ({ fetchTipHeight: async () => 250_000 }));
+/** Open Payjoin sessions (none unless a test sets some) */
+const pjSessions = vi.hoisted(() => ({ list: [] as { lock: Record<string, unknown>; screen: string }[] }));
+vi.mock("@/hooks/usePayjoinSessions", () => ({ usePayjoinSessions: () => ({ sessions: pjSessions.list }) }));
 
 import { CreateTxDialog } from "../CreateTxDialog";
 
@@ -74,6 +77,17 @@ async function buildAndCopy(): Promise<string> {
 }
 
 describe("CreateTxDialog", () => {
+  it("refuses a plan holding a coin locked by an open Payjoin session", async () => {
+    pjSessions.list = [{ lock: { state: "waiting", outpoints: [`${FUND_ID}:0`] }, screen: "waiting" }];
+    try {
+      open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
+      expect(screen.getByTestId("create-tx-locked").textContent).toMatch(/in a Payjoin payment in progress/);
+      expect((screen.getByTestId("create-tx-build") as HTMLButtonElement).disabled).toBe(true);
+    } finally {
+      pjSessions.list = [];
+    }
+  });
+
   it("reviews, builds, and accepts only the signed copy of the same transaction", async () => {
     const onSigned = open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
     expect(screen.getByTestId("create-tx-recipient").textContent).toBe(RECIPIENT);

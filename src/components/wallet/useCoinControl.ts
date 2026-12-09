@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { isPlaceholder } from "@/lib/backup/wallet-vault";
 import { resolvePlaceholder } from "@/hooks/walletVault";
+import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
+import type { PaymentRequest } from "@/lib/payjoin/bip21";
+import { lockedOutpoints } from "@/lib/payjoin/plans";
 import { DEFAULT_MAX_ABSORB, outpointOf, PLAN_CRITERIA, type CoinSelectionInput, type CoinSelectionPlan, type PlanCriterion } from "@/lib/analysis/coin-selection";
 
 /**
@@ -15,7 +18,10 @@ import { DEFAULT_MAX_ABSORB, outpointOf, PLAN_CRITERIA, type CoinSelectionInput,
  * next to `xpub=` while the hash holds this wallet (the hash is never sent
  * to a server). They are written with replaceState and no hashchange event,
  * so the wallet is not scanned again. Nothing else is stored: not the
- * recipient anywhere else, not the reuse check's answer.
+ * recipient anywhere else, not the reuse check's answer, not a payment
+ * request (its URI holds the receiver's mailbox and key: memory only).
+ *
+ * Coins locked by an open Payjoin session cannot be selected.
  */
 export interface CoinControl {
   /** Coins of the loaded wallet, with labels (frozen included) */
@@ -32,6 +38,9 @@ export interface CoinControl {
   /** Recipient address as typed (optional) */
   recipient: string;
   setRecipient: (v: string) => void;
+  /** The BIP21 payment request behind the recipient, in memory only (`to=` keeps the address) */
+  request: PaymentRequest | null;
+  setRequest: (r: PaymentRequest | null) => void;
   /** Manual selection: pay small change to miners instead */
   absorb: boolean;
   setAbsorb: (on: boolean) => void;
@@ -103,6 +112,9 @@ export function useCoinControl(xpub: string | null, utxos: CoinSelectionInput[])
   const [maxAbsorb, setMaxAbsorb] = useState(initial.maxAbsorb);
   const [absorb, setAbsorb] = useState(false);
   const [recipient, setRecipient] = useState(initial.recipient);
+  const [request, setRequest] = useState<PaymentRequest | null>(null);
+  const { sessions } = usePayjoinSessions();
+  const locked = useMemo(() => lockedOutpoints(sessions), [sessions]);
   // The selection belongs to one wallet: another xpub starts empty.
   const [sel, setSel] = useState({ xpub, outpoints: initial.outpoints });
   const [compareSeq, setCompareSeq] = useState(0);
@@ -111,20 +123,23 @@ export function useCoinControl(xpub: string | null, utxos: CoinSelectionInput[])
   const own = sel.xpub === xpub ? sel.outpoints : EMPTY;
   const selected = useMemo(() => {
     if (own.size === 0) return EMPTY;
-    const kept = new Set(utxos.map(outpointOf).filter(op => own.has(op)));
+    const kept = new Set(utxos.map(outpointOf).filter(op => own.has(op) && !locked.has(op)));
     return kept.size === 0 ? EMPTY : kept;
-  }, [own, utxos]);
+  }, [own, utxos, locked]);
 
   useEffect(() => { if (xpub) writeHash(xpub, criterion, selected, maxAbsorb, recipient); }, [xpub, criterion, selected, maxAbsorb, recipient]);
 
   return {
-    utxos, amount, setAmount, feeRate, setFeeRate, criterion, setCriterion, maxAbsorb, setMaxAbsorb, recipient, setRecipient, absorb, setAbsorb, selected, compareSeq, dilemma, setDilemma,
-    toggle: (op, on) => setSel(s => {
-      const next = new Set(s.xpub === xpub ? s.outpoints : EMPTY);
-      if (on) next.add(op);
-      else next.delete(op);
-      return { xpub, outpoints: next };
-    }),
+    utxos, amount, setAmount, feeRate, setFeeRate, criterion, setCriterion, maxAbsorb, setMaxAbsorb, recipient, setRecipient, request, setRequest, absorb, setAbsorb, selected, compareSeq, dilemma, setDilemma,
+    toggle: (op, on) => {
+      if (on && locked.has(op)) return; // in a Payjoin payment
+      setSel(s => {
+        const next = new Set(s.xpub === xpub ? s.outpoints : EMPTY);
+        if (on) next.add(op);
+        else next.delete(op);
+        return { xpub, outpoints: next };
+      });
+    },
     clear: () => { setSel({ xpub, outpoints: EMPTY }); setCompareSeq(0); },
     compare: () => setCompareSeq(n => n + 1),
   };

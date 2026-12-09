@@ -32,7 +32,13 @@ import { LabelTagChip, LabelText } from "./WalletLabels";
 import { parseMaxAbsorb, useCoinControl, type CoinControl } from "./useCoinControl";
 import { AlertTriangle, Check, Info, Send, X } from "lucide-react";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
-import { walletKey } from "@/lib/wallet/psbt-builder";
+import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
+import { InputExtras } from "@/components/InputExtras";
+import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
+import { parseBip21, type Bip21Error, type PaymentRequest } from "@/lib/payjoin/bip21";
+import { coinsLocked, isOutcome } from "@/lib/payjoin/machine";
+import { lockedOutpoints, payjoinFit, rankForPayjoin, recipientScriptType, type PayjoinFit } from "@/lib/payjoin/plans";
+import { PayjoinBanner, usePayjoinMode } from "./payjoin/PayjoinBanner";
 
 const CreateTxDialog = lazy(() => import("./CreateTxDialog").then(m => ({ default: m.CreateTxDialog })));
 
@@ -69,7 +75,13 @@ export interface SpendWallet {
   onSigned: (payload: string) => void;
 }
 
-export function CoinSelector({ utxos, control, history, spend }: {
+/** Payjoin mode's create button: the plan, the payment request and the submitted fee rate (Task 11 opens PayjoinDialog with them). */
+export type OnPayjoin = (plan: CoinSelectionPlan, request: PaymentRequest, feeRate: number) => void;
+
+/** A bech32 address read from a QR code may be uppercase. */
+const UPPER_BECH32 = /^(BC1|TB1|BCRT1)[A-Z0-9]+$/;
+
+export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpenSession }: {
   utxos: CoinSelectionInput[];
   /** Absent: plans only, no "Create transaction" */
   spend?: SpendWallet;
@@ -77,6 +89,10 @@ export function CoinSelector({ utxos, control, history, spend }: {
   control?: CoinControl;
   /** The wallet's scan: checked locally for the recipient address (rule 1, rule 6) */
   history?: readonly WalletAddressInfo[];
+  /** Absent: a payment request with `pj` pays normally (Payjoin is not offered) */
+  onPayjoin?: OnPayjoin;
+  /** "Open it" on an open Payjoin session (resume banner, same-address guard) */
+  onOpenSession?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -92,13 +108,52 @@ export function CoinSelector({ utxos, control, history, spend }: {
   const [reuse, setReuse] = useState<{ address: string; state: "loading" | "used" | "unused" | "error" } | null>(null);
   const reuseState = reuse?.address === recipient ? reuse.state : null;
   const host = apiHost(config.mempoolBaseUrl);
-  /** Single-sig wallets only: a multisig or unparsable input cannot build a PSBT here */
-  const singleSig = useMemo(() => { if (!spend) return false; try { walletKey(spend.query, spend.scriptType); return true; } catch { return false; } }, [spend]);
+  /** Single-sig wallets only: a multisig or unparsable input cannot build a PSBT here. The id keys the signer answer. */
+  const wid = useMemo(() => { if (!spend) return null; try { return walletId(walletKey(spend.query, spend.scriptType)); } catch { return null; } }, [spend]);
+  const singleSig = wid !== null;
+  const { sessions } = usePayjoinSessions();
+  const locked = useMemo(() => lockedOutpoints(sessions), [sessions]);
+  /** Paying an address an open session pays: blocked (it would pay twice) */
+  const sameAddress = recipientOk ? sessions.find(s => coinsLocked(s.lock) && s.lock.recipient.address === recipient) : undefined;
+  const walletOps = useMemo(() => new Set(utxos.map(outpointOf)), [utxos]);
+  /** Open sessions spending this wallet's coins (spec section 8) */
+  const resume = sessions.filter(s => !(s.lock.seenAt !== undefined && (isOutcome(s.screen) || s.lock.stopKind === "not-sent")) && s.lock.outpoints.some(op => walletOps.has(op)));
+  /** The request behind the recipient, while the field still holds its address */
+  const request = c.request?.address === recipient ? c.request : null;
+  const [uriError, setUriError] = useState<Bip21Error | null>(null);
+  const pj = usePayjoinMode({
+    request: sameAddress ? null : request,
+    walletType: spend?.scriptType ?? "p2wpkh",
+    walletId: onPayjoin ? wid : null,
+  });
   /** The plan being turned into a transaction, with the inputs it was computed for (a snapshot: a refresh does not change it) */
   const [creating, setCreating] = useState<{ plan: CoinSelectionPlan; recipient: string; amount: number; feeRate: number } | null>(null);
   /** The form still says what the plans were computed for */
   const formNow = parseInputs(c.amount, c.feeRate);
   const formMatches = submitted !== null && submitted.recipient === recipient && submitted.amount === formNow.amount && submitted.feeRate === formNow.feeRate;
+
+  /** Typed, pasted or scanned: a BIP21 request fills address, amount and label; the URI stays in memory. */
+  function enterRecipient(text: string) {
+    const v = text.trim();
+    if (/^bitcoin:/i.test(v)) {
+      const r = parseBip21(v, network);
+      if (!("error" in r)) {
+        setUriError(null);
+        c.setRecipient(r.address);
+        c.setRequest(r);
+        if (r.amountSat !== null) c.setAmount(String(r.amountSat));
+        return;
+      }
+      setUriError(r.error);
+      c.setRequest(null);
+      c.setRecipient(text);
+      return;
+    }
+    setUriError(null);
+    const address = UPPER_BECH32.test(v) ? v.toLowerCase() : text;
+    c.setRecipient(address);
+    if (c.request && address.trim() !== c.request.address) c.setRequest(null);
+  }
 
   function checkReuse() {
     const address = recipient;
@@ -119,7 +174,8 @@ export function CoinSelector({ utxos, control, history, spend }: {
   }
 
   function run(input: { amount: number; feeRate: number }, withFrozen: boolean, to: string | null = recipientOk ? recipient : null) {
-    const coins = withFrozen ? utxos : utxos.filter(u => !u.frozen);
+    // Coins in an open Payjoin payment are never offered
+    const coins = utxos.filter(u => (withFrozen || !u.frozen) && !locked.has(outpointOf(u)));
     const known = to && history ? recipientHistory(history, utxos, to) : null;
     const next: Submitted = { ...input, maxAbsorb: parseMaxAbsorb(c.maxAbsorb), recipient: to, history: known };
     setSubmitted(next);
@@ -147,7 +203,7 @@ export function CoinSelector({ utxos, control, history, spend }: {
     }) : null),
     [comparing, c.utxos, c.selected, submitted, c.absorb, includeFrozen],
   );
-  const entries = useMemo(() => {
+  const ranked = useMemo(() => {
     if (advice?.kind !== "plans") return [];
     const key = planKey;
     const mineKey = manual?.kind === "plan" ? key(manual.plan) : null;
@@ -157,6 +213,14 @@ export function CoinSelector({ utxos, control, history, spend }: {
     const order = rankPlans(list.map(e => e.plan), c.criterion);
     return order.map(p => list.find(e => e.plan === p)!);
   }, [advice, manual, c.criterion]);
+  /** Payjoin mode for the submitted plans: fit per plan, best fit first, oversize plans left out */
+  const payjoinOn = pj.mode.kind === "on" && spend !== undefined && submitted?.recipient === request?.address;
+  const fits = useMemo(() => {
+    if (!payjoinOn || !spend || !submitted?.recipient) return null;
+    const to = recipientScriptType(submitted.recipient);
+    return new Map(ranked.map(e => [e.plan, payjoinFit(e.plan, spend.scriptType, to)]));
+  }, [payjoinOn, spend, submitted, ranked]);
+  const entries = useMemo(() => (fits ? rankForPayjoin(ranked, fits) : ranked), [fits, ranked]);
   const mineRank = entries.findIndex(e => e.mine);
 
   const manualRef = useRef<HTMLElement>(null);
@@ -188,6 +252,16 @@ export function CoinSelector({ utxos, control, history, spend }: {
 
   return (
     <div className="space-y-5" data-testid="coin-selector">
+      {resume.map(s => (
+        <div key={s.lock.id} data-testid="payjoin-resume" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-bitcoin/30 bg-bitcoin/5 px-4 py-3">
+          <p className="flex-1 min-w-0 text-sm text-foreground">{t("wallet.payjoin.resume", { defaultValue: "A Payjoin payment from this wallet is in progress" })}</p>
+          {onOpenSession && (
+            <button type="button" onClick={() => onOpenSession(s.lock.id)} className="h-9 px-3 rounded-lg bg-bitcoin/90 hover:bg-bitcoin text-black text-[13px] font-semibold cursor-pointer whitespace-nowrap">
+              {t("wallet.payjoin.openIt", { defaultValue: "Open it" })}
+            </button>
+          )}
+        </div>
+      ))}
       {creating && spend && history && (
         <Suspense fallback={null}>
           <CreateTxDialog
@@ -210,18 +284,23 @@ export function CoinSelector({ utxos, control, history, spend }: {
             {t("wallet.coinSel.recipient", { defaultValue: "Recipient address (optional)" })}
           </label>
           <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              id={`${id}-to`}
-              type="text"
-              value={c.recipient}
-              onChange={e => c.setRecipient(e.target.value)}
-              placeholder={network === "mainnet" ? "bc1q..." : "tb1q..."}
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={recipient !== "" && !recipientOk}
-              aria-describedby={`${id}-to-note`}
-              className={`${FIELD} font-mono text-[13px] min-w-0 flex-1`}
-            />
+            <div className="relative min-w-0 flex-1">
+              <input
+                id={`${id}-to`}
+                type="text"
+                value={c.recipient}
+                onChange={e => enterRecipient(e.target.value)}
+                placeholder={network === "mainnet" ? "bc1q... or bitcoin:..." : "tb1q... or bitcoin:..."}
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={recipient !== "" && !recipientOk}
+                aria-describedby={`${id}-to-note`}
+                className={`${FIELD} font-mono text-[13px] pr-12`}
+              />
+              <div className="absolute right-0 top-1/2 -translate-y-1/2">
+                <InputExtras file={false} onPayload={enterRecipient} onError={() => {}} />
+              </div>
+            </div>
             {recipientOk && (
               <button
                 type="button"
@@ -235,7 +314,11 @@ export function CoinSelector({ utxos, control, history, spend }: {
             )}
           </div>
           <p id={`${id}-to-note`} className="text-[13px] text-muted leading-relaxed">
-            {recipient !== "" && !recipientOk
+            {uriError
+              ? <span className="text-severity-high">{uriError === "network"
+                  ? t("wallet.coinSel.recipientInvalid", { defaultValue: "Not a valid address for this network." })
+                  : t("wallet.payjoin.uriInvalid", { defaultValue: "This payment request cannot be read." })}</span>
+              : recipient !== "" && !recipientOk
               ? <span className="text-severity-high">{t("wallet.coinSel.recipientInvalid", { defaultValue: "Not a valid address for this network." })}</span>
               : t("wallet.coinSel.recipientNote", { host, defaultValue: "Checked against this wallet's history on this device. The button sends this one address to {{host}}, only when clicked." })}
             {" "}
@@ -243,6 +326,23 @@ export function CoinSelector({ utxos, control, history, spend }: {
               {t("wallet.coinSel.checklistLink", { defaultValue: "Spending checklist" })}
             </a>
           </p>
+          {request && (request.label || request.message) && (
+            <p data-testid="request-label" className="text-[13px] text-foreground leading-relaxed break-words">
+              {request.label && <span className="block">{t("wallet.payjoin.label", { label: request.label, defaultValue: "Label: {{label}}" })}</span>}
+              {request.message && <span className="block text-muted">{t("wallet.payjoin.message", { message: request.message, defaultValue: "Message: {{message}}" })}</span>}
+            </p>
+          )}
+          {sameAddress && (
+            <p role="alert" className="text-[13px] text-severity-high leading-relaxed">
+              {t("wallet.payjoin.sameAddress", { defaultValue: "A Payjoin payment to this address is in progress." })}
+              {onOpenSession && <>{" "}
+                <button type="button" onClick={() => onOpenSession(sameAddress.lock.id)} className="text-bitcoin hover:text-bitcoin-hover underline-offset-2 hover:underline cursor-pointer">
+                  {t("wallet.payjoin.openIt", { defaultValue: "Open it" })}
+                </button>
+              </>}
+            </p>
+          )}
+          <PayjoinBanner state={pj} />
           {reuseState && reuseState !== "used" && (
             <p role="status" data-testid="reuse-result" className={`text-[13px] ${reuseState === "error" ? "text-severity-high" : "text-muted"}`}>
               {reuseState === "loading" ? t("wallet.coinSel.reuseLoading", { host, defaultValue: "Asking {{host}}..." })
@@ -280,6 +380,11 @@ export function CoinSelector({ utxos, control, history, spend }: {
         >
           {t("wallet.suggest", { defaultValue: "Suggest selection" })}
         </button>
+        {request?.amountSat != null && c.amount.trim() !== String(request.amountSat) && (
+          <p role="status" data-testid="request-amount" className="col-span-2 sm:col-span-4 -mt-1 text-[13px] text-severity-medium">
+            {t("wallet.payjoin.asks", { amount: fmtN(request.amountSat), defaultValue: "The request asks for {{amount}} sats." })}
+          </p>
+        )}
       </form>
 
       {frozen > 0 && (
@@ -312,6 +417,12 @@ export function CoinSelector({ utxos, control, history, spend }: {
 
       {alerts.length > 0 && <SpendAlerts alerts={alerts} />}
       {noClean && <NoCleanOption {...noClean} />}
+
+      {fits && entries.length === 0 && (
+        <p role="status" className="rounded-lg border border-dashed border-hairline-strong px-4 py-3 text-sm text-muted">
+          {t("wallet.payjoin.noFit", { defaultValue: "No option fits the size limit of a Payjoin transaction. Pay normally instead, or pay from fewer coins." })}
+        </p>
+      )}
 
       {advice?.kind === "plans" && (
         <div className="space-y-3">
@@ -359,15 +470,24 @@ export function CoinSelector({ utxos, control, history, spend }: {
                 leastChange={c.criterion === "privacy" && i === 0 && leastChange && leastChange.change < plan.change
                   ? { plan: leastChange, show: () => c.setCriterion("least-change") } : undefined}
                 mine={mine ? { rank: mineRank + 1, of: entries.length, criterion: criterionLabel(c.criterion) } : undefined}
+                fit={fits?.get(plan)}
                 create={spend ? {
-                  blocked: !singleSig
+                  blocked: sameAddress
+                    ? t("wallet.payjoin.sameAddress", { defaultValue: "A Payjoin payment to this address is in progress." })
+                    : !singleSig
                     ? t("wallet.psbt.blockedMultisig", { defaultValue: "Creating transactions works for single-signature wallets for now." })
                     : !submitted?.recipient
                       ? t("wallet.psbt.blockedRecipient", { defaultValue: "Enter the recipient address above and suggest a selection to create this transaction." })
                       : !formMatches
                         ? t("wallet.psbt.blockedStale", { defaultValue: "The recipient, amount or fee rate changed. Suggest a selection again to create the transaction." })
                         : null,
-                  onCreate: () => { if (submitted?.recipient) setCreating({ plan, recipient: submitted.recipient, amount: submitted.amount, feeRate: submitted.feeRate }); },
+                  payjoin: fits !== null,
+                  onCreate: () => {
+                    if (!submitted?.recipient) return;
+                    // Payjoin mode: the wiring point for PayjoinDialog (Task 11)
+                    if (fits && request && onPayjoin) onPayjoin(plan, request, submitted.feeRate);
+                    else setCreating({ plan, recipient: submitted.recipient, amount: submitted.amount, feeRate: submitted.feeRate });
+                  },
                 } : undefined}
               />
             );
@@ -583,7 +703,7 @@ function DecisionPath({ plan }: { plan: CoinSelectionPlan }) {
   );
 }
 
-function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, create, ref }: {
+function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, fit, create, ref }: {
   plan: CoinSelectionPlan;
   /** Max extra fee: caps the round-change nudge */
   maxAbsorb: number;
@@ -592,8 +712,10 @@ function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, create, ref
   leastChange?: { plan: CoinSelectionPlan; show: () => void };
   /** The user's own selection, with its rank under the current criterion */
   mine?: { rank: number; of: number; criterion: string };
-  /** "Create transaction": blocked carries the reason it is not available */
-  create?: { blocked: string | null; onCreate: () => void };
+  /** Payjoin mode: how well the plan suits a Payjoin */
+  fit?: PayjoinFit;
+  /** "Create transaction" ("Pay with Payjoin" in Payjoin mode): blocked carries the reason it is not available */
+  create?: { blocked: string | null; payjoin?: boolean; onCreate: () => void };
   ref?: React.Ref<HTMLElement>;
 }) {
   const { t } = useTranslation();
@@ -644,6 +766,7 @@ function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, create, ref
             </span>
           )}
         </div>
+        {fit && <PayjoinFitChips fit={fit} />}
         <p className="text-sm text-muted leading-relaxed">{t(`wallet.coinSel.note.${note}`)}</p>
         {plan.fallback && <p className="text-sm text-foreground leading-relaxed">{t("wallet.coinSel.reason.fallback")}</p>}
         <ObserverLearns plan={plan} />
@@ -719,7 +842,7 @@ function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, create, ref
             className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg bg-bitcoin/90 hover:bg-bitcoin text-black text-sm font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-default"
           >
             <Send size={15} aria-hidden="true" />
-            {t("wallet.psbt.create", { defaultValue: "Create transaction" })}
+            {create.payjoin ? t("wallet.payjoin.create", { defaultValue: "Pay with Payjoin" }) : t("wallet.psbt.create", { defaultValue: "Create transaction" })}
           </button>
           {create.blocked && <span className="text-[13px] text-muted">{create.blocked}</span>}
         </div>
@@ -727,6 +850,31 @@ function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, create, ref
     </section>
   );
 }
+
+/** Payjoin fit (spec section 5): what the plan has of the three things that help, and the round-amount note. */
+function PayjoinFitChips({ fit }: { fit: PayjoinFit }) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-1.5 pt-0.5">
+      <ul data-testid="payjoin-fit" className="flex flex-wrap gap-1.5">
+        {(["sameType", "oneInput", "hasChange"] as const).map(k => (
+          <li key={k} className={`inline-flex items-center gap-1 text-[11px] leading-none rounded px-1.5 py-1 ${fit[k] ? "bg-severity-good/10 text-severity-good" : "bg-surface-inset text-muted"}`}>
+            {fit[k] ? <Check size={12} aria-hidden="true" /> : <X size={12} aria-hidden="true" />}
+            <span className="sr-only">{fit[k] ? t("wallet.payjoin.fitYes", { defaultValue: "Yes:" }) : t("wallet.payjoin.fitNo", { defaultValue: "No:" })}</span>
+            {t(`wallet.payjoin.fit.${k}`, { defaultValue: FIT_EN[k] })}
+          </li>
+        ))}
+      </ul>
+      {fit.roundAmount && (
+        <p className="text-[13px] text-muted leading-relaxed">
+          {t("wallet.payjoin.fitRound", { defaultValue: "Round amount: in a normal payment it marks the payment output; the coin the recipient adds usually hides it." })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const FIT_EN = { sameType: "Same address type as the recipient", oneInput: "One input", hasChange: "Has change (allows fee help)" };
 
 /** Label rules that apply to the coins, each respected or broken. */
 export function PlanRules({ plan }: { plan: CoinSelectionPlan }) {

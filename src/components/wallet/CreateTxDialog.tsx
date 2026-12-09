@@ -11,7 +11,9 @@ import { createApiClient } from "@/lib/api/client";
 import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import { fmtN } from "@/lib/format";
 import { confirmDialog } from "@/lib/platform";
-import type { CoinSelectionPlan } from "@/lib/analysis/coin-selection";
+import { outpointOf, type CoinSelectionPlan } from "@/lib/analysis/coin-selection";
+import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
+import { lockedOutpoints } from "@/lib/payjoin/plans";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import {
@@ -52,6 +54,9 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
   const [fastest, setFastest] = useState<number | "failed" | null>(null);
   const [confirmed, setConfirmed] = useState<string | null>(null);
   const sats = t("common.sats", { defaultValue: "sats" });
+  const { sessions } = usePayjoinSessions();
+  /** A coin of the plan went into a Payjoin payment since the plan was made: never build it */
+  const lockedCoin = useMemo(() => { const l = lockedOutpoints(sessions); return plan.selected.some(c => l.has(outpointOf(c))); }, [sessions, plan]);
   // A change index is taken only once its PSBT left the app, so abandoned drafts reserve nothing.
   const reservedFor = useRef<Built | null>(null);
   const markExported = useCallback(() => {
@@ -97,6 +102,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
   const warningsOk = warnings.length === 0 || confirmed === warningsKey;
 
   async function create() {
+    if (lockedCoin) return;
     setBusy(true);
     setError(null);
     try {
@@ -231,6 +237,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
                 </div>
               )}
 
+              {lockedCoin && <p role="alert" data-testid="create-tx-locked" className="text-severity-critical">{t("wallet.payjoin.lockedPlan", { defaultValue: "A coin in this plan is in a Payjoin payment in progress. Suggest a selection again." })}</p>}
               {error && <p role="alert" className="text-severity-critical">{error}</p>}
 
               <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
@@ -239,7 +246,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
                   type="button"
                   data-testid="create-tx-build"
                   onClick={() => void create()}
-                  disabled={busy || fastest === null || !fpOk || !pathOk || !warningsOk}
+                  disabled={busy || lockedCoin || fastest === null || !fpOk || !pathOk || !warningsOk}
                   className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-bitcoin/90 hover:bg-bitcoin text-black font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-default"
                 >
                   {busy && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}

@@ -45,8 +45,8 @@ export function useFileDrop(onPayload: (text: string) => void, onError: (m: stri
   };
 }
 
-/** Icon buttons inside the search fields: open a file, scan a QR. Both feed the field's paste path. */
-export function InputExtras({ onPayload, onError }: { onPayload: (text: string) => void; onError: (m: string) => void }) {
+/** Icon buttons inside the search fields: open a file, scan a QR. Both feed the field's paste path. `file={false}`: the QR button only. */
+export function InputExtras({ onPayload, onError, file = true }: { onPayload: (text: string) => void; onError: (m: string) => void; file?: boolean }) {
   const { t } = useTranslation();
   const fileRef = useRef<HTMLInputElement>(null);
   const read = useFileReader(onPayload, onError);
@@ -55,24 +55,26 @@ export function InputExtras({ onPayload, onError }: { onPayload: (text: string) 
   const scanLabel = t("qr.open", { defaultValue: "Scan a QR code" });
   return (
     <div className="flex items-center gap-1">
-      <button
-        type="button"
-        data-testid="open-file"
-        onClick={() => fileRef.current?.click()}
-        className={ICON_BUTTON}
-        aria-label={label}
-        title={label}
-      >
-        <FileUp size={18} aria-hidden="true" />
-      </button>
-      <input
-        ref={fileRef}
-        type="file"
-        className="hidden"
-        aria-hidden="true"
-        tabIndex={-1}
-        onChange={(e) => { void read(e.target.files?.[0]); e.target.value = ""; }}
-      />
+      {file && <>
+        <button
+          type="button"
+          data-testid="open-file"
+          onClick={() => fileRef.current?.click()}
+          className={ICON_BUTTON}
+          aria-label={label}
+          title={label}
+        >
+          <FileUp size={18} aria-hidden="true" />
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          className="hidden"
+          aria-hidden="true"
+          tabIndex={-1}
+          onChange={(e) => { void read(e.target.files?.[0]); e.target.value = ""; }}
+        />
+      </>}
       <button
         type="button"
         data-testid="scan-qr"
