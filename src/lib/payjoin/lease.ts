@@ -96,5 +96,7 @@ export function openChannel(onMessage: (m: ChannelMsg) => void): { post(m: Chann
   if (typeof BroadcastChannel === "undefined") return null;
   const ch = new BroadcastChannel("aie-payjoin");
   ch.onmessage = (ev: MessageEvent<ChannelMsg>) => onMessage(ev.data);
-  return { post: (m) => ch.postMessage(m), close: () => ch.close() };
+  let closed = false;
+  // A call that started before close (StrictMode remount) must not fail after its store write succeeded.
+  return { post: (m) => { if (!closed) ch.postMessage(m); }, close: () => { closed = true; ch.close(); } };
 }
