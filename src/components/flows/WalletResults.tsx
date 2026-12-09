@@ -91,6 +91,12 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   const { t } = useTranslation();
   const { network } = useNetwork();
   const [addressesOpen, setAddressesOpen] = useState(false);
+  // A wallet opened from the vault keeps a placeholder in the query; the key itself is unlocked by then.
+  const spend = useMemo(() => ({
+    query: (query && isPlaceholder(query) ? resolvePlaceholder(query) : query) ?? descriptor.xpub,
+    scriptType: descriptor.scriptType,
+    onSigned: onScan,
+  }), [query, descriptor.xpub, descriptor.scriptType, onScan]);
   const labels = useMemo(
     () => (labelRecords.length > 0 ? matchLabels(labelRecords, addressInfos, descriptor.xpub) : null),
     [labelRecords, addressInfos, descriptor.xpub],
@@ -307,12 +313,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
         xpub={descriptor.xpub}
         labelRecords={labelRecords}
         onLabelsChange={onLabelsChange}
-        spend={{
-          // A wallet opened from the vault keeps a placeholder in the query; the key itself is unlocked by then.
-          query: (query && isPlaceholder(query) ? resolvePlaceholder(query) : query) ?? descriptor.xpub,
-          scriptType: descriptor.scriptType,
-          onSigned: onScan,
-        }}
+        spend={spend}
       />
     </FlowShell>
     </WalletLabelsContext.Provider>
