@@ -2095,6 +2095,16 @@ Previous versions of this tool included a PayJoin detection heuristic. It was re
 - Belcher, C. "PayJoin" - design rationale and protocol specification
 - Bitcoin Wiki, "PayJoin" - protocol overview
 
+### Claimed ownership view (Payjoin view)
+
+A tx result can show a Payjoin card and a party overlay on the diagram, but only from a claim the user brings: a `pj=1:<in>:<out>` key in the URL hash (one `s` for Sender or `r` for Recipient per input and per output, in order), as in a Bull Bitcoin explorer link or a `#tx=<txid>&pj=...` link. The card toggles between the **Clear view** (who paid and received what, per the claim) and **Everyone else's view** (the Analyst view readings, each marked right or wrong against the claim).
+
+- **User-provided, never inferred.** Nothing reads the chain to decide ownership. Without a `pj` key the card does not exist; a claim whose lengths do not match the tx, or that lacks a Sender and a Recipient input, shows a notice and no card.
+- **Never scored.** No finding, score, grade or report changes with the claim, and no badge sits near the grade. The card and overlay are hidden in print.
+- **The claim never leaves the hash.** It lives only in the URL fragment and component state: no query parameter, no storage, no cache, no request (the browser history keeps the link, like any URL). The share link and the copied report drop it; only "Copy link with Payjoin view" includes it, after a confirm.
+
+This is not PayJoin detection: the claim is the wallet's own knowledge, shown back to its owner.
+
 ---
 
 ## Known Gaps / Future Work

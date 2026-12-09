@@ -266,6 +266,7 @@ Live KYC-free offers from RoboSats (whole federation), Mostro and HodlHodl. Spec
 2. Whirlpool = 5 equal outputs at a known denomination; WabiSabi = 20+ inputs/outputs.
 3. `fmtN()` (not bare `toLocaleString()`) in analysis text.
 4. PSBTs and raw transactions are analyzed in memory: never put in the URL hash, history, bookmarks or cache.
+5. The `pj` hash key (`#tx=<txid>&pj=1:<in>:<out>`) is a user-provided Payjoin ownership claim. `payjoinFromUrl` / `payjoinOptsFor` (`src/lib/analysis/detect-input.ts`) read it from a pasted explorer link (`.../tx/<txid>#pj=...`) and `useScanner` carries it into the result hash; `usePayjoinClaim` reads it from the hash only when the hash's `tx` is the result's txid, and its `hide` drops it with `replaceState` (no rescan). `PayjoinCard` (`src/components/results/`) shows the Clear view and Everyone else's view; `EvidencePanel` passes the same claim and view to `TxStage` as its `payjoin` prop, which colors the diagram by party in the Clear view and turns on the Analyst view in the other. Parsing, net amounts and readings are in `src/lib/view/payjoin-claim.ts`. The claim never reaches a request, storage, the share link or the copied report (`withoutPj`), and never changes a finding or the score (privacy-engine.md, Non-Heuristics).
 
 ## Workflow
 
