@@ -290,10 +290,12 @@ impl Engine {
                 false,
             ));
         };
+        // A 200 that is not the size of an OHTTP response did not come from
+        // the gateway (the library counts it as a decapsulation failure).
         if body.len() != ENCAPSULATED_MESSAGE_BYTES {
             return Ok(Processed::transient(
                 format!("unexpected response size {}", body.len()),
-                false,
+                true,
             ));
         }
         let persister = InMemoryPersister::default();
@@ -460,10 +462,11 @@ fn build(
     Ok((sender, events(&persister)?))
 }
 
-/// What the library leaves in the Original (`non_witness_utxo`) or keeps in
-/// the stored `Created` event (everything): no xpub, derivation, proprietary
-/// or unknown field, and no `non_witness_utxo` on a finalized segwit input
-/// (its `witness_utxo` is derived from it when missing).
+/// What the library leaves in the Original (`non_witness_utxo`, output
+/// scripts) or keeps in the stored `Created` event (everything): no xpub,
+/// derivation, proprietary or unknown field, no output `redeem_script`,
+/// `witness_script` or `tap_tree`, and no `non_witness_utxo` on a finalized
+/// segwit input (its `witness_utxo` is derived from it when missing).
 fn strip_identifying_fields(psbt: &mut Psbt) {
     psbt.xpub.clear();
     psbt.proprietary.clear();
@@ -492,6 +495,10 @@ fn strip_identifying_fields(psbt: &mut Psbt) {
         output.bip32_derivation.clear();
         output.tap_key_origins.clear();
         output.tap_internal_key = None;
+        // These mark the change output; the app restores them for signing.
+        output.redeem_script = None;
+        output.witness_script = None;
+        output.tap_tree = None;
         output.proprietary.clear();
         output.unknown.clear();
     }

@@ -26,12 +26,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use payjoin::bitcoin::base64::engine::general_purpose::STANDARD as B64;
 use payjoin::bitcoin::base64::Engine as _;
 use payjoin::bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
+use payjoin::bitcoin::hashes::{sha256, Hash};
 use payjoin::bitcoin::psbt::Psbt;
 use payjoin::bitcoin::secp256k1::{PublicKey, Secp256k1, SecretKey};
 use payjoin::bitcoin::{
     absolute, transaction, Address, Amount, Network, ScriptBuf, Transaction, TxIn, TxOut,
 };
-use payjoin::OhttpKeys;
+use payjoin::{OhttpKeys, PjParam};
 use payjoin_send_rs::{Engine, EngineError, HttpReq, Processed, ResumeState, SendOptions};
 use receiver::Reply;
 
@@ -214,7 +215,16 @@ fn roundtrip_post_poll_proposal() {
     assert_eq!(pj.version, "v2");
     assert!(pj.expires_at.expect("expiry") > now());
     let hash = pj.mailbox_id_hash.expect("mailbox hash");
-    assert_eq!(hash.len(), 64);
+    let session_uri = session.pj_uri();
+    let PjParam::V2(param) = session_uri.extras().pj_param() else {
+        panic!("receiver session is not v2")
+    };
+    let expected = sha256::Hash::hash(&param.receiver_pubkey().to_compressed_bytes());
+    assert_eq!(
+        hash,
+        expected.to_string(),
+        "SHA-256 of the receiver session key"
+    );
     assert_eq!(
         engine.parse_uri(&uri).unwrap().pj.unwrap().mailbox_id_hash,
         Some(hash)
@@ -443,7 +453,6 @@ fn garbage_relay_response_is_transient() {
         (502, html.as_str()),
         (404, html.as_str()),
         (0, ""),
-        (200, html.as_str()),
         (200, "not base64 !!"),
     ] {
         let req = engine.next_request("s1", &st.relay).unwrap();
@@ -456,18 +465,23 @@ fn garbage_relay_response_is_transient() {
         assert!(p.error.is_some());
     }
 
-    // The right size but not decapsulable: the relay is suspect.
-    let req = engine.next_request("s1", &st.relay).unwrap();
-    let p = engine
-        .process_response("s1", &req.req_id, 200, &B64.encode([0x5a; 8192]))
-        .unwrap();
-    assert_eq!(p.outcome, "transient", "{p:?}");
-    assert!(p.relay_suspect);
-    assert!(p.events_appended.is_empty());
+    // A 200 that is not an OHTTP response (wrong size, or the right size but
+    // not decapsulable) did not come from the gateway: the relay is suspect.
+    let mut used = String::new();
+    for body in [html.clone(), B64.encode([0x5a; 8192])] {
+        let req = engine.next_request("s1", &st.relay).unwrap();
+        let p = engine
+            .process_response("s1", &req.req_id, 200, &body)
+            .unwrap();
+        assert_eq!(p.outcome, "transient", "{p:?}");
+        assert!(p.relay_suspect, "{p:?}");
+        assert!(p.events_appended.is_empty());
+        used = req.req_id;
+    }
 
     // A used or unknown req_id, and an unknown session.
     assert_eq!(
-        engine.process_response("s1", &req.req_id, 200, ""),
+        engine.process_response("s1", &used, 200, ""),
         Err(EngineError::UnknownRequest)
     );
     assert_eq!(
@@ -571,6 +585,9 @@ fn original_at_receiver_has_no_xpub_keypath_or_nwu() {
     psbt.inputs[0].bip32_derivation = BTreeMap::from([(key, origin.clone())]);
     psbt.outputs[0].bip32_derivation = BTreeMap::from([(key, origin.clone())]);
     psbt.outputs[1].bip32_derivation = BTreeMap::from([(key, origin)]);
+    // Change-revealing scripts on the change output.
+    psbt.outputs[0].redeem_script = Some(ScriptBuf::from_bytes(vec![0x00, 0x14, 0x11]));
+    psbt.outputs[0].witness_script = Some(ScriptBuf::from_bytes(vec![0x51]));
 
     let mut engine = Engine::new();
     let events = engine
@@ -586,6 +603,10 @@ fn original_at_receiver_has_no_xpub_keypath_or_nwu() {
     assert!(stored.inputs[0].bip32_derivation.is_empty());
     assert!(stored.inputs[0].non_witness_utxo.is_none());
     assert!(stored.outputs.iter().all(|o| o.bip32_derivation.is_empty()));
+    assert!(stored
+        .outputs
+        .iter()
+        .all(|o| o.redeem_script.is_none() && o.witness_script.is_none() && o.tap_tree.is_none()));
 
     let p = exchange(&mut engine, "s1", &st.relay);
     assert_eq!(p.outcome, "posted", "{p:?}");
@@ -607,6 +628,12 @@ fn original_at_receiver_has_no_xpub_keypath_or_nwu() {
     assert!(
         got.outputs.iter().all(|o| o.bip32_derivation.is_empty()),
         "output keypath"
+    );
+    assert!(
+        got.outputs
+            .iter()
+            .all(|o| o.redeem_script.is_none() && o.witness_script.is_none()),
+        "output scripts mark the change"
     );
 }
 
@@ -638,9 +665,34 @@ fn contribution_never_leaves_dust_change() {
     engine
         .check(&psbt.to_string(), &uri, &options)
         .expect("check");
-    engine
+    // clamp = false: a contribution above the change is refused, not clamped.
+    let too_much = SendOptions {
+        fee_contribution_sat: change + 1,
+        ..options.clone()
+    };
+    assert_eq!(
+        engine
+            .check(&psbt.to_string(), &uri, &too_much)
+            .unwrap_err()
+            .kind(),
+        "build"
+    );
+    assert_eq!(
+        engine
+            .start("x", &psbt.to_string(), &uri, &too_much)
+            .unwrap_err()
+            .kind(),
+        "build"
+    );
+    let events = engine
         .start("s1", &psbt.to_string(), &uri, &options)
         .expect("start");
+    // 10 sat/vB = 2500 sat/kwu.
+    let created: serde_json::Value = serde_json::from_str(&events[0]).unwrap();
+    assert_eq!(
+        created.pointer("/Created/psbt_ctx/min_fee_rate"),
+        Some(&serde_json::json!(2500))
+    );
     assert_eq!(exchange(&mut engine, "s1", &st.relay).outcome, "posted");
 
     let unchecked = receiver::wait_original(&st.relay, &rp, session, WAIT).expect("original");
@@ -658,5 +710,30 @@ fn contribution_never_leaves_dust_change() {
         out.value.to_sat(),
         dust,
         "the receiver took the whole contribution, no more"
+    );
+}
+
+#[test]
+fn engine_version_matches_pinned_rev() {
+    let manifest = include_str!("../Cargo.toml");
+    let line = manifest
+        .lines()
+        .find(|l| l.starts_with("payjoin ="))
+        .expect("payjoin dependency");
+    let rev = line
+        .split("rev = \"")
+        .nth(1)
+        .expect("rev")
+        .split('"')
+        .next()
+        .unwrap();
+    let (version, short) = payjoin_send_rs::ENGINE_VERSION
+        .split_once('+')
+        .expect("+rev");
+    assert_eq!(version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(short.len(), 7);
+    assert!(
+        rev.starts_with(short),
+        "ENGINE_VERSION {short} vs Cargo.toml rev {rev}"
     );
 }
