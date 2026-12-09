@@ -1,0 +1,53 @@
+"use client";
+
+import { useId } from "react";
+import { useTranslation } from "react-i18next";
+import { motion } from "motion/react";
+import type { PayjoinView } from "@/lib/view/payjoin-claim";
+
+/** CSS color per claimed party ("s" sender, "r" recipient). */
+export const PARTY_VAR = { s: "var(--party-a)", r: "var(--party-b)" } as const;
+
+/** The color switch between views, shared by the stage, its rows and the card. */
+export const PARTY_EASE = "450ms cubic-bezier(0.22, 1, 0.36, 1)";
+
+/**
+ * Two-option segmented control: "Clear view" | "Everyone else's view".
+ * The selected pill slides between the options (an instant swap with reduced motion).
+ */
+export function PayjoinViewSwitch({ view, onChange, className = "" }: { view: PayjoinView; onChange: (v: PayjoinView) => void; className?: string }) {
+  const { t } = useTranslation();
+  const pill = useId();
+  const options: { v: PayjoinView; label: string; dot: string }[] = [
+    { v: "clear", label: t("results.payjoin.viewClear", { defaultValue: "Clear view" }), dot: `linear-gradient(90deg, ${PARTY_VAR.s} 50%, ${PARTY_VAR.r} 50%)` },
+    { v: "outsider", label: t("results.payjoin.viewOutsider", { defaultValue: "Everyone else's view" }), dot: "var(--muted)" },
+  ];
+  return (
+    <div role="tablist" aria-label={t("results.payjoin.viewSwitch", { defaultValue: "Payjoin view" })} className={`flex gap-1 rounded-lg bg-surface-inset p-1 print:hidden ${className}`}>
+      {options.map(({ v, label, dot }) => {
+        const on = view === v;
+        return (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            onClick={() => onChange(v)}
+            className={`relative flex-1 inline-flex items-center justify-center gap-1.5 h-11 sm:h-8 px-3 rounded-md text-[12px] whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-bitcoin ${on ? "text-foreground" : "text-muted hover:text-foreground"}`}
+          >
+            {on && (
+              <motion.span
+                layoutId={pill}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-md bg-surface-2 shadow-(--shadow-card)"
+                transition={{ type: "spring", stiffness: 520, damping: 40 }}
+              />
+            )}
+            <span aria-hidden="true" className="relative size-2 rounded-full" style={{ background: dot, opacity: on ? 1 : 0.55, transition: `opacity ${PARTY_EASE}` }} />
+            <span className="relative">{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

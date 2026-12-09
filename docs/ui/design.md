@@ -49,6 +49,7 @@ in `src/lib/palette.ts` via `usePalette()`; `palette.test.ts` fails on drift.
 | `--bitcoin-display` | `text-(--bitcoin-display)` | #f7931a | #c85f06 | large display type only, e.g. the hero "exposed?" (3.6:1 page) |
 | severity | `text-severity-*` | critical #ef4444, high #f97316, medium #eab308, low #60a5fa, good #28d065 | critical #c81e1e, high #b53d0b, medium #8f5606, low #1d56d8, good #12703a | meaning only, AA text on card and page |
 | `--fill-*` | (light only) | = severity | critical #ef4444, high #ea580c, medium #b07b00, low #3b82f6, good #15803d | marks: dots, bars, dial, grade letters (>= 3:1) |
+| `--party-a` / `--party-b` | `text-party-a` | orchid #d68af0 / aqua #34cfd9 | #9b30c8 / #0b7a87 | Payjoin view only: Sender / Recipient (claimed, never inferred); hues sit in the severity wheel's gaps; 7.9 and 9.9:1 on dark card, 5.6 and 4.9:1 on light card |
 | `--shadow-sm` / `--shadow-card` / `--shadow-pop` | `shadow-(--shadow-card)` | transparent (pop = shadow-2xl) | soft layered, rgba(16,18,24,.05-.18) | elevation |
 
 **Elevation in light.** Light is designed as light, not an inverted dark:

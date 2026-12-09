@@ -3,13 +3,16 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { formatSats, formatUsdValue } from "@/lib/format";
 import { probColor } from "@/components/viz/shared/linkabilityColors";
 import type { MempoolTransaction } from "@/lib/api/types";
+import type { Party } from "@/lib/view/payjoin-claim";
 import type { StageRow as Row } from "./stage-layout";
 import type { OutputReading } from "./analyst";
 import { StageTag } from "./StageTag";
 import { useStage } from "./StageContext";
+import { PARTY_EASE, PARTY_VAR } from "./PayjoinViewSwitch";
 
 export interface StageRowProps {
   row: Row;
@@ -27,6 +30,8 @@ export interface StageRowProps {
   share: number;
   /** CSS color of this row's flow. */
   tone: string;
+  /** Claimed owner (Payjoin clear view): party color over the tone, and a chip. */
+  party?: Party | null;
   /** Band width where the ribbon meets the row (columns layout). */
   portWidth?: number;
   onActivate: (key: string | null) => void;
@@ -37,9 +42,10 @@ export interface StageRowProps {
 const shortAddr = (a: string) => (a.length > 24 ? `${a.slice(0, 11)}…${a.slice(-8)}` : a);
 
 function StageRowImpl(p: StageRowProps) {
-  const { row, tx, usdPrice, stacked, active, dimmed, linkProb, reading, bestProb, share, tone, portWidth, onActivate, onAddressClick, onShowMore } = p;
+  const { row, tx, usdPrice, stacked, active, dimmed, linkProb, reading, bestProb, share, tone, party = null, portWidth, onActivate, onAddressClick, onShowMore } = p;
   const { t, i18n } = useTranslation();
   const { onFindingClick, isRevealed } = useStage();
+  const reduce = useReducedMotion();
   const lang = i18n.language;
   const isInput = row.side === "input";
   // Columns layout: inputs hug the center, mirrored against the outputs.
@@ -70,6 +76,10 @@ function StageRowImpl(p: StageRowProps) {
   const decoded = opReturn?.params?.decoded !== undefined && opReturn.source.kind === "finding" && isRevealed(opReturn.source.findingId)
     ? String(opReturn.params.decoded) : null;
   const readingShown = reading && isRevealed(reading.findingId) ? reading : null;
+  // Party layers sit over the on-chain tone and fade to transparent, so print keeps the tone.
+  const partyColor = party ? PARTY_VAR[party] : "transparent";
+  const mix = (pct: number) => (party ? `color-mix(in srgb, ${PARTY_VAR[party]} ${pct}%, transparent)` : "transparent");
+  const fade = (...props: string[]) => props.map((x) => `${x} ${PARTY_EASE}`).join(", ");
 
   return (
     <div
@@ -79,14 +89,22 @@ function StageRowImpl(p: StageRowProps) {
       onFocus={() => onActivate(row.key)}
       onBlur={() => onActivate(null)}
       onClick={() => onActivate(active ? null : row.key)}
-      className={`relative rounded-lg px-3 py-2 min-h-[52px] transition-[background-color,opacity] duration-150 ${active ? "bg-surface-2 ring-1 ring-hairline-strong" : ""} ${dimmed ? "opacity-45" : ""} ${mirror ? "text-right" : ""}`}
+      className={`relative isolate rounded-lg px-3 py-2 min-h-[52px] transition-[background-color,opacity] duration-150 ${active ? "bg-surface-2 ring-1 ring-hairline-strong" : ""} ${dimmed ? "opacity-45" : ""} ${mirror ? "text-right" : ""}`}
     >
+      <span
+        aria-hidden="true"
+        data-party={party ?? undefined}
+        className="absolute inset-0 -z-10 rounded-lg border pointer-events-none print:hidden"
+        style={{ borderColor: mix(38), backgroundColor: mix(6), transition: fade("border-color", "background-color") }}
+      />
       {!stacked && portWidth !== undefined && (
         <span
           aria-hidden="true"
           className={`absolute top-1/2 -translate-y-1/2 w-[3px] rounded-full ${isInput ? "-right-px" : "-left-px"}`}
           style={{ height: Math.max(2, portWidth), background: tone }}
-        />
+        >
+          <span className="absolute inset-0 rounded-full print:hidden" style={{ backgroundColor: partyColor, transition: fade("background-color") }} />
+        </span>
       )}
 
       <div className={`flex items-baseline gap-2 min-w-0 ${mirror ? "flex-row-reverse" : ""}`}>
@@ -99,6 +117,23 @@ function StageRowImpl(p: StageRowProps) {
           <span className="num text-[12px] text-faint whitespace-nowrap">{formatUsdValue(row.value, usdPrice)}</span>
         )}
         <span className={`${mirror ? "mr-auto" : "ml-auto"} flex items-center gap-2 shrink-0`}>
+          <AnimatePresence>
+            {party && (
+              <motion.span
+                key={party}
+                data-party-chip
+                initial={reduce ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                className="inline-flex items-center gap-1 h-5 px-1.5 rounded-full border text-[11px] font-medium whitespace-nowrap print:hidden"
+                style={{ color: PARTY_VAR[party], borderColor: mix(40), backgroundColor: mix(12) }}
+              >
+                <span aria-hidden="true" className="size-1.5 rounded-full" style={{ backgroundColor: PARTY_VAR[party] }} />
+                {party === "s" ? t("results.payjoin.sender", { defaultValue: "Sender" }) : t("results.payjoin.recipient", { defaultValue: "Recipient" })}
+              </motion.span>
+            )}
+          </AnimatePresence>
           {linkProb != null && (
             <span className="num text-[11px] px-1.5 h-5 inline-flex items-center rounded border border-hairline-strong" style={{ color: probColor(Math.max(linkProb, 0.4)) }}>
               {t("stage.linkPct", { pct: Math.round(linkProb * 100), defaultValue: "{{pct}}%" })}
@@ -159,7 +194,9 @@ function StageRowImpl(p: StageRowProps) {
 
       {stacked && (
         <span aria-hidden="true" className="absolute left-3 right-3 bottom-0 h-[2px] rounded-full bg-hairline overflow-hidden">
-          <span className="block h-full rounded-full" style={{ width: `${Math.max(1.5, share * 100)}%`, background: tone }} />
+          <span className="relative block h-full rounded-full" style={{ width: `${Math.max(1.5, share * 100)}%`, background: tone }}>
+            <span className="absolute inset-0 rounded-full print:hidden" style={{ backgroundColor: partyColor, transition: fade("background-color") }} />
+          </span>
         </span>
       )}
     </div>

@@ -12,11 +12,13 @@ import { buildBoltzmannLookup, type BoltzmannLookup } from "@/components/viz/bui
 import type { MempoolTransaction, MempoolOutspend } from "@/lib/api/types";
 import type { BoltzmannWorkerResult } from "@/lib/analysis/boltzmann-pool";
 import type { ResultViewModel } from "@/lib/view/tx-view-model";
+import type { PayjoinClaim, PayjoinView } from "@/lib/view/payjoin-claim";
 import { buildStageRows, groupsTiers, type StageSide } from "./stage-layout";
 import { buildAnalystReadings, type TxReadings } from "./analyst";
 import { StageContext, type StageCtx } from "./StageContext";
 import { StageDiagram } from "./StageDiagram";
 import { AnalystSummary, LinkLegend } from "./StageNotes";
+import { PayjoinViewSwitch } from "./PayjoinViewSwitch";
 
 export interface TxStageProps {
   tx: MempoolTransaction;
@@ -30,6 +32,11 @@ export interface TxStageProps {
   onTxClick?: (txid: string) => void;
   highlightFindingId?: string | null;
   reveal?: { isRevealed: (findingId: string) => boolean; playing: boolean };
+  /**
+   * A Payjoin ownership claim from the link: it replaces the Analyst view toggle.
+   * "clear" draws the party overlay, "outsider" the Analyst view.
+   */
+  payjoin?: { claim: PayjoinClaim; view: PayjoinView; onViewChange: (v: PayjoinView) => void } | null;
 }
 
 /** Rows per side before the rest collapses into a "more" row. */
@@ -43,7 +50,7 @@ const STACK_BELOW = 640;
  * Spend status comes from vm.io, or from `outspends` when the view model was
  * built before they arrived.
  */
-export function TxStage({ tx, vm, outspends, usdPrice, boltzmannResult, onAddressClick, onFindingClick, onTxClick, highlightFindingId = null, reveal }: TxStageProps) {
+export function TxStage({ tx, vm, outspends, usdPrice, boltzmannResult, onAddressClick, onFindingClick, onTxClick, highlightFindingId = null, reveal, payjoin = null }: TxStageProps) {
   const { t } = useTranslation();
   const [linkMode, setLinkMode] = useState(false);
   const [analyst, setAnalyst] = useState(false);
@@ -55,7 +62,9 @@ export function TxStage({ tx, vm, outspends, usdPrice, boltzmannResult, onAddres
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
 
   const lookup = useMemo(() => buildBoltzmannLookup(boltzmannResult, true, tx), [boltzmannResult, tx]);
-  const readings = useMemo(() => (analyst ? buildAnalystReadings(vm) : null), [analyst, vm]);
+  const analystOn = payjoin ? payjoin.view === "outsider" : analyst;
+  const parties = payjoin?.view === "clear" ? payjoin.claim : null;
+  const readings = useMemo(() => (analystOn ? buildAnalystReadings(vm) : null), [analystOn, vm]);
   const byId = useMemo(() => new Map(vm.all.map((f) => [f.id as string, f])), [vm.all]);
   const isRevealed = reveal?.isRevealed;
 
@@ -83,16 +92,18 @@ export function TxStage({ tx, vm, outspends, usdPrice, boltzmannResult, onAddres
           {t("stage.linkability", { defaultValue: "Linkability" })}
         </Toggle>
       )}
-      <Toggle pressed={analyst} onClick={() => setAnalyst((v) => !v)} icon={<Eye size={13} aria-hidden="true" />}>
-        {t("stage.analystView", { defaultValue: "Analyst view" })}
-      </Toggle>
+      {!payjoin && (
+        <Toggle pressed={analyst} onClick={() => setAnalyst((v) => !v)} icon={<Eye size={13} aria-hidden="true" />}>
+          {t("stage.analystView", { defaultValue: "Analyst view" })}
+        </Toggle>
+      )}
     </div>
   );
 
   if (!vm.io) return null;
   const body = (forceAll: boolean) => (
     <StageBody
-      tx={tx} vm={vm} outspends={outspends} usdPrice={usdPrice} lookup={lookup} linkMode={linkMode} readings={readings}
+      tx={tx} vm={vm} outspends={outspends} usdPrice={usdPrice} lookup={lookup} linkMode={linkMode} readings={readings} parties={parties}
       open={forceAll ? { input: true, output: true } : open} setOpen={setOpen} scroll={!forceAll}
       individual={individual} setIndividual={setIndividual}
       onAddressClick={onAddressClick}
@@ -121,7 +132,11 @@ export function TxStage({ tx, vm, outspends, usdPrice, boltzmannResult, onAddres
       </section>
 
       {full && (
-        <FullscreenStage title={title} toggles={toggles} onClose={collapse}>
+        <FullscreenStage
+          title={title}
+          toggles={payjoin ? <><PayjoinViewSwitch view={payjoin.view} onChange={payjoin.onViewChange} />{toggles}</> : toggles}
+          onClose={collapse}
+        >
           {body(true)}
         </FullscreenStage>
       )}
@@ -163,6 +178,8 @@ interface StageBodyProps {
   lookup: BoltzmannLookup | null;
   linkMode: boolean;
   readings: TxReadings | null;
+  /** Claimed owners, drawn only in the Payjoin clear view. */
+  parties: PayjoinClaim | null;
   open: Record<StageSide, boolean>;
   setOpen: React.Dispatch<React.SetStateAction<Record<StageSide, boolean>>>;
   /** Equal CoinJoin outputs listed one by one instead of as tiers. */
@@ -173,7 +190,7 @@ interface StageBodyProps {
   onAddressClick?: (address: string) => void;
 }
 
-function StageBody({ tx, vm, outspends, usdPrice, lookup, linkMode, readings, open, setOpen, individual, setIndividual, scroll, onAddressClick }: StageBodyProps) {
+function StageBody({ tx, vm, outspends, usdPrice, lookup, linkMode, readings, parties, open, setOpen, individual, setIndividual, scroll, onAddressClick }: StageBodyProps) {
   const { t, i18n } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -207,7 +224,7 @@ function StageBody({ tx, vm, outspends, usdPrice, lookup, linkMode, readings, op
         <div className={tall ? "max-h-[72vh] overflow-y-auto overscroll-contain" : ""}>
           <StageDiagram
             tx={tx} inRows={inRows} outRows={outRows} stacked={width < STACK_BELOW} usdPrice={usdPrice}
-            lookup={lookup} linkMode={linkMode} readings={readings} onAddressClick={onAddressClick} onShowMore={onShowMore}
+            lookup={lookup} linkMode={linkMode} readings={readings} parties={parties} onAddressClick={onAddressClick} onShowMore={onShowMore}
           />
         </div>
       )}

@@ -5,6 +5,9 @@ export type Party = "s" | "r";
 
 export interface PayjoinClaim { inputs: Party[]; outputs: Party[] }
 
+/** "clear": who owns what, per the claim; "outsider": what the chain shows everyone else. */
+export type PayjoinView = "clear" | "outsider";
+
 export interface PayjoinNet {
   senderIn: number; senderBack: number; senderNet: number;
   recipientIn: number; recipientOut: number; recipientNet: number;
