@@ -7,6 +7,15 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ## [Unreleased]
 
+### Added
+
+**Create the transaction the Coin Selection Advisor suggests.** Pick a plan (or your own coin selection), press **Create transaction**, sign it on your hardware wallet, and bring it back to broadcast. On the website, the desktop apps and Android.
+- **Review first.** Recipient, amount, fee, change and coins in one screen. The coins are checked again with your backend right before the transaction is built, and a coin spent since the scan stops it. Unusual fees, a recipient that is one of your own addresses, and frozen coins need an explicit confirm.
+- **Signer-ready PSBT.** Master fingerprint and derivation paths on every input and on the change, so the signer shows the change as yours; full previous transactions for non-taproot inputs, each checked against its txid; replace-by-fee on, anti-fee-sniping locktime, inputs and outputs in random order. Change goes to the next unused change address. Works for native SegWit, Taproot, wrapped SegWit and legacy single-signature wallets.
+- **Any signer.** Animated QR as UR (Keystone, Passport, Jade, SeedSigner, Sparrow) or BBQr (Coldcard Q), a `.psbt` file (save dialog on desktop, share sheet on Android, download on the web, for a Coldcard SD card), or base64 to copy.
+- **The signed copy must match.** Scan, open or paste the signed PSBT: it is compared with what you reviewed (coins, outputs, amounts, locktime, fee) and anything different is refused with the difference shown. A match goes to the usual Before you send analysis and the Broadcast confirmation.
+- Wallets imported as a bare xpub ask once for the master fingerprint; descriptors and Coldcard or Sparrow exports already carry it. The app never asks for or handles a seed or private key.
+
 ## [0.44.0] - 2026-12-06
 
 ### Added

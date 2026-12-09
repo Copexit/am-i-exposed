@@ -1,6 +1,6 @@
 # Design: create a PSBT from the Coin Selection Advisor
 
-Date: 2026-12-09. Status: draft for approval.
+Date: 2026-12-09. Status: approved and built (see "As built" at the end).
 
 ## Intent
 
@@ -176,3 +176,11 @@ A draft reserves its change index, stored per wallet (keyed by xpub hash like co
 - Change reservation stored like coin control, under the Persist cache setting.
 - Previous transactions included for every non-taproot input (some signers require it even for segwit), each checked against its txid.
 - Multisig, fee bumping, saved drafts and USB signing stay out of this version.
+
+## As built (differences from the draft)
+
+- **Stonewall** is informational in the advisor (no plan with coins), so it has no Create transaction button; the plan cards and "Your selection" do.
+- **Round change** stays a suggestion on the card; the PSBT uses the plan's own change and fee.
+- **Change reservation is memory only** (per wallet, this session), not stored: an unused reserved address is just an unused address, and a broadcast one shows as used after a refresh. Nothing new is written to storage.
+- **Return trip:** after the match check, the signed PSBT is opened through the normal scan (in memory, never in the URL), which runs Before you send and offers Broadcast with its existing confirmation. Opening a signed PSBT through Scan without the dialog still works, without the match check.
+- **BBQr** uses base32 without compression (`B$2P`): every Coldcard decodes it, and PSBTs barely compress.

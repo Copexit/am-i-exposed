@@ -48,7 +48,7 @@ src/
 │   ├── ClusterPanel.tsx          # Opt-in address cluster analysis
 │   ├── CexRiskPanel.tsx, cex/    # OFAC + Chainalysis screening
 │   ├── ApiSettings.tsx, settings/  # Settings popover: network, analysis, cache, workspace, locale, theme, entity filter
-│   ├── wallet/                   # Wallet building blocks (address table, tx list, coin selector, graph, xpub warning)
+│   ├── wallet/                   # Wallet building blocks (address table, tx list, coin selector, Create transaction dialog, graph, xpub warning)
 │   ├── guide/                    # Guide page sections (data in src/data/guide/)
 │   ├── observatory/              # Observatory cards, charts, tables
 │   ├── history/                  # Recent scans and bookmarks
@@ -195,6 +195,8 @@ A self-hosted backend (Umbrel / StartOS `/api`, or a custom URL) has no network 
 Base URLs: `https://mempool.space/api`, `/testnet4/api`, `/signet/api`; Tor: `http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api`. Wallet scans against hosted APIs use a short burst (300ms gaps) followed by a 9s sustained delay per address; local backends are not throttled.
 
 ## Saved wallets
+
+**Create transaction (PSBT).** `src/lib/wallet/psbt-builder.ts` turns a coin-selection plan into an unsigned PSBT for a single-sig watch-only wallet (derivations with the master fingerprint, previous transactions for non-taproot inputs, RBF, anti-fee-sniping) and `matchSigned` checks that a signed copy is the same transaction. `CreateTxDialog.tsx` runs review, export (UR/BBQr via `src/lib/input/qr-export.ts`, file, copy) and the return trip, then hands the signed PSBT to the normal scan (Before you send, Broadcast). Tests sign with a software key: `src/lib/wallet/__tests__/psbt-builder.test.ts`, `e2e/wallet-create-tx.spec.ts`.
 
 A complete wallet scan is saved as a snapshot so the next open renders at once (`src/lib/wallet/saved-wallets.ts`, `refresh.ts`, `useWalletAnalysis`).
 

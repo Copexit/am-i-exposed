@@ -16,6 +16,8 @@ Goal: a user with a hardware signer can receive, choose coins and spend from am-
 
 `@scure/btc-signer` is already a dependency, so building PSBTs needs no new library.
 
+**Status (2026-12-09):** Phase 1 items 2-4 are built (single-sig): Create transaction on every plan (`src/components/wallet/CreateTxDialog.tsx`, `src/lib/wallet/psbt-builder.ts`, QR encoders in `src/lib/input/qr-export.ts`; design in `docs/superpowers/specs/2026-12-09-psbt-builder-design.md`). Item 1 is partly built: descriptor and wallet-export imports keep the master fingerprint; a bare xpub asks for it in the dialog. Item 5 (receive flow) is open.
+
 ## Phase 1: spend MVP (single-sig)
 
 1. **Wallet import with key origin.** A bare xpub has no master fingerprint or derivation path, and signers need both to sign. Import:

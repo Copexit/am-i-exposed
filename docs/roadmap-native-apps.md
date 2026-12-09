@@ -572,7 +572,7 @@ src-tauri/src/
 | **N3 Native core** | Entity data in Rust with updates; Boltzmann native; encrypted SQLite store and app lock (biometric on Android); Observatory direct; mocked-IPC e2e and tauri-driver smoke in CI | Full entity data on desktop without the 100 MB heap; storage encrypted at rest; no Cloudflare worker for app users |
 | **N4 Network independence** | Built-in Tor (Arti); Electrum backend (then Core RPC) | Tor without any external software; a node with only electrs works as a backend |
 | **N5 Integrations** | `bitcoin:` handler (opt-in); deep links; wallet watch with notifications and tray; "update available" notice and one-click self-update on desktop and Android (6.10); autostart | Watch alerts on desktop; an update from the previous release installs in one click on Windows, macOS, AppImage and Android, only when opted in |
-| **N6 Coin selection** | v3 watch-only coin selection to PSBT (plan-desktop-app.md); hardware signing over USB | PSBT built, signed on a device, analyzed and broadcast without leaving the app |
+| **N6 Coin selection** | v3 watch-only coin selection to PSBT (plan-desktop-app.md); hardware signing over USB | PSBT built, signed on a device, analyzed and broadcast without leaving the app. **PSBT part built 2026-12-09** (shared with the website, QR/file/copy); USB signing open |
 | **N7 Install page (website)** | New `/install/` page replacing the Self-Host tab (section 12) | Visitors find the right download or self-host guide for their system in one click; `/setup-guide/` redirects there |
 
 ## 12. Install page on the website (N7)
