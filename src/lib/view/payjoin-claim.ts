@@ -85,7 +85,7 @@ export function outsiderReading(tx: MempoolTransaction, c: PayjoinClaim, reading
     const right = r.kind === "payment" ? party === "r" : party === "s";
     const truth = right
       ? (r.kind === "payment" ? text("truthPaymentRight", "This goes to the recipient")
-        : r.kind === "change" ? text("truthChangeRight", "The sender's change, they get this right")
+        : r.kind === "change" ? text("truthChangeRight", "The sender's change")
         : text("truthSelfSendRight", "The sender's own coin, back to the sender"))
       : (r.kind === "payment" ? text("truthPaymentWrong", "This is the sender's change")
         : r.kind === "change" ? text("truthChangeWrong", "This goes to the recipient")

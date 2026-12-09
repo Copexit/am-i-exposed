@@ -15,7 +15,7 @@ export const PARTY_EASE = "450ms cubic-bezier(0.22, 1, 0.36, 1)";
  * Two-option segmented control: "Clear view" | "Everyone else's view".
  * The selected pill slides between the options (an instant swap with reduced motion).
  */
-export function PayjoinViewSwitch({ view, onChange, className = "" }: { view: PayjoinView; onChange: (v: PayjoinView) => void; className?: string }) {
+export function PayjoinViewSwitch({ view, onChange, className = "", idBase }: { view: PayjoinView; onChange: (v: PayjoinView) => void; className?: string; /** Tab ids `${idBase}-tab-${v}`, panels `${idBase}-panel-${v}`. */ idBase?: string }) {
   const { t } = useTranslation();
   const pill = useId();
   const options: { v: PayjoinView; label: string; dot: string }[] = [
@@ -31,6 +31,8 @@ export function PayjoinViewSwitch({ view, onChange, className = "" }: { view: Pa
             key={v}
             type="button"
             role="tab"
+            id={idBase && `${idBase}-tab-${v}`}
+            aria-controls={idBase && `${idBase}-panel-${v}`}
             aria-selected={on}
             onClick={() => onChange(v)}
             className={`relative flex-1 inline-flex items-center justify-center gap-1.5 h-11 sm:h-8 px-3 rounded-md text-[12px] whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-bitcoin ${on ? "text-foreground" : "text-muted hover:text-foreground"}`}

@@ -99,7 +99,7 @@ describe("PayjoinCard", () => {
     fireEvent.click(outsider!);
     expect(outsider!.getAttribute("aria-selected")).toBe("true");
     expect(within(screen.getByRole("tabpanel")).queryByText("Sender paid")).toBeNull();
-    expect(screen.getByRole("tabpanel").getAttribute("aria-label")).toBe("Everyone else's view");
+    expect(screen.getByRole("tabpanel", { name: "Everyone else's view" })).toBeTruthy();
   });
 
   it("copy with view asks first, then copies a link with &pj=", async () => {

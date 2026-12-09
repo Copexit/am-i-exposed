@@ -192,6 +192,7 @@ export function Results(props: ResultsProps) {
         <div className="grid gap-10 xl:grid-cols-[minmax(0,8fr)_minmax(0,4fr)] items-start">
           <div className="min-w-0 space-y-10">
             <EvidencePanel
+              key={txData?.txid ?? query}
               inputType={inputType}
               vm={vm}
               result={result}

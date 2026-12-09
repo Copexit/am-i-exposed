@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowRight, Check, EyeOff, Link2, Lock } from "lucide-react";
@@ -35,6 +35,7 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
   const reduce = useReducedMotion();
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);
+  const ids = useId();
 
   const net = useMemo(() => payjoinNet(tx, claim), [tx, claim]);
   const story = useMemo(() => outsiderReading(tx, claim, buildAnalystReadings(vm)), [tx, claim, vm]);
@@ -109,7 +110,6 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
     ),
   };
 
-  const label = { clear: t("results.payjoin.viewClear", { defaultValue: "Clear view" }), outsider: t("results.payjoin.viewOutsider", { defaultValue: "Everyone else's view" }) };
   const ease = [0.22, 1, 0.36, 1] as const;
 
   return (
@@ -130,7 +130,7 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
         {t("results.payjoin.detail", { defaultValue: "From the # part of this link. It is never sent to any server. Your browser history keeps the link, and anyone you share it with sees this too." })}
       </p>
 
-      <PayjoinViewSwitch view={view} onChange={onViewChange} className="mt-4 w-full sm:w-fit" />
+      <PayjoinViewSwitch view={view} onChange={onViewChange} idBase={ids} className="mt-4 w-full sm:w-fit" />
 
       {/* Both views share one grid cell, so the card keeps its height and the diagram below never jumps */}
       <div className="mt-4 grid">
@@ -140,7 +140,8 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
             <motion.div
               key={v}
               role="tabpanel"
-              aria-label={label[v]}
+              id={`${ids}-panel-${v}`}
+              aria-labelledby={`${ids}-tab-${v}`}
               aria-hidden={!on}
               inert={!on}
               initial={false}

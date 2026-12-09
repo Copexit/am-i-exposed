@@ -4150,7 +4150,7 @@
   "results.payjoin.reading.inputsOutsider": "One wallet paid with all {{n}} inputs",
   "results.payjoin.reading.inputsTruth": "Two wallets: {{k}} of the inputs are the recipient's",
   "results.payjoin.reading.truthPaymentRight": "This goes to the recipient",
-  "results.payjoin.reading.truthChangeRight": "The sender's change, they get this right",
+  "results.payjoin.reading.truthChangeRight": "The sender's change",
   "results.payjoin.reading.truthSelfSendRight": "The sender's own coin, back to the sender",
   "results.payjoin.reading.truthPaymentWrong": "This is the sender's change",
   "results.payjoin.reading.truthChangeWrong": "This goes to the recipient",
