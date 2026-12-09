@@ -232,13 +232,16 @@ function shared(get: () => StoreModule, corruptRow: (kind: "lock" | "progress", 
     expect(await store().isMailboxUsed("01".repeat(32))).toBe(true);
   });
 
-  it("a corrupt progress returns the lock with progress null and lists the id", async () => {
+  it("a corrupt progress returns the lock with progress null; discardCorrupt drops only the progress", async () => {
     const s = session();
     await store().create(s);
     await corruptRow("progress", "s1");
     expect(await store().open()).toEqual({ records: [{ lock: s.lock, progress: null }], corrupt: ["s1"] });
     await store().discardCorrupt("s1");
-    expect(await store().open()).toEqual({ records: [], corrupt: [] });
+    // The lock stays: coins locked and watched until an outcome is known
+    expect(await store().open()).toEqual({ records: [{ lock: s.lock, progress: null }], corrupt: [] });
+    await expect(store().discardCorrupt("s1")).rejects.toThrow("not-corrupt");
+    expect(await store().isMailboxUsed(s.lock.mailboxHash)).toBe(true);
   });
 
   it("records survive the cache clear", async () => {

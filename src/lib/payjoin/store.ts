@@ -76,7 +76,11 @@ export interface PayjoinStore {
   transition(id: string, expectedUpdatedAt: number, lockPatch: Partial<PayjoinLock>, progressPatch?: Partial<PayjoinProgress>): Promise<TransitionResult>;
   /** Deletes lock and progress; refused unless the state is terminal ("not-terminal") and lock.seenAt is set ("not-seen"). The mailbox mark stays. */
   remove(id: string): Promise<void>;
-  /** Deletes an unreadable session's lock and progress (mailbox mark stays). Only for an id open() reported as corrupt and still corrupt ("not-corrupt"). */
+  /**
+   * Drops the unreadable rows of a session: only the progress when the lock is fine (the
+   * lock keeps the coins locked and watched), lock and progress when the lock is corrupt.
+   * The mailbox mark stays. Only for an id open() reported as corrupt and still corrupt ("not-corrupt").
+   */
   discardCorrupt(id: string): Promise<void>;
   /** Throws StoreUnavailable when it cannot tell (never false on error). */
   isMailboxUsed(hash: string): Promise<boolean>;
@@ -328,7 +332,7 @@ const webStore: PayjoinStore = {
     inTx([LOCKS, PROGRESS], "readwrite", async (tx) => {
       const [lock, progress] = await webRows(tx, id);
       checkDiscardable(id, lock, progress);
-      tx.objectStore(LOCKS).delete(id);
+      if (!validLock(lock, id)) tx.objectStore(LOCKS).delete(id);
       tx.objectStore(PROGRESS).delete(id);
     })).then(() => { reportedCorrupt.delete(id); }),
 
@@ -421,7 +425,7 @@ const native: PayjoinStore = {
     nativeStore.exclusive(async (raw) => {
       const [lock, progress] = await nativeRows(raw, id);
       checkDiscardable(id, lock, progress);
-      await raw.write(NS, [[lockKey(id), null], [progressKey(id), null]]);
+      await raw.write(NS, validLock(lock, id) ? [[progressKey(id), null]] : [[lockKey(id), null], [progressKey(id), null]]);
     }))).then(() => { reportedCorrupt.delete(id); }),
 
   isMailboxUsed: (hash) => readable(() => nativeStore.exclusive(async (raw) => (await raw.get(NS, mailboxKey(hash))) !== null)),
