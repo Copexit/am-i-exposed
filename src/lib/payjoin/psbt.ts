@@ -135,7 +135,8 @@ export function estimateSignedOriginalBytes(nIn: number, nOut: number, scriptTyp
 
 // ---------- Proposal ----------
 
-export interface OwnInput { outpoint: string; chain: 0 | 1; index: number }
+/** An own coin of the Original: outpoint, derivation, and its value in sats as the wallet knows it. */
+export interface OwnInput { outpoint: string; chain: 0 | 1; index: number; value: number }
 
 /**
  * The proposal as a signer needs it. Own inputs are rebuilt from the wallet only
@@ -167,7 +168,10 @@ export function rebuildMetadata(proposalB64: string, key: WalletKey, own: OwnInp
       if (!isFinal(inp)) throw new Error(`Recipient input ${op} is not finalized`);
       const prev = prevoutOf(inp);
       if (!prev) throw new Error(`Recipient input ${op} has no UTXO data`);
-      finals.push([tx.addInput({ ...base, witnessUtxo: prev, ...(inp.nonWitnessUtxo ? { nonWitnessUtxo: inp.nonWitnessUtxo } : {}) }), finalsOf(inp)]);
+      // witnessUtxo only for segwit spends (legacy P2PKH keeps nonWitnessUtxo alone)
+      const segwit = isWitnessProgram(prev.script) || !!inp.finalScriptWitness?.length;
+      if (!segwit && !inp.nonWitnessUtxo) throw new Error(`Recipient input ${op} has no UTXO data`);
+      finals.push([tx.addInput({ ...base, ...(segwit ? { witnessUtxo: prev } : {}), ...(inp.nonWitnessUtxo ? { nonWitnessUtxo: inp.nonWitnessUtxo } : {}) }), finalsOf(inp)]);
       continue;
     }
     found++;
@@ -184,6 +188,8 @@ export function rebuildMetadata(proposalB64: string, key: WalletKey, own: OwnInp
       prev = { script: o.script!, amount: o.amount! };
     }
     if (!prev || !same(prev.script, pay.script)) throw new Error(`Own input ${op} does not pay this wallet's key`);
+    // A changed amount would mislead the device's fee display (and the Check summary).
+    if (prev.amount !== BigInt(mine.value)) throw new Error(`Own input ${op} amount differs from the wallet's coin`);
     if (key.scriptType === "p2tr") {
       const xonly = pub.subarray(1);
       tx.addInput({ ...base, witnessUtxo: prev, tapInternalKey: xonly, tapBip32Derivation: [[xonly, { hashes: [], der: der(mine.chain, mine.index) }]] });
@@ -316,7 +322,9 @@ export function checkSign2(
   if (diffs.length > 0) return { ok: false, diffs };
 
   const pIns = ins(prop), rIns = ins(ret);
-  const prevouts = pIns.map((p, i) => prevoutOf(p) ?? prevoutOf(rIns[i]!));
+  // Prevouts come from the proposal only: the returned copy's UTXO data is not trusted.
+  const prevouts = pIns.map(prevoutOf);
+  if (prevouts.some(p => !p)) return { ok: false, diffs: ["inputs"] };
   const final = new btc.Transaction({ version: prop.version, lockTime: prop.lockTime, ...RAW_OPTS });
   const own: number[] = [];
   const finals: (Finals | null)[] = pIns.map((p, i) => {

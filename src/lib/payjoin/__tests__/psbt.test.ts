@@ -112,7 +112,7 @@ function scenario(type: ScriptType, opts: Opts = {}) {
 
   const own: OwnInput[] = draft.inputs.map(i => {
     const c = coins.find(c => c.txid === i.txid)!;
-    return { outpoint: `${i.txid}:${i.vout}`, chain: c.chain, index: c.index };
+    return { outpoint: `${i.txid}:${i.vout}`, chain: c.chain, index: c.index, value: c.value };
   });
   const prevTxHex = new Map(type === "p2tr" ? [] : coins.map(c => [c.txid, c.prevTxHex!] as const));
   return { key, coins, draft, unsignedB64, originalB64, originalHex, proposal, own, ownSet: new Set(own.map(o => o.outpoint)), prevTxHex, rf, rpay };
@@ -254,9 +254,35 @@ describe("rebuildMetadata", () => {
     expect(() => rebuildMetadata(lied, s.key, s.own, CHANGE_INDEX, s.prevTxHex)).toThrow();
   });
 
+  it("refuses an own taproot amount that differs from the wallet's coin (lowered or raised)", () => {
+    const s = scenario("p2tr");
+    const amount = (d: bigint) => rawEdit(s.proposal, r => { r.inputs[0]!.witnessUtxo = { ...r.inputs[0]!.witnessUtxo!, amount: r.inputs[0]!.witnessUtxo!.amount + d }; });
+    expect(() => rebuildMetadata(amount(-1_000n), s.key, s.own, CHANGE_INDEX, s.prevTxHex)).toThrow(/amount/);
+    expect(() => rebuildMetadata(amount(1_000n), s.key, s.own, CHANGE_INDEX, s.prevTxHex)).toThrow(/amount/);
+    expect(() => rebuildMetadata(s.proposal, s.key, s.own.map(o => ({ ...o, value: o.value + 1 })), CHANGE_INDEX, s.prevTxHex)).toThrow(/amount/);
+  });
+
+  it("adds witnessUtxo to a legacy P2PKH recipient input only from nonWitnessUtxo, never as witnessUtxo", () => {
+    const s = scenario("p2wpkh");
+    const legacy = btc.p2pkh(RMASTER.derive("m/44'/1'/0'/0/0").publicKey!, NET);
+    const lf = funding(legacy.address!, R_VALUE, 60);
+    const swapped = rawEdit(s.proposal, r => {
+      r.global.unsignedTx!.inputs[1]!.txid = hexToBytes(lf.txid);
+      r.inputs[1] = {
+        nonWitnessUtxo: btc.RawTx.decode(hexToBytes(lf.hex)) as unknown as typeof r.inputs[number]["nonWitnessUtxo"],
+        finalScriptSig: new Uint8Array([0x51]),
+      };
+    });
+    const t = fromB64(rebuildMetadata(swapped, s.key, s.own, CHANGE_INDEX, s.prevTxHex));
+    expect(t.getInput(1).witnessUtxo).toBeUndefined();
+    expect(t.getInput(1).nonWitnessUtxo).toBeDefined();
+    const noData = rawEdit(swapped, r => { delete r.inputs[1]!.nonWitnessUtxo; r.inputs[1]!.witnessUtxo = { script: legacy.script, amount: BigInt(R_VALUE) }; });
+    expect(() => rebuildMetadata(noData, s.key, s.own, CHANGE_INDEX, s.prevTxHex)).toThrow(/UTXO/);
+  });
+
   it("refuses a proposal missing an own input or the change", () => {
     const s = scenario("p2wpkh");
-    const extra: OwnInput = { outpoint: `${"ab".repeat(32)}:0`, chain: 0, index: 9 };
+    const extra: OwnInput = { outpoint: `${"ab".repeat(32)}:0`, chain: 0, index: 9, value: 1_000 };
     expect(() => rebuildMetadata(s.proposal, s.key, [...s.own, extra], CHANGE_INDEX, s.prevTxHex)).toThrow();
     expect(() => rebuildMetadata(s.proposal, s.key, s.own, CHANGE_INDEX + 1, s.prevTxHex)).toThrow();
   });
@@ -346,6 +372,36 @@ describe("checkSign2", () => {
     const full = checkSign2(rebuilt, b64, s.ownSet, "testnet4");
     expect(full.ok).toBe(true);
     expect(checkSign2(rebuilt, dropped, s.ownSet, "testnet4")).toEqual(full);
+  });
+
+  it("ignores altered recipient finals in the returned copy: the proposal's win", () => {
+    const s = scenario("p2wpkh");
+    const { rebuilt, b64 } = signRebuilt(s);
+    const full = checkSign2(rebuilt, b64, s.ownSet, "testnet4");
+    expect(full.ok).toBe(true);
+    const altered = rawEdit(b64, r => {
+      const w = r.inputs[1]!.finalScriptWitness!.map(x => Uint8Array.from(x));
+      w[0]![10]! ^= 1;
+      r.inputs[1]!.finalScriptWitness = w;
+    });
+    expect(checkSign2(rebuilt, altered, s.ownSet, "testnet4")).toEqual(full);
+  });
+
+  it("refuses an own input with an extra witness element", () => {
+    const s = scenario("p2wpkh");
+    const { rebuilt, signed } = signRebuilt(s);
+    signed.finalizeIdx(0);
+    const extra = rawEdit(toBase64(signed.toPSBT()), r => {
+      r.inputs[0]!.finalScriptWitness = [...r.inputs[0]!.finalScriptWitness!.map(x => Uint8Array.from(x)), new Uint8Array([1])];
+    });
+    expect(checkSign2(rebuilt, extra, s.ownSet, "testnet4")).toEqual({ ok: false, diffs: ["unsigned-own-input"] });
+  });
+
+  it("refuses when the proposal lacks a prevout, whatever the returned copy carries", () => {
+    const s = scenario("p2wpkh");
+    const { rebuilt, b64 } = signRebuilt(s);
+    const bare = rawEdit(rebuilt, r => { delete r.inputs[0]!.witnessUtxo; delete r.inputs[0]!.nonWitnessUtxo; });
+    expect(checkSign2(bare, b64, s.ownSet, "testnet4")).toEqual({ ok: false, diffs: ["inputs"] });
   });
 
   it("refuses a tampered output, an extra input, reordered own inputs, other locktime/version/sequence", () => {
