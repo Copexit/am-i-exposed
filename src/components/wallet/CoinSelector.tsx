@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   adviseCoinSelection,
@@ -30,7 +30,11 @@ import { SEVERITY_STYLES } from "@/components/findingCardConstants";
 import { HintChip } from "./HintChip";
 import { LabelTagChip, LabelText } from "./WalletLabels";
 import { parseMaxAbsorb, useCoinControl, type CoinControl } from "./useCoinControl";
-import { AlertTriangle, Check, Info, X } from "lucide-react";
+import { AlertTriangle, Check, Info, Send, X } from "lucide-react";
+import type { ScriptType } from "@/lib/bitcoin/descriptor";
+import { walletKey } from "@/lib/wallet/psbt-builder";
+
+const CreateTxDialog = lazy(() => import("./CreateTxDialog").then(m => ({ default: m.CreateTxDialog })));
 
 export const FIELD = "w-full h-10 bg-surface-inset border border-card-border rounded-lg px-3 text-sm text-foreground num placeholder:text-faint focus:border-bitcoin/50 focus-visible:outline-none transition-colors";
 
@@ -57,8 +61,18 @@ interface Submitted {
   history: RecipientHistory | null;
 }
 
-export function CoinSelector({ utxos, control, history }: {
+/** What creating a transaction needs: the wallet as scanned, and where the signed copy goes. */
+export interface SpendWallet {
+  query: string;
+  scriptType: ScriptType;
+  /** Opens the signed PSBT in the normal scan (Before you send, Broadcast) */
+  onSigned: (payload: string) => void;
+}
+
+export function CoinSelector({ utxos, control, history, spend }: {
   utxos: CoinSelectionInput[];
+  /** Absent: plans only, no "Create transaction" */
+  spend?: SpendWallet;
   /** Shared with the UTXO list (manual selection, criterion, URL); a selector on its own keeps its own */
   control?: CoinControl;
   /** The wallet's scan: checked locally for the recipient address (rule 1, rule 6) */
@@ -78,6 +92,13 @@ export function CoinSelector({ utxos, control, history }: {
   const [reuse, setReuse] = useState<{ address: string; state: "loading" | "used" | "unused" | "error" } | null>(null);
   const reuseState = reuse?.address === recipient ? reuse.state : null;
   const host = apiHost(config.mempoolBaseUrl);
+  /** Single-sig wallets only: a multisig or unparsable input cannot build a PSBT here */
+  const singleSig = useMemo(() => { if (!spend) return false; try { walletKey(spend.query, spend.scriptType); return true; } catch { return false; } }, [spend]);
+  /** The plan being turned into a transaction, with the inputs it was computed for (a snapshot: a refresh does not change it) */
+  const [creating, setCreating] = useState<{ plan: CoinSelectionPlan; recipient: string; amount: number; feeRate: number } | null>(null);
+  /** The form still says what the plans were computed for */
+  const formNow = parseInputs(c.amount, c.feeRate);
+  const formMatches = submitted !== null && submitted.recipient === recipient && submitted.amount === formNow.amount && submitted.feeRate === formNow.feeRate;
 
   function checkReuse() {
     const address = recipient;
@@ -167,6 +188,21 @@ export function CoinSelector({ utxos, control, history }: {
 
   return (
     <div className="space-y-5" data-testid="coin-selector">
+      {creating && spend && history && (
+        <Suspense fallback={null}>
+          <CreateTxDialog
+            plan={creating.plan}
+            recipient={creating.recipient}
+            amount={creating.amount}
+            feeRate={creating.feeRate}
+            query={spend.query}
+            scriptType={spend.scriptType}
+            infos={history}
+            onSigned={spend.onSigned}
+            onClose={() => setCreating(null)}
+          />
+        </Suspense>
+      )}
       {/* Inputs and button share one grid row aligned to the end, so a wrapped label never shifts them. */}
       <form onSubmit={handleSubmit} className="grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,9rem)_minmax(0,11rem)_auto] items-end gap-3">
         <div className="min-w-0 col-span-2 sm:col-span-4 space-y-1.5">
@@ -323,6 +359,16 @@ export function CoinSelector({ utxos, control, history }: {
                 leastChange={c.criterion === "privacy" && i === 0 && leastChange && leastChange.change < plan.change
                   ? { plan: leastChange, show: () => c.setCriterion("least-change") } : undefined}
                 mine={mine ? { rank: mineRank + 1, of: entries.length, criterion: criterionLabel(c.criterion) } : undefined}
+                create={spend ? {
+                  blocked: !singleSig
+                    ? t("wallet.psbt.blockedMultisig", { defaultValue: "Creating transactions works for single-signature wallets for now." })
+                    : !submitted?.recipient
+                      ? t("wallet.psbt.blockedRecipient", { defaultValue: "Enter the recipient address above and suggest a selection to create this transaction." })
+                      : !formMatches
+                        ? t("wallet.psbt.blockedStale", { defaultValue: "The recipient, amount or fee rate changed. Suggest a selection again to create the transaction." })
+                        : null,
+                  onCreate: () => { if (submitted?.recipient) setCreating({ plan, recipient: submitted.recipient, amount: submitted.amount, feeRate: submitted.feeRate }); },
+                } : undefined}
               />
             );
           })}
@@ -537,7 +583,7 @@ function DecisionPath({ plan }: { plan: CoinSelectionPlan }) {
   );
 }
 
-function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, ref }: {
+function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, create, ref }: {
   plan: CoinSelectionPlan;
   /** Max extra fee: caps the round-change nudge */
   maxAbsorb: number;
@@ -546,6 +592,8 @@ function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, ref }: {
   leastChange?: { plan: CoinSelectionPlan; show: () => void };
   /** The user's own selection, with its rank under the current criterion */
   mine?: { rank: number; of: number; criterion: string };
+  /** "Create transaction": blocked carries the reason it is not available */
+  create?: { blocked: string | null; onCreate: () => void };
   ref?: React.Ref<HTMLElement>;
 }) {
   const { t } = useTranslation();
@@ -661,6 +709,21 @@ function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, ref }: {
       <DecisionPath plan={plan} />
       <PlanRules plan={plan} />
       <PlanWarnings plan={plan} />
+      {create && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+          <button
+            type="button"
+            data-testid="plan-create-tx"
+            onClick={create.onCreate}
+            disabled={create.blocked !== null}
+            className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg bg-bitcoin/90 hover:bg-bitcoin text-black text-sm font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-default"
+          >
+            <Send size={15} aria-hidden="true" />
+            {t("wallet.psbt.create", { defaultValue: "Create transaction" })}
+          </button>
+          {create.blocked && <span className="text-[13px] text-muted">{create.blocked}</span>}
+        </div>
+      )}
     </section>
   );
 }

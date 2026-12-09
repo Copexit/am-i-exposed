@@ -1,0 +1,134 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import * as btc from "@scure/btc-signer";
+import { HDKey } from "@scure/bip32";
+import { bytesToHex } from "@/lib/bitcoin/hex";
+import type { CoinSelectionPlan } from "@/lib/analysis/coin-selection";
+import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
+
+vi.mock("react-i18next", async () => {
+  const en = (await import("../../../../public/locales/en/common.json")).default as Record<string, string>;
+  const t = (k: string, o: Record<string, unknown> = {}) =>
+    (en[k] ?? (typeof o.defaultValue === "string" ? o.defaultValue : k)).replace(/\{\{(\w+)\}\}/g, (raw, name: string) => (name in o ? String(o[name]) : raw));
+  return { useTranslation: () => ({ t, i18n: { language: "en" } }) };
+});
+vi.mock("@/context/NetworkContext", () => ({
+  useNetwork: () => ({ network: "signet", config: { mempoolBaseUrl: "https://mempool.space/signet/api" }, apiReady: true }),
+}));
+
+// Test-only master key: plays the hardware signer.
+const MASTER = HDKey.fromMasterSeed(new Uint8Array(32).fill(9));
+const FP = MASTER.fingerprint.toString(16).padStart(8, "0");
+const ACCOUNT = MASTER.derive("m/84'/1'/0'");
+const TPUB = new HDKey({ versions: { public: 0x043587cf, private: 0x04358394 }, publicKey: ACCOUNT.publicKey!, chainCode: ACCOUNT.chainCode!, depth: 3, index: ACCOUNT.index, parentFingerprint: ACCOUNT.parentFingerprint }).publicExtendedKey;
+const NET = btc.TEST_NETWORK;
+const addr = (chain: number, i: number) => btc.p2wpkh(ACCOUNT.deriveChild(chain).deriveChild(i).publicKey!, NET).address!;
+
+const fundTx = new btc.Transaction({ allowUnknownInputs: true });
+fundTx.addOutputAddress(addr(0, 0), 100_000n, NET);
+fundTx.addInput({ txid: new Uint8Array(32).fill(1), index: 0, finalScriptSig: new Uint8Array([0x51]) });
+const FUND_HEX = bytesToHex(fundTx.toBytes(true, false));
+const FUND_ID = btc.Transaction.fromRaw(fundTx.toBytes(true, false), { allowUnknownInputs: true }).id;
+
+const getAddressUtxos = vi.fn(async () => [{ txid: FUND_ID, vout: 0, value: 100_000, status: { confirmed: true } }]);
+const getRecommendedFees = vi.fn(async () => ({ fastestFee: 10 }));
+/** Change address #1 was used by another wallet since the scan */
+const getAddress = vi.fn(async (a: string) => ({ chain_stats: { tx_count: a === addr(1, 1) ? 1 : 0 }, mempool_stats: { tx_count: 0 } }));
+vi.mock("@/lib/api/client", () => ({
+  createApiClient: () => ({ getRecommendedFees, getAddressUtxos, getTxHex: async () => FUND_HEX, getAddress }),
+}));
+vi.mock("@/hooks/useWalletAnalysis", () => ({ fetchTipHeight: async () => 250_000 }));
+
+import { CreateTxDialog } from "../CreateTxDialog";
+
+afterEach(cleanup);
+
+const RECIPIENT = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
+const plan = {
+  selected: [{ utxo: { txid: FUND_ID, vout: 0, value: 100_000, status: { confirmed: true } }, address: addr(0, 0), hints: [] }],
+  inputTotal: 100_000, paymentAmount: 60_000, fee: 1_410, change: 38_590, absorbed: 0, absorbsChange: false,
+} as unknown as CoinSelectionPlan;
+const info = (chain: 0 | 1, index: number, txs: number) => ({
+  derived: { path: `${chain}/${index}`, address: addr(chain, index), isChange: chain === 1, index },
+  addressData: { chain_stats: { tx_count: txs }, mempool_stats: { tx_count: 0 } }, txs: [], utxos: [],
+}) as unknown as WalletAddressInfo;
+const infos = [info(0, 0, 1), info(1, 0, 2), info(1, 1, 0)];
+
+function open(query: string, onSigned = vi.fn()) {
+  render(<CreateTxDialog plan={plan} recipient={RECIPIENT} amount={60_000} feeRate={10} query={query} scriptType="p2wpkh" infos={infos} onSigned={onSigned} onClose={() => {}} />);
+  return onSigned;
+}
+
+async function clickBuild() {
+  const build = screen.getByTestId("create-tx-build") as HTMLButtonElement;
+  await waitFor(() => expect(build.disabled).toBe(false));
+  fireEvent.click(build);
+}
+
+async function buildAndCopy(): Promise<string> {
+  await clickBuild();
+  await screen.findByTestId("psbt-tab-copy");
+  fireEvent.click(screen.getByTestId("psbt-tab-copy"));
+  return (screen.getByLabelText("PSBT (base64)") as HTMLTextAreaElement).value;
+}
+
+describe("CreateTxDialog", () => {
+  it("reviews, builds, and accepts only the signed copy of the same transaction", async () => {
+    const onSigned = open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
+    expect(screen.getByTestId("create-tx-recipient").textContent).toBe(RECIPIENT);
+    // Change goes to the first unused change address (#0 is used)
+    expect(screen.getByText("38,590 sats to change address #1")).toBeTruthy();
+    expect(screen.queryByTestId("create-tx-fingerprint")).toBeNull();
+
+    const b64 = await buildAndCopy();
+    const unsigned = btc.Transaction.fromPSBT(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
+    expect(unsigned.fee).toBe(1_410n);
+    // #1 turned out used on the backend: change goes to #2
+    const outs = Array.from({ length: unsigned.outputsLength }, (_, i) => unsigned.getOutput(i));
+    expect(outs.some(o => bytesToHex(o.script!) === bytesToHex(btc.p2wpkh(ACCOUNT.deriveChild(1).deriveChild(2).publicKey!, NET).script))).toBe(true);
+
+    // The unsigned copy: not signed yet
+    fireEvent.change(screen.getByTestId("psbt-signed-input"), { target: { value: b64 } });
+    fireEvent.click(screen.getByTestId("psbt-check"));
+    expect(await screen.findByText(/not fully signed yet/)).toBeTruthy();
+
+    // Signed by the "device": matches, and goes on to the normal analysis and broadcast
+    const signed = btc.Transaction.fromPSBT(unsigned.toPSBT());
+    signed.sign(MASTER as unknown as Parameters<btc.Transaction["sign"]>[0]);
+    const signedB64 = btoa(String.fromCharCode(...signed.toPSBT()));
+    fireEvent.change(screen.getByTestId("psbt-signed-input"), { target: { value: signedB64 } });
+    fireEvent.click(screen.getByTestId("psbt-check"));
+    fireEvent.click(await screen.findByTestId("psbt-continue"));
+    expect(onSigned).toHaveBeenCalledWith(signedB64);
+  });
+
+  it("asks for the master fingerprint of a bare xpub, with the guessed path editable", async () => {
+    open(TPUB);
+    expect((screen.getByTestId("create-tx-path") as HTMLInputElement).value).toBe("m/84'/1'/0'");
+    const build = screen.getByTestId("create-tx-build") as HTMLButtonElement;
+    expect(build.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId("create-tx-fingerprint"), { target: { value: FP } });
+    await waitFor(() => expect(build.disabled).toBe(false));
+    const b64 = await buildAndCopy();
+    const signed = btc.Transaction.fromPSBT(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
+    expect(signed.sign(MASTER as unknown as Parameters<btc.Transaction["sign"]>[0])).toBe(1);
+  });
+
+  it("stops when a coin was spent since the scan", async () => {
+    getAddressUtxos.mockResolvedValueOnce([]);
+    open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
+    await clickBuild();
+    expect(await screen.findByText(/was spent or changed since the scan/)).toBeTruthy();
+  });
+
+  it("needs a confirm when the fee rate cannot be compared, and again when the warnings change", async () => {
+    getRecommendedFees.mockRejectedValueOnce(new Error("offline"));
+    open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
+    expect(await screen.findByText(/could not be compared/)).toBeTruthy();
+    const build = screen.getByTestId("create-tx-build") as HTMLButtonElement;
+    expect(build.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("create-tx-confirm"));
+    expect(build.disabled).toBe(false);
+  });
+});
