@@ -7,6 +7,8 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-09
+
 ### Added
 
 **Create the transaction the Coin Selection Advisor suggests.** Pick a plan (or your own coin selection), press **Create transaction**, sign it on your hardware wallet, and bring it back to broadcast. On the website, the desktop apps and Android.
