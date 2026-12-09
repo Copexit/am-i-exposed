@@ -34,6 +34,8 @@ export interface WalletKey {
   fingerprint: string | null;
   /** Account path as "m/84'/0'/0'"; null when unknown */
   accountPath: string | null;
+  /** The path is the standard one guessed from the key depth and type, not given by a key origin */
+  accountPathGuessed: boolean;
 }
 
 /** The wallet as scanned (its input string and the script type it was scanned as). */
@@ -45,6 +47,7 @@ export function walletKey(query: string, scriptType: ScriptType): WalletKey {
     network: parsed.network,
     fingerprint: parsed.fingerprint ?? null,
     accountPath: accountPathOf(parsed) ?? null,
+    accountPathGuessed: !parsed.origin,
   };
 }
 
@@ -92,7 +95,10 @@ export interface DraftCoin {
 }
 
 export interface DraftOutput {
+  /** Canonical (lowercase bech32) address, for display */
   address: string;
+  /** Output script, hex: what the signed copy is compared with */
+  script: string;
   value: number;
   /** Change back to this wallet, with its chain index */
   changeIndex?: number;
@@ -156,7 +162,8 @@ export function antiSnipingLockTime(tip: number, random: (n: number) => number =
 /** Smallest output a node relays without the dust rule (3 sat/vB of spend + output cost, rounded as Core). */
 export function dustLimit(address: string): number {
   if (/^(bc1p|tb1p|bcrt1p)/i.test(address)) return 330;
-  if (/^(bc1q|tb1q|bcrt1q)/i.test(address)) return 294;
+  // v0: P2WPKH (42-44 characters) 294, P2WSH (62-64) 330
+  if (/^(bc1q|tb1q|bcrt1q)/i.test(address)) return address.length > 50 ? 330 : 294;
   if (/^[3H2]/.test(address)) return 540;
   return 546;
 }
@@ -171,8 +178,10 @@ export function buildPsbt(req: BuildRequest): { psbt: Uint8Array; draft: Draft }
   const account = parsePath(req.accountPath ?? key.accountPath ?? "");
   if (!account || account.length !== key.hdKey.depth) throw new PsbtBuildError("bad-path");
 
-  try { btc.Address(net).decode(recipient); } catch { throw new PsbtBuildError("recipient"); }
-  if (amount < dustLimit(recipient)) throw new PsbtBuildError("dust", "payment");
+  let payTo: string;
+  try { payTo = btc.Address(net).encode(btc.Address(net).decode(recipient.trim())); } catch { throw new PsbtBuildError("recipient"); }
+  if (amount < dustLimit(payTo)) throw new PsbtBuildError("dust", "payment");
+  const scriptOf = (address: string) => bytesToHex(btc.OutScript.encode(btc.Address(net).decode(address)));
 
   const inputTotal = req.coins.reduce((s, c) => s + c.value, 0);
   const changeValue = change?.value ?? 0;
@@ -212,11 +221,11 @@ export function buildPsbt(req: BuildRequest): { psbt: Uint8Array; draft: Draft }
     });
   }
 
-  const outputs: DraftOutput[] = [{ address: recipient, value: amount }];
+  const outputs: DraftOutput[] = [{ address: payTo, script: scriptOf(payTo), value: amount }];
   if (change) {
     const { pay } = payment(key, 1, change.index);
     if (change.value < dustLimit(pay.address!)) throw new PsbtBuildError("dust", "change");
-    outputs.push({ address: pay.address!, value: change.value, changeIndex: change.index });
+    outputs.push({ address: pay.address!, script: bytesToHex(pay.script), value: change.value, changeIndex: change.index });
   }
   const ordered = shuffle(outputs, random);
   for (const o of ordered) {
@@ -254,6 +263,13 @@ export function buildPsbt(req: BuildRequest): { psbt: Uint8Array; draft: Draft }
 // ---------- Change address ----------
 
 /** Next change index: one past the highest change address used on chain (or in the mempool) or reserved by an earlier draft. */
+/** Unused change addresses a wallet may have in a row and still be found by a rescan (the common default gap). */
+export const CHANGE_GAP = 20;
+
+/**
+ * Reservations past the gap are ignored, so a session of abandoned drafts never pushes
+ * change beyond what this app's rescan or another wallet with the default gap would find.
+ */
 export function nextChangeIndex(infos: readonly WalletAddressInfo[], reserved: readonly number[] = []): number {
   let max = -1;
   for (const i of infos) {
@@ -262,7 +278,8 @@ export function nextChangeIndex(infos: readonly WalletAddressInfo[], reserved: r
     const used = d ? d.chain_stats.tx_count + d.mempool_stats.tx_count > 0 : i.txs.length > 0;
     if (used) max = Math.max(max, i.derived.index);
   }
-  for (const r of reserved) max = Math.max(max, r);
+  const used = max;
+  for (const r of reserved) if (r < used + CHANGE_GAP) max = Math.max(max, r);
   return max + 1;
 }
 
@@ -270,7 +287,10 @@ export function nextChangeIndex(infos: readonly WalletAddressInfo[], reserved: r
 export const changeAddress = (key: WalletKey, index: number) => payment(key, 1, index).pay.address!;
 
 /** Whether an address belongs to this wallet within the scanned addresses. */
-export const isOwnAddress = (infos: readonly WalletAddressInfo[], address: string) => infos.some(i => i.derived.address === address);
+export const isOwnAddress = (infos: readonly WalletAddressInfo[], address: string) => {
+  const a = address.trim().toLowerCase();
+  return infos.some(i => i.derived.address.toLowerCase() === a);
+};
 
 /**
  * Change indexes handed to drafts in this session, per wallet: two drafts never
@@ -327,11 +347,13 @@ export function matchSigned(draft: Draft, signed: string, network: BitcoinNetwor
   } else {
     for (let i = 0; i < tx.outputsLength; i++) {
       const o = tx.getOutput(i);
-      let address = "?";
-      try { address = btc.Address(net).encode(btc.OutScript.decode(o.script!)); } catch { /* non-standard script */ }
       const value = Number(o.amount);
       const exp = draft.outputs[i]!;
-      if (address !== exp.address || value !== exp.value) out.push({ kind: "output", index: i, expected: exp, got: { address, value } });
+      if (!o.script || bytesToHex(o.script) !== exp.script || value !== exp.value) {
+        let address = "?";
+        try { address = btc.Address(net).encode(btc.OutScript.decode(o.script!)); } catch { /* non-standard script */ }
+        out.push({ kind: "output", index: i, expected: exp, got: { address, value } });
+      }
     }
   }
   if (tx.lockTime !== draft.lockTime) out.push({ kind: "locktime", expected: draft.lockTime, got: tx.lockTime });

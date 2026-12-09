@@ -4144,5 +4144,8 @@
   "wallet.psbt.step.review": "Revisar",
   "wallet.psbt.step.sign": "Firmar",
   "wallet.psbt.step.broadcast": "Emitir",
-  "wallet.psbt.diffOutput": "Salida {{n}}: {{got}} en lugar de {{expected}}"
+  "wallet.psbt.diffOutput": "Salida {{n}}: {{got}} en lugar de {{expected}}",
+  "wallet.psbt.warnFeeUnknown": "No se pudo comparar la tasa de comisión con una estimación actual del servidor.",
+  "wallet.psbt.pathGuessed": "La ruta estándar para este tipo de clave. Cámbiala si el firmante usa otra ruta de cuenta.",
+  "wallet.psbt.blockedStale": "El destinatario, el importe o la tasa de comisión han cambiado. Vuelve a sugerir una selección para crear la transacción."
 }

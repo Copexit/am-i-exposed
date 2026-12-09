@@ -22,7 +22,7 @@ import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import { parseLocalTx } from "@/lib/input/local-tx";
 import { bbqrPsbt, urPsbt } from "@/lib/input/qr-export";
 import {
-  antiSnipingLockTime, buildPsbt, changeAddress, freshCoins, isFingerprint, isOwnAddress, matchSigned, nextChangeIndex, parsePath,
+  antiSnipingLockTime, buildPsbt, CHANGE_GAP, changeAddress, freshCoins, isFingerprint, isOwnAddress, matchSigned, nextChangeIndex, parsePath,
   PsbtBuildError, reserveChange, reservedChange, StaleCoinsError, toBase64, walletKey, type Draft, type Mismatch,
 } from "@/lib/wallet/psbt-builder";
 import { InputExtras } from "@/components/InputExtras";
@@ -69,19 +69,28 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
   const [error, setError] = useState<string | null>(null);
   const [built, setBuilt] = useState<Built | null>(null);
   const [exported, setExported] = useState(false);
-  const [fastest, setFastest] = useState<number | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
+  /** Fastest fee estimate: null while it loads, "failed" when the backend gave none */
+  const [fastest, setFastest] = useState<number | "failed" | null>(null);
+  const [confirmed, setConfirmed] = useState<string | null>(null);
   const sats = t("common.sats", { defaultValue: "sats" });
-  const markExported = useCallback(() => setExported(true), []);
+  // A change index is taken only once its PSBT left the app, so abandoned drafts reserve nothing.
+  const reservedFor = useRef<Built | null>(null);
+  const markExported = useCallback(() => {
+    setExported(true);
+    if (built && built.changeIndex !== null && reservedFor.current !== built) { reservedFor.current = built; reserveChange(key, built.changeIndex); }
+  }, [built, key]);
 
   useFocusTrap(dialogRef, true);
   useEffect(() => { dialogRef.current?.focus(); }, []);
 
+  // Once per backend (the config object itself may change identity on any render)
+  const configRef = useRef(config);
+  useEffect(() => { configRef.current = config; });
   useEffect(() => {
     let live = true;
-    createApiClient(config).getRecommendedFees().then(f => { if (live) setFastest(f.fastestFee); }, () => {});
+    createApiClient(configRef.current).getRecommendedFees().then(f => { if (live) setFastest(f.fastestFee > 0 ? f.fastestFee : "failed"); }, () => { if (live) setFastest("failed"); });
     return () => { live = false; };
-  }, [config]);
+  }, [config.mempoolBaseUrl]);
 
   const close = useCallback(async () => {
     if (exported && !(await confirmDialog(
@@ -100,9 +109,13 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
   const changeIndexPreview = plan.change > 0 ? nextChangeIndex(infos, reservedChange(key)) : null;
   const fpOk = isFingerprint(fingerprint);
   const pathOk = (() => { const p = parsePath(accountPath); return p !== null && p.length === key.hdKey.depth; })();
+  /** The path field shows when the path was guessed, is missing, or does not fit the key */
+  const [askPath] = useState(() => !key.fingerprint || key.accountPathGuessed || !key.accountPath || !pathOk);
 
   const warnings = [
-    fastest !== null && feeRate > HIGH_FEE_FACTOR * fastest
+    fastest === "failed"
+      ? t("wallet.psbt.warnFeeUnknown", { defaultValue: "The fee rate could not be compared with a current estimate from the backend." }) : null,
+    typeof fastest === "number" && feeRate > HIGH_FEE_FACTOR * fastest
       ? t("wallet.psbt.warnFeeRate", { rate: fmtN(feeRate), factor: (feeRate / fastest).toFixed(1), defaultValue: "The fee rate ({{rate}} sat/vB) is {{factor}}x the fastest estimate." }) : null,
     plan.fee > HIGH_FEE_SHARE * amount
       ? t("wallet.psbt.warnFeeShare", { percent: ((plan.fee / amount) * 100).toFixed(1), defaultValue: "The fee is {{percent}}% of the amount sent." }) : null,
@@ -111,6 +124,9 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
     plan.selected.some(c => c.frozen)
       ? t("wallet.psbt.warnFrozen", { defaultValue: "A frozen coin is included." }) : null,
   ].filter((w): w is string => w !== null);
+  // The confirm covers exactly the warnings shown when it was ticked
+  const warningsKey = warnings.join("\n");
+  const warningsOk = warnings.length === 0 || confirmed === warningsKey;
 
   async function create() {
     setBusy(true);
@@ -127,13 +143,17 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
         fetchTipHeight(config.mempoolBaseUrl, AbortSignal.timeout(30_000)),
       ]);
       if (tip === null) throw new Error("tip");
-      const changeIndex = plan.change > 0 ? nextChangeIndex(infos, reservedChange(key)) : null;
+      let changeIndex = plan.change > 0 ? nextChangeIndex(infos, reservedChange(key)) : null;
+      // Another wallet on the same key may have used the next change address since the scan.
+      for (let n = 0; changeIndex !== null && n < CHANGE_GAP; n++, changeIndex++) {
+        const a = await fresh.getAddress(changeAddress(key, changeIndex));
+        if (a.chain_stats.tx_count + a.mempool_stats.tx_count === 0) break;
+      }
       const { psbt, draft } = buildPsbt({
         key, fingerprint, accountPath, coins: withPrev, recipient, amount,
         change: changeIndex === null ? null : { value: plan.change, index: changeIndex },
         fee: plan.fee, lockTime: antiSnipingLockTime(tip),
       });
-      if (changeIndex !== null) reserveChange(key, changeIndex);
       setBuilt({ psbt, draft, changeIndex, changeAddr: changeIndex === null ? null : changeAddress(key, changeIndex) });
       setStep("sign");
     } catch (e) {
@@ -203,7 +223,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
               </dl>
               <p className="text-[13px] text-muted">{t("wallet.psbt.rbfNote", { defaultValue: "Replace-by-fee is on, so the fee can be raised later. Inputs and outputs are put in random order." })}</p>
 
-              {(!key.fingerprint || !key.accountPath) && (
+              {(!key.fingerprint || askPath) && (
                 <fieldset className="space-y-3 rounded-lg border border-hairline-strong p-4">
                   <legend className="px-1 text-[13px] font-medium text-foreground">{t("wallet.psbt.originTitle", { defaultValue: "Key origin for the signer" })}</legend>
                   <p className="text-[13px] text-muted leading-relaxed">{t("wallet.psbt.originHelp", { defaultValue: "This wallet was imported without its master fingerprint, which the signer needs to recognize its coins. Sparrow shows it under Settings (Master fingerprint); hardware wallets show it on their wallet info screen. Importing a descriptor or a wallet export file avoids this step." })}</p>
@@ -214,11 +234,16 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
                         className="w-full h-10 bg-surface-inset border border-card-border rounded-lg px-3 font-mono text-sm text-foreground focus:border-bitcoin/50 focus-visible:outline-none" aria-invalid={fingerprint !== "" && !fpOk} />
                     </label>
                   )}
-                  {!key.accountPath && (
+                  {askPath && (
                     <label className="block space-y-1">
                       <span className="text-[13px] text-muted">{t("wallet.psbt.accountPath", { defaultValue: "Account path" })}</span>
-                      <input value={accountPath} onChange={e => setAccountPath(e.target.value.trim())} spellCheck={false} autoComplete="off" placeholder="m/84'/0'/0'"
-                        className="w-full h-10 bg-surface-inset border border-card-border rounded-lg px-3 font-mono text-sm text-foreground focus:border-bitcoin/50 focus-visible:outline-none" aria-invalid={accountPath !== "" && !pathOk} />
+                      <input value={accountPath} onChange={e => setAccountPath(e.target.value.trim())} spellCheck={false} autoComplete="off" placeholder="m/84'/0'/0'" data-testid="create-tx-path"
+                        className="w-full h-10 bg-surface-inset border border-card-border rounded-lg px-3 font-mono text-sm text-foreground focus:border-bitcoin/50 focus-visible:outline-none" aria-invalid={!pathOk} />
+                      <span className={`block text-[12px] ${pathOk ? "text-muted" : "text-severity-critical"}`}>
+                        {pathOk
+                          ? t("wallet.psbt.pathGuessed", { defaultValue: "The standard path for this key type. Change it if the signer uses another account path." })
+                          : t("wallet.psbt.err.bad-path", { defaultValue: ERR_EN["bad-path"] })}
+                      </span>
                     </label>
                   )}
                 </fieldset>
@@ -232,7 +257,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
                     ))}
                   </ul>
                   <label className="flex items-center gap-2 text-foreground cursor-pointer min-h-[44px]">
-                    <input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} className="accent-bitcoin size-4" />
+                    <input type="checkbox" checked={warningsOk} onChange={e => setConfirmed(e.target.checked ? warningsKey : null)} className="accent-bitcoin size-4" data-testid="create-tx-confirm" />
                     {t("wallet.psbt.confirmWarnings", { defaultValue: "I checked this and want to continue" })}
                   </label>
                 </div>
@@ -246,7 +271,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
                   type="button"
                   data-testid="create-tx-build"
                   onClick={() => void create()}
-                  disabled={busy || !fpOk || !pathOk || (warnings.length > 0 && !confirmed)}
+                  disabled={busy || fastest === null || !fpOk || !pathOk || !warningsOk}
                   className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-bitcoin/90 hover:bg-bitcoin text-black font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-default"
                 >
                   {busy && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
@@ -255,7 +280,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
               </div>
             </>
           ) : built && (
-            <SignStep built={built} recipient={recipient} amount={amount} network={network} onExported={markExported} onSigned={(payload) => { onSigned(payload); onClose(); }} />
+            <SignStep built={built} amount={amount} network={network} onExported={markExported} onSigned={(payload) => { onSigned(payload); onClose(); }} />
           )}
         </div>
       </motion.div>
@@ -284,9 +309,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function SignStep({ built, recipient, amount, network, onExported, onSigned }: {
+function SignStep({ built, amount, network, onExported, onSigned }: {
   built: Built;
-  recipient: string;
   amount: number;
   network: BitcoinNetwork;
   onExported: () => void;
@@ -375,7 +399,7 @@ function SignStep({ built, recipient, amount, network, onExported, onSigned }: {
         <p className="text-foreground font-medium">{t("wallet.psbt.verifyTitle", { defaultValue: "Check on the signer before you sign" })}</p>
         <p className="text-muted">
           {t("wallet.psbt.verifyPay", { amount: fmtN(amount), defaultValue: "Pays {{amount}} sats to" })}{" "}
-          <span className="font-mono text-foreground break-all">{recipient}</span>
+          <span className="font-mono text-foreground break-all">{built.draft.outputs.find(o => o.changeIndex === undefined)!.address}</span>
         </p>
         <p className="text-muted num">{t("wallet.psbt.verifyFee", { fee: fmtN(built.draft.fee), defaultValue: "Fee {{fee}} sats" })}</p>
         {built.changeAddr && (

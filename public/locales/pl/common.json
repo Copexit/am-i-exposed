@@ -4404,5 +4404,8 @@
   "wallet.psbt.step.review": "Sprawdź",
   "wallet.psbt.step.sign": "Podpisz",
   "wallet.psbt.step.broadcast": "Rozgłoś",
-  "wallet.psbt.diffOutput": "Wyjście {{n}}: {{got}} zamiast {{expected}}"
+  "wallet.psbt.diffOutput": "Wyjście {{n}}: {{got}} zamiast {{expected}}",
+  "wallet.psbt.warnFeeUnknown": "Nie udało się porównać stawki opłaty z aktualnym szacunkiem serwera.",
+  "wallet.psbt.pathGuessed": "Standardowa ścieżka dla tego typu klucza. Zmień ją, jeśli urządzenie podpisujące używa innej ścieżki konta.",
+  "wallet.psbt.blockedStale": "Zmienił się odbiorca, kwota lub stawka opłaty. Ponownie zasugeruj wybór, aby utworzyć transakcję."
 }

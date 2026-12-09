@@ -4138,5 +4138,8 @@
   "wallet.psbt.step.review": "Review",
   "wallet.psbt.step.sign": "Sign",
   "wallet.psbt.step.broadcast": "Broadcast",
-  "wallet.psbt.diffOutput": "Output {{n}}: {{got}} instead of {{expected}}"
+  "wallet.psbt.diffOutput": "Output {{n}}: {{got}} instead of {{expected}}",
+  "wallet.psbt.warnFeeUnknown": "The fee rate could not be compared with a current estimate from the backend.",
+  "wallet.psbt.pathGuessed": "The standard path for this key type. Change it if the signer uses another account path.",
+  "wallet.psbt.blockedStale": "The recipient, amount or fee rate changed. Suggest a selection again to create the transaction."
 }

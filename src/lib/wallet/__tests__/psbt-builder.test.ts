@@ -6,7 +6,7 @@ import { bytesToHex } from "@/lib/bitcoin/hex";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import { psbtToLocalTx } from "@/lib/input/local-tx";
 import {
-  antiSnipingLockTime, buildPsbt, changeAddress, freshCoins, matchSigned, nextChangeIndex, parsePath,
+  antiSnipingLockTime, buildPsbt, changeAddress, dustLimit, freshCoins, matchSigned, nextChangeIndex, parsePath,
   PsbtBuildError, RBF_SEQUENCE, StaleCoinsError, toBase64, walletKey, type DraftCoin, type WalletKey,
 } from "../psbt-builder";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
@@ -160,6 +160,20 @@ describe("psbt-builder", () => {
     expect(matchSigned(draft, "not a psbt", "testnet")).toEqual([{ kind: "not-psbt" }]);
   });
 
+  it("an uppercase bech32 recipient still matches its signed copy", () => {
+    const { key } = wallet("p2wpkh");
+    const { psbt, draft } = buildPsbt({ key, coins: [coin(key, 0, 0, 10_000, 11)], recipient: RECIPIENT.toUpperCase(), amount: 9_000, change: null, fee: 1_000, lockTime: 1, random: fixed });
+    expect(draft.outputs[0]!.address).toBe(RECIPIENT);
+    const signed = btc.Transaction.fromPSBT(psbt);
+    signed.sign(MASTER as unknown as Parameters<btc.Transaction["sign"]>[0]);
+    expect(matchSigned(draft, toBase64(signed.toPSBT()), "testnet")).toEqual([]);
+  });
+
+  it("uses the P2WSH dust limit for long bech32 v0 addresses", () => {
+    expect(dustLimit("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")).toBe(294);
+    expect(dustLimit("bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3")).toBe(330);
+  });
+
   it("next change index skips used and reserved addresses", () => {
     const info = (index: number, isChange: boolean, txs: number) => ({
       derived: { path: `${isChange ? 1 : 0}/${index}`, address: `a${index}${isChange}`, isChange, index },
@@ -169,6 +183,9 @@ describe("psbt-builder", () => {
     expect(nextChangeIndex(infos)).toBe(5);
     expect(nextChangeIndex(infos, [7])).toBe(8);
     expect(nextChangeIndex([])).toBe(0);
+    // Reservations past the gap (20 after the last used, index 4) are ignored
+    expect(nextChangeIndex(infos, [23])).toBe(24);
+    expect(nextChangeIndex(infos, [24, 30])).toBe(5);
   });
 
   it("anti-fee-sniping locktime is the tip, sometimes a little lower", () => {

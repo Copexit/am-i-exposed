@@ -94,7 +94,11 @@ export function CoinSelector({ utxos, control, history, spend }: {
   const host = apiHost(config.mempoolBaseUrl);
   /** Single-sig wallets only: a multisig or unparsable input cannot build a PSBT here */
   const singleSig = useMemo(() => { if (!spend) return false; try { walletKey(spend.query, spend.scriptType); return true; } catch { return false; } }, [spend]);
-  const [creating, setCreating] = useState<CoinSelectionPlan | null>(null);
+  /** The plan being turned into a transaction, with the inputs it was computed for (a snapshot: a refresh does not change it) */
+  const [creating, setCreating] = useState<{ plan: CoinSelectionPlan; recipient: string; amount: number; feeRate: number } | null>(null);
+  /** The form still says what the plans were computed for */
+  const formNow = parseInputs(c.amount, c.feeRate);
+  const formMatches = submitted !== null && submitted.recipient === recipient && submitted.amount === formNow.amount && submitted.feeRate === formNow.feeRate;
 
   function checkReuse() {
     const address = recipient;
@@ -184,13 +188,13 @@ export function CoinSelector({ utxos, control, history, spend }: {
 
   return (
     <div className="space-y-5" data-testid="coin-selector">
-      {creating && spend && submitted?.recipient && history && (
+      {creating && spend && history && (
         <Suspense fallback={null}>
           <CreateTxDialog
-            plan={creating}
-            recipient={submitted.recipient}
-            amount={submitted.amount}
-            feeRate={submitted.feeRate}
+            plan={creating.plan}
+            recipient={creating.recipient}
+            amount={creating.amount}
+            feeRate={creating.feeRate}
             query={spend.query}
             scriptType={spend.scriptType}
             infos={history}
@@ -360,8 +364,10 @@ export function CoinSelector({ utxos, control, history, spend }: {
                     ? t("wallet.psbt.blockedMultisig", { defaultValue: "Creating transactions works for single-signature wallets for now." })
                     : !submitted?.recipient
                       ? t("wallet.psbt.blockedRecipient", { defaultValue: "Enter the recipient address above and suggest a selection to create this transaction." })
-                      : null,
-                  onCreate: () => setCreating(plan),
+                      : !formMatches
+                        ? t("wallet.psbt.blockedStale", { defaultValue: "The recipient, amount or fee rate changed. Suggest a selection again to create the transaction." })
+                        : null,
+                  onCreate: () => { if (submitted?.recipient) setCreating({ plan, recipient: submitted.recipient, amount: submitted.amount, feeRate: submitted.feeRate }); },
                 } : undefined}
               />
             );

@@ -32,8 +32,11 @@ const FUND_HEX = bytesToHex(fundTx.toBytes(true, false));
 const FUND_ID = btc.Transaction.fromRaw(fundTx.toBytes(true, false), { allowUnknownInputs: true }).id;
 
 const getAddressUtxos = vi.fn(async () => [{ txid: FUND_ID, vout: 0, value: 100_000, status: { confirmed: true } }]);
+const getRecommendedFees = vi.fn(async () => ({ fastestFee: 10 }));
+/** Change address #1 was used by another wallet since the scan */
+const getAddress = vi.fn(async (a: string) => ({ chain_stats: { tx_count: a === addr(1, 1) ? 1 : 0 }, mempool_stats: { tx_count: 0 } }));
 vi.mock("@/lib/api/client", () => ({
-  createApiClient: () => ({ getRecommendedFees: async () => ({ fastestFee: 10 }), getAddressUtxos, getTxHex: async () => FUND_HEX }),
+  createApiClient: () => ({ getRecommendedFees, getAddressUtxos, getTxHex: async () => FUND_HEX, getAddress }),
 }));
 vi.mock("@/hooks/useWalletAnalysis", () => ({ fetchTipHeight: async () => 250_000 }));
 
@@ -57,8 +60,14 @@ function open(query: string, onSigned = vi.fn()) {
   return onSigned;
 }
 
+async function clickBuild() {
+  const build = screen.getByTestId("create-tx-build") as HTMLButtonElement;
+  await waitFor(() => expect(build.disabled).toBe(false));
+  fireEvent.click(build);
+}
+
 async function buildAndCopy(): Promise<string> {
-  fireEvent.click(screen.getByTestId("create-tx-build"));
+  await clickBuild();
   await screen.findByTestId("psbt-tab-copy");
   fireEvent.click(screen.getByTestId("psbt-tab-copy"));
   return (screen.getByLabelText("PSBT (base64)") as HTMLTextAreaElement).value;
@@ -75,6 +84,9 @@ describe("CreateTxDialog", () => {
     const b64 = await buildAndCopy();
     const unsigned = btc.Transaction.fromPSBT(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
     expect(unsigned.fee).toBe(1_410n);
+    // #1 turned out used on the backend: change goes to #2
+    const outs = Array.from({ length: unsigned.outputsLength }, (_, i) => unsigned.getOutput(i));
+    expect(outs.some(o => bytesToHex(o.script!) === bytesToHex(btc.p2wpkh(ACCOUNT.deriveChild(1).deriveChild(2).publicKey!, NET).script))).toBe(true);
 
     // The unsigned copy: not signed yet
     fireEvent.change(screen.getByTestId("psbt-signed-input"), { target: { value: b64 } });
@@ -91,8 +103,9 @@ describe("CreateTxDialog", () => {
     expect(onSigned).toHaveBeenCalledWith(signedB64);
   });
 
-  it("asks for the master fingerprint of a bare xpub before building", async () => {
+  it("asks for the master fingerprint of a bare xpub, with the guessed path editable", async () => {
     open(TPUB);
+    expect((screen.getByTestId("create-tx-path") as HTMLInputElement).value).toBe("m/84'/1'/0'");
     const build = screen.getByTestId("create-tx-build") as HTMLButtonElement;
     expect(build.disabled).toBe(true);
     fireEvent.change(screen.getByTestId("create-tx-fingerprint"), { target: { value: FP } });
@@ -105,7 +118,17 @@ describe("CreateTxDialog", () => {
   it("stops when a coin was spent since the scan", async () => {
     getAddressUtxos.mockResolvedValueOnce([]);
     open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
-    fireEvent.click(screen.getByTestId("create-tx-build"));
+    await clickBuild();
     expect(await screen.findByText(/was spent or changed since the scan/)).toBeTruthy();
+  });
+
+  it("needs a confirm when the fee rate cannot be compared, and again when the warnings change", async () => {
+    getRecommendedFees.mockRejectedValueOnce(new Error("offline"));
+    open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
+    expect(await screen.findByText(/could not be compared/)).toBeTruthy();
+    const build = screen.getByTestId("create-tx-build") as HTMLButtonElement;
+    expect(build.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("create-tx-confirm"));
+    expect(build.disabled).toBe(false);
   });
 });

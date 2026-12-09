@@ -4144,5 +4144,8 @@
   "wallet.psbt.step.review": "Vérifier",
   "wallet.psbt.step.sign": "Signer",
   "wallet.psbt.step.broadcast": "Diffuser",
-  "wallet.psbt.diffOutput": "Sortie {{n}} : {{got}} au lieu de {{expected}}"
+  "wallet.psbt.diffOutput": "Sortie {{n}} : {{got}} au lieu de {{expected}}",
+  "wallet.psbt.warnFeeUnknown": "Le taux de frais n'a pas pu être comparé à une estimation actuelle du serveur.",
+  "wallet.psbt.pathGuessed": "Le chemin standard pour ce type de clé. Modifiez-le si le signataire utilise un autre chemin de compte.",
+  "wallet.psbt.blockedStale": "Le destinataire, le montant ou le taux de frais a changé. Relancez la suggestion de sélection pour créer la transaction."
 }

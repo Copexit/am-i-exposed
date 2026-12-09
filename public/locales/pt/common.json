@@ -4144,5 +4144,8 @@
   "wallet.psbt.step.review": "Revisar",
   "wallet.psbt.step.sign": "Assinar",
   "wallet.psbt.step.broadcast": "Transmitir",
-  "wallet.psbt.diffOutput": "Saída {{n}}: {{got}} em vez de {{expected}}"
+  "wallet.psbt.diffOutput": "Saída {{n}}: {{got}} em vez de {{expected}}",
+  "wallet.psbt.warnFeeUnknown": "Não foi possível comparar a taxa por vB com uma estimativa atual do servidor.",
+  "wallet.psbt.pathGuessed": "O caminho padrão para este tipo de chave. Altere-o se o assinante usar outro caminho de conta.",
+  "wallet.psbt.blockedStale": "O destinatário, o valor ou a taxa por vB mudou. Sugira uma seleção de novo para criar a transação."
 }

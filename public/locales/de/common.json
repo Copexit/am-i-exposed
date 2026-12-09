@@ -4138,5 +4138,8 @@
   "wallet.psbt.step.review": "Prüfen",
   "wallet.psbt.step.sign": "Signieren",
   "wallet.psbt.step.broadcast": "Senden",
-  "wallet.psbt.diffOutput": "Output {{n}}: {{got}} statt {{expected}}"
+  "wallet.psbt.diffOutput": "Output {{n}}: {{got}} statt {{expected}}",
+  "wallet.psbt.warnFeeUnknown": "Die Gebührenrate konnte nicht mit einer aktuellen Schätzung des Backends verglichen werden.",
+  "wallet.psbt.pathGuessed": "Der Standardpfad für diesen Schlüsseltyp. Ändere ihn, wenn der Signierer einen anderen Kontopfad nutzt.",
+  "wallet.psbt.blockedStale": "Empfänger, Betrag oder Gebührenrate haben sich geändert. Lass erneut eine Auswahl vorschlagen, um die Transaktion zu erstellen."
 }
