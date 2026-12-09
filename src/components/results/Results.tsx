@@ -1,5 +1,6 @@
 "use client";
 
+import type { ScanOptions } from "@/lib/analysis/detect-input";
 import { memo, useCallback, useMemo, useState, lazy, Suspense } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -56,7 +57,7 @@ export interface ResultsProps {
   addressUtxos?: MempoolUtxo[] | null;
   txBreakdown: TxAnalysisResult[] | null;
   preSendResult?: PreSendResult | null;
-  onScan: (input: string) => void;
+  onScan: (input: string, opts?: ScanOptions) => void;
   onBack: () => void;
   durationMs?: number | null;
   usdPrice?: number | null;

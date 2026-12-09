@@ -9,7 +9,7 @@ import { ScanHistory } from "@/components/ScanHistory";
 import { EXAMPLES, truncateId } from "@/lib/constants";
 import { getTxHeuristicSteps } from "@/lib/analysis/heuristic-steps";
 import { SelfHostRow } from "./SelfHostRow";
-import { detectInputType, cleanInput } from "@/lib/analysis/detect-input";
+import { detectInputType, cleanInput, type ScanOptions } from "@/lib/analysis/detect-input";
 import { formatBtc, fmtN } from "@/lib/format";
 import { COLORS, LIGHT_PALETTE, hexToRgba } from "@/lib/palette";
 import { usePalette } from "@/hooks/usePalette";
@@ -27,7 +27,7 @@ const DevChainalysisPanel = lazy(() => import("@/components/DevChainalysisPanel"
 const LensExplainer = lazy(() => import("./LensExplainer").then(m => ({ default: m.LensExplainer })));
 
 export interface HomeProps {
-  onSubmit: (input: string) => void;
+  onSubmit: (input: string, opts?: ScanOptions) => void;
   inputRef: RefObject<HTMLInputElement | null>;
   scans: RecentScan[];
   bookmarks: Bookmark[];

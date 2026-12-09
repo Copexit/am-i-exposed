@@ -109,6 +109,11 @@ export interface ScanOptions { pj?: string }
  * (`.../tx/<txid>#pj=1:<in>:<out>`). The claim is not validated here; the
  * card checks it against the tx's input/output counts.
  */
+export function payjoinOptsFor(raw: string, cleaned: string): ScanOptions | undefined {
+  const c = payjoinFromUrl(raw);
+  return c && c.txid === cleaned.toLowerCase() ? { pj: c.pj } : undefined;
+}
+
 export function payjoinFromUrl(raw: string): { txid: string; pj: string } | null {
   let url: URL;
   try {
