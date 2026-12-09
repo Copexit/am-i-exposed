@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { useEffect } from "react";
 import { render, screen, cleanup, fireEvent, within, waitFor, act, renderHook } from "@testing-library/react";
 import { HDKey } from "@scure/bip32";
 import * as btc from "@scure/btc-signer";
@@ -52,7 +53,7 @@ vi.mock("@/components/QrScanner", () => ({
 }));
 
 import { CoinSelector } from "../CoinSelector";
-import { useCoinControl } from "../useCoinControl";
+import { useCoinControl, type CoinControl } from "../useCoinControl";
 import { setSigner, getSigner } from "@/lib/payjoin/signer";
 import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
 
@@ -87,18 +88,27 @@ const lock = (over: Partial<PayjoinLock>): { lock: PayjoinLock; screen: string }
   screen: "waiting",
 });
 
+const control: { current: CoinControl | null } = { current: null };
 function Harness({ scriptType = "p2wpkh", onPayjoin, onOpenSession }: { scriptType?: ScriptType; onPayjoin: () => void; onOpenSession: (id: string) => void }) {
   const c = useCoinControl(TPUB, UTXOS);
+  useEffect(() => { control.current = c; });
   return <CoinSelector utxos={UTXOS} control={c} history={[]} spend={{ query: TPUB, scriptType, onSigned: () => {} }} onPayjoin={onPayjoin} onOpenSession={onOpenSession} />;
 }
 
 function setup(scriptType?: ScriptType) {
   const onPayjoin = vi.fn(), onOpenSession = vi.fn();
-  render(<Harness scriptType={scriptType} onPayjoin={onPayjoin} onOpenSession={onOpenSession} />);
-  return { onPayjoin, onOpenSession, field: screen.getByLabelText(/Recipient address/) as HTMLInputElement };
+  const r = render(<Harness scriptType={scriptType} onPayjoin={onPayjoin} onOpenSession={onOpenSession} />);
+  return {
+    onPayjoin, onOpenSession, field: screen.getByLabelText(/Recipient address/) as HTMLInputElement,
+    rerender: () => r.rerender(<Harness scriptType={scriptType} onPayjoin={onPayjoin} onOpenSession={onOpenSession} />),
+  };
 }
 
-const paste = (field: HTMLInputElement, text: string) => fireEvent.change(field, { target: { value: text } });
+/** A URI is pasted (parsed at once); a plain address goes through change, as typing or a default paste does. */
+const paste = (field: HTMLInputElement, text: string) => /^bitcoin:/i.test(text)
+  ? fireEvent.paste(field, { clipboardData: { getData: () => text } })
+  : fireEvent.change(field, { target: { value: text } });
+const type = (field: HTMLInputElement, text: string) => fireEvent.change(field, { target: { value: text } });
 function suggest(fee = "2") {
   fireEvent.change(screen.getByLabelText("Fee (sat/vB)"), { target: { value: fee } });
   fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
@@ -212,9 +222,9 @@ describe("Payjoin entry", () => {
   it("an edited fixed amount shows what the request asks for", async () => {
     const { field } = setup();
     paste(field, URI);
-    expect(screen.queryByText("The request asks for 50,000 sats.")).toBeNull();
+    expect(screen.queryByTestId("request-amount")).toBeNull();
     fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "40000" } });
-    expect(screen.getByText("The request asks for 50,000 sats.")).toBeTruthy();
+    expect(screen.getByTestId("request-amount").textContent).toBe("The request asks for 50,000 sats.");
   });
 
   it("Payjoin mode: plans get fit chips and the create button hands plan and request over; Pay normally instead keeps address and amount", async () => {
@@ -306,5 +316,129 @@ describe("Payjoin sessions and this wallet", () => {
     expect(result.current.selected.size).toBe(0);
     act(() => result.current.toggle(op(UTXOS[1]!), true));
     expect([...result.current.selected]).toEqual([op(UTXOS[1]!)]);
+  });
+});
+
+describe("Payjoin entry: review fixes", () => {
+  it("keeps keyboard focus on the control that answers each banner change", async () => {
+    const { field } = setup();
+    paste(field, URI);
+    await banner();
+    fireEvent.click(screen.getByRole("button", { name: "Change device" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ledger" }));
+    expect(document.activeElement?.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Jade" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change device" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pay normally instead" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Use Payjoin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use Payjoin" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pay normally instead" }));
+  });
+
+  it("the first-time question offers Pay normally instead, and focus follows each answer", async () => {
+    localStorage.clear();
+    const { field } = setup();
+    paste(field, URI);
+    const q = await screen.findByRole("group", { name: "Which device signs for this wallet?" });
+    fireEvent.click(within(q).getByRole("button", { name: "Pay normally instead" }));
+    expect(screen.getByText("Paying normally, without Payjoin.")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Use Payjoin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use Payjoin" }));
+    // Back to the question: focus on its Pay normally instead
+    expect(document.activeElement?.textContent).toBe("Pay normally instead");
+    fireEvent.click(screen.getByRole("button", { name: "Ledger" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change device" }));
+  });
+
+  it("one always-mounted polite live region holds every banner state", async () => {
+    const { field } = setup();
+    const live = screen.getByTestId("payjoin-live");
+    expect(live.getAttribute("aria-live")).toBe("polite");
+    expect(live.textContent).toBe("");
+    paste(field, URI);
+    await banner();
+    expect(screen.getByTestId("payjoin-live")).toBe(live);
+    expect(live.textContent).toContain("This recipient accepts Payjoin.");
+    fireEvent.click(screen.getByRole("button", { name: "Pay normally instead" }));
+    expect(screen.getByTestId("payjoin-live")).toBe(live);
+    expect(within(live).queryAllByRole("status")).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "1" } });
+    const region = [...document.querySelectorAll('[aria-live="polite"]')].find(e => e.textContent === "The request asks for 50,000 sats.");
+    expect(region).toBeTruthy();
+  });
+
+  it("runs the used-mailbox check again when the open sessions change", async () => {
+    const s = setup();
+    paste(s.field, URI);
+    await banner();
+    h.mailboxUsed = async () => true;
+    h.sessions = [lock({ id: "elsewhere", mailboxHash: "ab".repeat(32) })];
+    s.rerender();
+    expect(await screen.findByText("This payment request was already used. Ask the recipient for a new one.")).toBeTruthy();
+  });
+
+  it("a hand-typed URI is kept as typed, without an error, until blur", async () => {
+    const { field } = setup();
+    type(field, "bitcoin:tb1q");
+    expect(field.value).toBe("bitcoin:tb1q");
+    expect(screen.queryByText("This payment request cannot be read.")).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.blur(field);
+    expect(screen.getByText("This payment request cannot be read.")).toBeTruthy();
+
+    type(field, URI);
+    expect(field.value).toBe(URI);
+    expect(screen.queryByText("This payment request cannot be read.")).toBeNull();
+    fireEvent.blur(field);
+    expect(field.value).toBe(RECIPIENT);
+    expect((screen.getByLabelText("Amount (sats)") as HTMLInputElement).value).toBe("50000");
+    expect(await banner()).toBeTruthy();
+  });
+
+  it("submitting a typed URI parses it first and plans for its address and amount", async () => {
+    const { field } = setup();
+    type(field, URI);
+    suggest();
+    expect(field.value).toBe(RECIPIENT);
+    expect(screen.getAllByTestId(/^coin-plan-/).length).toBeGreaterThan(0);
+    await banner();
+    expect(screen.getAllByTestId("plan-create-tx")[0]!.textContent).toBe("Pay with Payjoin");
+  });
+
+  it("blocks create while the Payjoin check runs and while the signer question is open", async () => {
+    let finish: ((p: ParsedUri) => void) | null = null;
+    h.engine = createFakeEngine({ parseUri: () => new Promise(r => { finish = r; }) });
+    const { field } = setup();
+    paste(field, URI);
+    suggest();
+    const create = screen.getAllByTestId("plan-create-tx")[0] as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    expect(screen.getAllByText("Checking the Payjoin request first.").length).toBeGreaterThan(0);
+    localStorage.clear();
+    await waitFor(() => expect(finish).not.toBeNull());
+    await act(async () => finish!(parsed()));
+    await screen.findByRole("group", { name: "Which device signs for this wallet?" });
+    expect((screen.getAllByTestId("plan-create-tx")[0] as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getAllByText("Choose the device that signs for this wallet above, or pay normally.").length).toBeGreaterThan(0);
+  });
+
+  it("keeps an oversize manual selection visible in Payjoin mode, marked too large, without a Payjoin button", async () => {
+    h.limit = 400;
+    Element.prototype.scrollIntoView = vi.fn();
+    const { field } = setup();
+    paste(field, URI);
+    await banner();
+    act(() => {
+      control.current!.toggle(op(UTXOS[1]!), true);
+      control.current!.toggle(op(UTXOS[2]!), true);
+    });
+    fireEvent.change(screen.getByLabelText("Fee (sat/vB)"), { target: { value: "2" } });
+    act(() => control.current!.compare());
+    const mine = await screen.findByTestId("coin-plan-manual");
+    expect(within(mine).getByTestId("payjoin-too-large")).toBeTruthy();
+    expect(within(mine).queryByTestId("plan-create-tx")).toBeNull();
+    // The summary counts the suggestions shown, not the advisor's full list
+    const shown = screen.getAllByTestId(/^coin-plan-(?!manual)/).length;
+    expect(screen.getByText(new RegExp(`^Options found: ${shown}\\.`))).toBeTruthy();
   });
 });

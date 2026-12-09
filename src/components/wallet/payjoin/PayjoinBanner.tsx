@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeftRight, Info } from "lucide-react";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
@@ -47,11 +47,13 @@ async function checkUri(uri: string): Promise<UriCheck> {
  * Payment mode for the entered request (spec sections 3 and 4). The engine loads only
  * once a request with `pj` is entered in a wallet that can use it.
  */
-export function usePayjoinMode({ request, walletType, walletId }: {
+export function usePayjoinMode({ request, walletType, walletId, mailboxKey }: {
   request: PaymentRequest | null;
   walletType: ScriptType;
   /** null: Payjoin is not offered here (no single-sig wallet to build with, or nowhere to hand it over) */
   walletId: string | null;
+  /** Changes when the open sessions' mailboxes change: the used-mailbox check runs again */
+  mailboxKey: string;
 }) {
   const [check, setCheck] = useState<UriCheck | null>(null);
   const [declined, setDeclined] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export function usePayjoinMode({ request, walletType, walletId }: {
     let live = true;
     void checkUri(uri).then(c => { if (live) setCheck(c); });
     return () => { live = false; };
-  }, [uri]);
+  }, [uri, mailboxKey]);
 
   const mode: PayjoinMode = (() => {
     if (!request?.pj || walletId === null) return { kind: "none" };
@@ -103,37 +105,56 @@ export function usePayjoinMode({ request, walletType, walletId }: {
 const LINE = "flex items-start gap-2 text-[13px] leading-relaxed";
 const LINK = "text-bitcoin hover:text-bitcoin-hover underline-offset-2 hover:underline cursor-pointer";
 
-/** Banner, signer question or one-line reason for the entered request; nothing without `pj`. */
+type FocusTarget = "device" | "change" | "use" | "normal";
+
+/**
+ * Banner, signer question or one-line reason for the entered request; nothing without `pj`.
+ * One live region, always mounted, whose content changes. A state change the user caused
+ * moves focus to the control that now answers it (the button they pressed is gone).
+ */
 export function PayjoinBanner({ state }: { state: ReturnType<typeof usePayjoinMode> }) {
   const { t } = useTranslation();
   const name = useSignerName();
   const { mode, signer } = state;
+  const box = useRef<HTMLDivElement>(null);
+  const want = useRef<FocusTarget | null>(null);
+  const focusNext = (target: FocusTarget) => { want.current = target; };
+  useEffect(() => {
+    if (!want.current) return;
+    const el = box.current?.querySelector<HTMLElement>(`[data-pj-focus="${want.current}"]`);
+    if (el) { el.focus(); want.current = null; }
+  });
+  const decline = () => { focusNext("use"); state.decline(); };
   const changeDevice = (
-    <button type="button" onClick={() => state.setEditing(true)} className={LINK}>
+    <button type="button" data-pj-focus="change" onClick={() => { focusNext("device"); state.setEditing(true); }} className={LINK}>
       {t("wallet.payjoin.changeDevice", { defaultValue: "Change device" })}
     </button>
   );
 
-  if (mode.kind === "none") return null;
+  let content: ReactNode = null;
   if (mode.kind === "checking") {
-    return <p role="status" className={`${LINE} text-muted`}>{t("wallet.payjoin.checking", { defaultValue: "Checking the Payjoin request..." })}</p>;
-  }
-  if (mode.kind === "ask") {
-    return <SignerQuestion current={signer} onChoose={state.chooseSigner} onCancel={state.editing && signer ? () => state.setEditing(false) : undefined} />;
-  }
-  if (mode.kind === "declined") {
-    return (
+    content = <p className={`${LINE} text-muted`}>{t("wallet.payjoin.checking", { defaultValue: "Checking the Payjoin request..." })}</p>;
+  } else if (mode.kind === "ask") {
+    content = (
+      <SignerQuestion
+        current={signer}
+        onChoose={d => { focusNext("change"); state.chooseSigner(d); }}
+        onPayNormally={decline}
+        onCancel={state.editing && signer ? () => { focusNext("change"); state.setEditing(false); } : undefined}
+      />
+    );
+  } else if (mode.kind === "declined") {
+    content = (
       <p data-testid="payjoin-declined" className={`${LINE} text-muted`}>
         <span>
           {t("wallet.payjoin.declined", { defaultValue: "Paying normally, without Payjoin." })}{" "}
-          <button type="button" onClick={state.undecline} className={LINK}>{t("wallet.payjoin.useIt", { defaultValue: "Use Payjoin" })}</button>
+          <button type="button" data-pj-focus="use" onClick={() => { focusNext("normal"); state.undecline(); }} className={LINK}>{t("wallet.payjoin.useIt", { defaultValue: "Use Payjoin" })}</button>
         </span>
       </p>
     );
-  }
-  if (mode.kind === "off") {
-    return (
-      <p role="status" data-testid="payjoin-reason" className={`${LINE} text-muted`}>
+  } else if (mode.kind === "off") {
+    content = (
+      <p data-testid="payjoin-reason" className={`${LINE} text-muted`}>
         <Info size={14} className="mt-[3px] shrink-0" aria-hidden="true" />
         <span>
           {t(`wallet.payjoin.reason.${mode.reason}`, { defaultValue: REASON_EN[mode.reason] })}
@@ -141,31 +162,31 @@ export function PayjoinBanner({ state }: { state: ReturnType<typeof usePayjoinMo
         </span>
       </p>
     );
-  }
-  return (
-    <div role="status" data-testid="payjoin-banner" className="flex flex-col sm:flex-row sm:items-start gap-3 rounded-lg border border-bitcoin/30 bg-bitcoin/5 px-4 py-3">
-      <ArrowLeftRight size={16} className="hidden sm:block mt-0.5 shrink-0 text-bitcoin" aria-hidden="true" />
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="text-sm font-medium text-foreground">{t("wallet.payjoin.accepts", { defaultValue: "This recipient accepts Payjoin." })}</p>
-        <p className="text-[13px] text-muted leading-relaxed">
-          {t("wallet.payjoin.signsWith", { device: name(mode.signer), defaultValue: "Signs with {{device}}." })} {changeDevice}
-        </p>
-        {signerSupport(mode.signer) === "unverified" && (
+  } else if (mode.kind === "on") {
+    content = (
+      <div data-testid="payjoin-banner" className="flex flex-col sm:flex-row sm:items-start gap-3 rounded-lg border border-bitcoin/30 bg-bitcoin/5 px-4 py-3">
+        <ArrowLeftRight size={16} className="hidden sm:block mt-0.5 shrink-0 text-bitcoin" aria-hidden="true" />
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p className="text-sm font-medium text-foreground">{t("wallet.payjoin.accepts", { defaultValue: "This recipient accepts Payjoin." })}</p>
           <p className="text-[13px] text-muted leading-relaxed">
-            {t("wallet.payjoin.unverified", { defaultValue: "Payjoin has not been tested with this device yet. Check every amount on its screen at both signatures." })}
+            {t("wallet.payjoin.signsWith", { device: name(mode.signer), defaultValue: "Signs with {{device}}." })} {changeDevice}
           </p>
-        )}
+          {signerSupport(mode.signer) === "unverified" && (
+            <p className="text-[13px] text-muted leading-relaxed">
+              {t("wallet.payjoin.unverified", { defaultValue: "Payjoin has not been tested with this device yet. Check every amount on its screen at both signatures." })}
+            </p>
+          )}
+        </div>
+        <button type="button" data-pj-focus="normal" onClick={decline} className={PAY_NORMALLY}>
+          {t("wallet.payjoin.payNormally", { defaultValue: "Pay normally instead" })}
+        </button>
       </div>
-      <button
-        type="button"
-        onClick={state.decline}
-        className="h-9 px-3 rounded-lg border border-card-border text-[13px] text-foreground hover:border-bitcoin/50 hover:text-bitcoin transition-colors cursor-pointer whitespace-nowrap self-start"
-      >
-        {t("wallet.payjoin.payNormally", { defaultValue: "Pay normally instead" })}
-      </button>
-    </div>
-  );
+    );
+  }
+  return <div ref={box} aria-live="polite" data-testid="payjoin-live" className="empty:mb-0">{content}</div>;
 }
+
+const PAY_NORMALLY = "h-9 px-3 rounded-lg border border-card-border text-[13px] text-foreground hover:border-bitcoin/50 hover:text-bitcoin transition-colors cursor-pointer whitespace-nowrap self-start";
 
 const REASON_EN: Record<PayjoinReason, string> = {
   v1: "This Payjoin version is not supported; you can pay normally.",

@@ -17,9 +17,11 @@ export function useSignerName() {
 }
 
 /** "Which device signs for this wallet?": one tap answers it (remembered per wallet by the caller). */
-export function SignerQuestion({ current, onChoose, onCancel }: {
+export function SignerQuestion({ current, onChoose, onPayNormally, onCancel }: {
   current: SignerDevice | null;
   onChoose: (d: SignerDevice) => void;
+  /** Leave Payjoin and pay normally without answering */
+  onPayNormally: () => void;
   /** Editing an earlier answer: keep it */
   onCancel?: () => void;
 }) {
@@ -37,10 +39,12 @@ export function SignerQuestion({ current, onChoose, onCancel }: {
         </p>
       </div>
       <div className="flex flex-wrap gap-1.5">
-        {SIGNER_DEVICES.map(d => (
+        {SIGNER_DEVICES.map((d, i) => (
           <button
             key={d}
             type="button"
+            // Focus lands on the current answer, or the first device
+            data-pj-focus={(current ? current === d : i === 0) ? "device" : undefined}
             aria-pressed={current === d}
             onClick={() => onChoose(d)}
             className={`h-9 px-3 rounded-md border text-[13px] whitespace-nowrap transition-colors cursor-pointer ${current === d ? "border-bitcoin/50 text-bitcoin bg-bitcoin/5" : "border-card-border text-foreground hover:border-bitcoin/50 hover:text-bitcoin"}`}
@@ -48,6 +52,9 @@ export function SignerQuestion({ current, onChoose, onCancel }: {
             {name(d)}
           </button>
         ))}
+        <button type="button" data-pj-focus="normal" onClick={onPayNormally} className="h-9 px-3 text-[13px] text-bitcoin hover:text-bitcoin-hover cursor-pointer whitespace-nowrap">
+          {t("wallet.payjoin.payNormally", { defaultValue: "Pay normally instead" })}
+        </button>
         {onCancel && (
           <button type="button" onClick={onCancel} className="h-9 px-3 text-[13px] text-muted hover:text-foreground cursor-pointer">
             {t("common.cancel", { defaultValue: "Cancel" })}

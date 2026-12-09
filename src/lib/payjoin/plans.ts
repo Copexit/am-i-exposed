@@ -21,9 +21,12 @@ export function payjoinFit(plan: CoinSelectionPlan, walletType: ScriptType, reci
   return { sameType, oneInput, hasChange, fitsSize, roundAmount: isRoundAmount(plan.paymentAmount), score: 4 * +sameType + 2 * +oneInput + 2 * +hasChange };
 }
 
-/** Best fit first, ties in the given order; plans over the size limit are not offered for Payjoin. */
-export function rankForPayjoin<E extends { plan: CoinSelectionPlan }>(entries: readonly E[], fits: ReadonlyMap<CoinSelectionPlan, PayjoinFit>): E[] {
-  return entries.filter((e) => fits.get(e.plan)?.fitsSize).sort((a, b) => fits.get(b.plan)!.score - fits.get(a.plan)!.score);
+/**
+ * Best fit first, ties in the given order; suggestions over the size limit are not offered
+ * for Payjoin. The user's own selection (`mine`) stays, marked too large by its fit.
+ */
+export function rankForPayjoin<E extends { plan: CoinSelectionPlan; mine?: boolean }>(entries: readonly E[], fits: ReadonlyMap<CoinSelectionPlan, PayjoinFit>): E[] {
+  return entries.filter((e) => e.mine || fits.get(e.plan)?.fitsSize).sort((a, b) => fits.get(b.plan)!.score - fits.get(a.plan)!.score);
 }
 
 /**

@@ -125,15 +125,21 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
     request: sameAddress ? null : request,
     walletType: spend?.scriptType ?? "p2wpkh",
     walletId: onPayjoin ? wid : null,
+    mailboxKey: sessions.map(s => s.lock.mailboxHash).sort().join(),
   });
+  /** A URI being typed by hand: no error and no rewrite until paste, blur or submit */
+  const typingUri = /^bitcoin:/i.test(recipient) && uriError === null;
   /** The plan being turned into a transaction, with the inputs it was computed for (a snapshot: a refresh does not change it) */
   const [creating, setCreating] = useState<{ plan: CoinSelectionPlan; recipient: string; amount: number; feeRate: number } | null>(null);
   /** The form still says what the plans were computed for */
   const formNow = parseInputs(c.amount, c.feeRate);
   const formMatches = submitted !== null && submitted.recipient === recipient && submitted.amount === formNow.amount && submitted.feeRate === formNow.feeRate;
 
-  /** Typed, pasted or scanned: a BIP21 request fills address, amount and label; the URI stays in memory. */
-  function enterRecipient(text: string) {
+  /**
+   * Pasted, scanned, or a typed URI on blur or submit: a BIP21 request fills address, amount
+   * and label; the URI stays in memory. Returns what a submit right now should use.
+   */
+  function enterRecipient(text: string): { to: string | null; amount: string } {
     const v = text.trim();
     if (/^bitcoin:/i.test(v)) {
       const r = parseBip21(v, network);
@@ -141,18 +147,29 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
         setUriError(null);
         c.setRecipient(r.address);
         c.setRequest(r);
-        if (r.amountSat !== null) c.setAmount(String(r.amountSat));
-        return;
+        const amount = r.amountSat !== null ? String(r.amountSat) : c.amount;
+        c.setAmount(amount);
+        return { to: r.address, amount };
       }
       setUriError(r.error);
       c.setRequest(null);
       c.setRecipient(text);
-      return;
+      return { to: null, amount: c.amount };
     }
     setUriError(null);
     const address = UPPER_BECH32.test(v) ? v.toLowerCase() : text;
     c.setRecipient(address);
     if (c.request && address.trim() !== c.request.address) c.setRequest(null);
+    const a = address.trim();
+    return { to: a !== "" && validRecipient(a, network) ? a : null, amount: c.amount };
+  }
+
+  /** Keystrokes: a URI is kept as typed (parsed on blur or submit), anything else as before. */
+  function typeRecipient(text: string) {
+    if (!/^bitcoin:/i.test(text.trim())) { enterRecipient(text); return; }
+    setUriError(null);
+    c.setRequest(null);
+    c.setRecipient(text);
   }
 
   function checkReuse() {
@@ -191,7 +208,10 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    run(parseInputs(c.amount, c.feeRate), includeFrozen);
+    if (typingUri) {
+      const r = enterRecipient(c.recipient);
+      run(parseInputs(r.amount, c.feeRate), includeFrozen, r.to);
+    } else run(parseInputs(c.amount, c.feeRate), includeFrozen);
   }
 
   // The manual selection as one more plan, evaluated at the submitted amount and fee rate.
@@ -231,7 +251,9 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
   const criterionLabel = (k: (typeof PLAN_CRITERIA)[number]) => t(`wallet.coinSel.rank.${k}`);
   const visible = entries.filter((e, i) => showAll || i < COLLAPSED_PLANS || e.mine);
   /** Both best plans leak something significant (Privacy first only): side by side, no Recommended badge */
-  const dilemma = useMemo(() => (advice?.kind === "plans" ? noCleanOption(advice.plans) : null), [advice]);
+  /** The suggestions as shown: in Payjoin mode the fitting ones in fit order */
+  const shownPlans = useMemo(() => (fits ? entries.filter(e => !e.mine).map(e => e.plan) : advice?.kind === "plans" ? advice.plans : []), [fits, entries, advice]);
+  const dilemma = useMemo(() => noCleanOption(shownPlans), [shownPlans]);
   const noClean = c.criterion === "privacy" ? dilemma : null;
   // The dilemma's two options, for the summary bar ("You chose Option B")
   const setDilemma = c.setDilemma;
@@ -246,9 +268,13 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
         history: submitted.history,
         apiReused: submitted.recipient !== null && reuse?.address === submitted.recipient && reuse.state !== "loading" && reuse.state !== "error" ? reuse.state === "used" : null,
         change: entries[0]?.plan.change ?? 0,
-        changeOnly: changeOnly(utxos.filter(u => includeFrozen || !u.frozen), submitted.amount, entries.find(e => !e.mine)?.plan),
+        changeOnly: changeOnly(utxos.filter(u => (includeFrozen || !u.frozen) && !locked.has(outpointOf(u))), submitted.amount, entries.find(e => !e.mine)?.plan),
       })
     : [];
+
+  const asks = request?.amountSat != null && c.amount.trim() !== String(request.amountSat)
+    ? t("wallet.payjoin.asks", { amount: fmtN(request.amountSat), defaultValue: "The request asks for {{amount}} sats." })
+    : "";
 
   return (
     <div className="space-y-5" data-testid="coin-selector">
@@ -289,11 +315,16 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
                 id={`${id}-to`}
                 type="text"
                 value={c.recipient}
-                onChange={e => enterRecipient(e.target.value)}
+                onChange={e => typeRecipient(e.target.value)}
+                onPaste={e => {
+                  const text = e.clipboardData.getData("text");
+                  if (/^\s*bitcoin:/i.test(text)) { e.preventDefault(); enterRecipient(text); }
+                }}
+                onBlur={() => { if (typingUri) enterRecipient(c.recipient); }}
                 placeholder={network === "mainnet" ? "bc1q... or bitcoin:..." : "tb1q... or bitcoin:..."}
                 autoComplete="off"
                 spellCheck={false}
-                aria-invalid={recipient !== "" && !recipientOk}
+                aria-invalid={uriError !== null || (recipient !== "" && !recipientOk && !typingUri)}
                 aria-describedby={`${id}-to-note`}
                 className={`${FIELD} font-mono text-[13px] pr-12`}
               />
@@ -318,7 +349,7 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
               ? <span className="text-severity-high">{uriError === "network"
                   ? t("wallet.coinSel.recipientInvalid", { defaultValue: "Not a valid address for this network." })
                   : t("wallet.payjoin.uriInvalid", { defaultValue: "This payment request cannot be read." })}</span>
-              : recipient !== "" && !recipientOk
+              : recipient !== "" && !recipientOk && !typingUri
               ? <span className="text-severity-high">{t("wallet.coinSel.recipientInvalid", { defaultValue: "Not a valid address for this network." })}</span>
               : t("wallet.coinSel.recipientNote", { host, defaultValue: "Checked against this wallet's history on this device. The button sends this one address to {{host}}, only when clicked." })}
             {" "}
@@ -380,10 +411,10 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
         >
           {t("wallet.suggest", { defaultValue: "Suggest selection" })}
         </button>
-        {request?.amountSat != null && c.amount.trim() !== String(request.amountSat) && (
-          <p role="status" data-testid="request-amount" className="col-span-2 sm:col-span-4 -mt-1 text-[13px] text-severity-medium">
-            {t("wallet.payjoin.asks", { amount: fmtN(request.amountSat), defaultValue: "The request asks for {{amount}} sats." })}
-          </p>
+        {/* Announced through an always-mounted region (absolute: takes no grid row); the visible line mounts fresh */}
+        <p aria-live="polite" className="sr-only">{asks}</p>
+        {asks && (
+          <p aria-hidden="true" data-testid="request-amount" className="col-span-2 sm:col-span-4 -mt-1 text-[13px] text-severity-medium">{asks}</p>
         )}
       </form>
 
@@ -426,13 +457,15 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
 
       {advice?.kind === "plans" && (
         <div className="space-y-3">
-          <p role="status" className="sr-only">
-            {t("wallet.coinSel.summary", {
-              count: advice.plans.length,
-              strategy: t(`wallet.coinSel.strategy.${advice.plans[0]!.strategy}`),
-              defaultValue: "Options found: {{count}}. Recommended: {{strategy}}.",
-            })}
-          </p>
+          {shownPlans.length > 0 && (
+            <p role="status" className="sr-only">
+              {t("wallet.coinSel.summary", {
+                count: shownPlans.length,
+                strategy: t(`wallet.coinSel.strategy.${shownPlans[0]!.strategy}`),
+                defaultValue: "Options found: {{count}}. Recommended: {{strategy}}.",
+              })}
+            </p>
+          )}
           {entries.length > 1 && (
             <div className="flex items-center gap-x-2 gap-y-1.5 flex-wrap" role="group" aria-labelledby={`${id}-rank`}>
               <span id={`${id}-rank`} className="text-[13px] text-muted mr-1">{t("wallet.coinSel.rankBy", { defaultValue: "Rank by" })}</span>
@@ -471,9 +504,14 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
                   ? { plan: leastChange, show: () => c.setCriterion("least-change") } : undefined}
                 mine={mine ? { rank: mineRank + 1, of: entries.length, criterion: criterionLabel(c.criterion) } : undefined}
                 fit={fits?.get(plan)}
-                create={spend ? {
+                // A manual selection too large for Payjoin stays listed, without a Payjoin button
+                create={spend && fits?.get(plan)?.fitsSize !== false ? {
                   blocked: sameAddress
                     ? t("wallet.payjoin.sameAddress", { defaultValue: "A Payjoin payment to this address is in progress." })
+                    : pj.mode.kind === "checking"
+                    ? t("wallet.payjoin.blockedChecking", { defaultValue: "Checking the Payjoin request first." })
+                    : pj.mode.kind === "ask"
+                    ? t("wallet.payjoin.blockedAsk", { defaultValue: "Choose the device that signs for this wallet above, or pay normally." })
                     : !singleSig
                     ? t("wallet.psbt.blockedMultisig", { defaultValue: "Creating transactions works for single-signature wallets for now." })
                     : !submitted?.recipient
@@ -865,6 +903,11 @@ function PayjoinFitChips({ fit }: { fit: PayjoinFit }) {
           </li>
         ))}
       </ul>
+      {!fit.fitsSize && (
+        <p data-testid="payjoin-too-large" className="text-[13px] text-severity-medium leading-relaxed">
+          {t("wallet.payjoin.tooLarge", { defaultValue: "Too large for Payjoin: this selection is over the size limit. Pay normally to use it." })}
+        </p>
+      )}
       {fit.roundAmount && (
         <p className="text-[13px] text-muted leading-relaxed">
           {t("wallet.payjoin.fitRound", { defaultValue: "Round amount: in a normal payment it marks the payment output; the coin the recipient adds usually hides it." })}

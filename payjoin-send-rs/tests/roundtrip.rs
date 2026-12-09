@@ -737,3 +737,20 @@ fn engine_version_matches_pinned_rev() {
         "ENGINE_VERSION {short} vs Cargo.toml rev {rev}"
     );
 }
+
+#[test]
+fn uppercase_qr_uri_parses_as_v2() {
+    // The whole URI uppercased, as a QR code in alphanumeric mode carries it. The pj
+    // fragment is uppercase by BIP77; the address must be bech32 to survive this.
+    let uri = "bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.0005&label=shop\
+               &pj=https://example.com/txjcgktkxluuz%23ex1c4uc6es-oh1qypm5jxyns754y4r45qwe336qfx6zr8dqgvqculvztv20tfveydmfqc\
+               -rk1q0djs3vvdxwqqtlq8022qgxsx7ml9phz6edsf6akewqg758jps2ev"
+        .to_uppercase();
+    let parsed = Engine::new().parse_uri(&uri).expect("uppercase URI parses");
+    assert_eq!(parsed.address, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    assert_eq!(parsed.amount_sat, Some(50_000));
+    let pj = parsed.pj.expect("pj");
+    assert_eq!(pj.version, "v2");
+    assert!(pj.expires_at.is_some());
+    assert!(pj.mailbox_id_hash.is_some());
+}

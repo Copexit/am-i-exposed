@@ -4212,5 +4212,8 @@
   "wallet.payjoin.fitYes": "Yes:",
   "wallet.payjoin.fitNo": "No:",
   "wallet.payjoin.fitRound": "Round amount: in a normal payment it marks the payment output; the coin the recipient adds usually hides it.",
-  "wallet.payjoin.lockedPlan": "A coin in this plan is in a Payjoin payment in progress. Suggest a selection again."
+  "wallet.payjoin.lockedPlan": "A coin in this plan is in a Payjoin payment in progress. Suggest a selection again.",
+  "wallet.payjoin.blockedChecking": "Checking the Payjoin request first.",
+  "wallet.payjoin.blockedAsk": "Choose the device that signs for this wallet above, or pay normally.",
+  "wallet.payjoin.tooLarge": "Too large for Payjoin: this selection is over the size limit. Pay normally to use it."
 }
