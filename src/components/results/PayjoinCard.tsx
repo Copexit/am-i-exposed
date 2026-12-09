@@ -91,7 +91,7 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
               <li key={r.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[14px]">
                 {r.wrong ? (
                   <>
-                    <s className="text-faint line-through decoration-1">{say(r.outsider)}</s>
+                    <s className="text-muted line-through decoration-1">{say(r.outsider)}</s>
                     <ArrowRight size={13} aria-hidden="true" className="text-faint" />
                     <span className="text-foreground">{say(r.truth)}</span>
                   </>
@@ -146,7 +146,8 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
               inert={!on}
               initial={false}
               animate={reduce ? { opacity: on ? 1 : 0 } : { opacity: on ? 1 : 0, y: on ? 0 : v === "clear" ? -8 : 8 }}
-              transition={{ duration: 0.45, ease }}
+              // The old view leaves quickly before the new one settles in, so the two never read on top of each other.
+              transition={on ? { duration: 0.3, delay: 0.15, ease } : { duration: 0.15, ease }}
               className={`col-start-1 row-start-1 ${on ? "" : "pointer-events-none"}`}
             >
               {panels[v]}

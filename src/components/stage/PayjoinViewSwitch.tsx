@@ -45,8 +45,8 @@ export function PayjoinViewSwitch({ view, onChange, className = "", idBase }: { 
                 transition={{ type: "spring", stiffness: 520, damping: 40 }}
               />
             )}
-            <span aria-hidden="true" className="relative size-2 rounded-full" style={{ background: dot, opacity: on ? 1 : 0.55, transition: `opacity ${PARTY_EASE}` }} />
-            <span className="relative">{label}</span>
+            <span aria-hidden="true" className="relative z-10 size-2 rounded-full" style={{ background: dot, opacity: on ? 1 : 0.55, transition: `opacity ${PARTY_EASE}` }} />
+            <span className="relative z-10">{label}</span>
           </button>
         );
       })}
