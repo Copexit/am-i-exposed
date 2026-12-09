@@ -41,6 +41,12 @@ export interface PayjoinLock {          // always stored, no xpub
   seenAt?: number;
   /** What was broadcast, set before the broadcast request */
   sent?: "original" | "payjoin";
+  /** Set before the first POST leaves: from then on the recipient may hold the original */
+  attemptedAt?: number;
+  /** With state "stopped": which stop. "not-sent" = ended before the first POST attempt (coins free) */
+  stopKind?: "stop" | "watching" | "spent-elsewhere" | "not-sent";
+  /** First chain check (while confirming) that found the sent transaction nowhere */
+  missedAt?: number;
 }
 
 export interface PayjoinProgress {      // protocol state, no xpub
