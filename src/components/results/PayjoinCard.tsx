@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowRight, Check, EyeOff, Link2, Lock } from "lucide-react";
@@ -36,6 +36,15 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);
   const ids = useId();
+  const copyRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // The clicked button unmounts: move focus to the confirm's Copy, then back to the trigger.
+  const touched = useRef(false);
+  useEffect(() => {
+    if (!touched.current) return;
+    (confirming ? copyRef : triggerRef).current?.focus();
+  }, [confirming]);
+  const confirm = (on: boolean) => { touched.current = true; setConfirming(on); };
 
   const net = useMemo(() => payjoinNet(tx, claim), [tx, claim]);
   const story = useMemo(() => outsiderReading(tx, claim, buildAnalystReadings(vm)), [tx, claim, vm]);
@@ -53,7 +62,7 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
   };
 
   const copy = async () => {
-    setConfirming(false);
+    confirm(false);
     if (await copyToClipboard(`${shareUrl(tx.txid, "txid", network)}&pj=${formatPayjoinClaim(claim)}`)) setCopied(true);
   };
 
@@ -160,16 +169,16 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
         {confirming ? (
           <>
             <p role="alert" className="basis-full text-[13px] text-muted">{t("results.payjoin.copyWarning", { defaultValue: "Anyone with this link sees which coins are whose." })}</p>
-            <button type="button" onClick={() => void copy()} className={`${btn} bg-surface-2 text-foreground hover:bg-surface-inset`}>
+            <button ref={copyRef} type="button" onClick={() => void copy()} className={`${btn} bg-surface-2 text-foreground hover:bg-surface-inset`}>
               {t("common.copy", { defaultValue: "Copy" })}
             </button>
-            <button type="button" onClick={() => setConfirming(false)} className={`${btn} text-muted hover:text-foreground`}>
+            <button type="button" onClick={() => confirm(false)} className={`${btn} text-muted hover:text-foreground`}>
               {t("common.cancel", { defaultValue: "Cancel" })}
             </button>
           </>
         ) : (
           <>
-            <button type="button" onClick={() => setConfirming(true)} className={`${btn} text-muted hover:text-foreground hover:bg-surface-2`}>
+            <button ref={triggerRef} type="button" onClick={() => confirm(true)} className={`${btn} text-muted hover:text-foreground hover:bg-surface-2`}>
               {copied ? <Check size={13} aria-hidden="true" /> : <Link2 size={13} aria-hidden="true" />}
               {t("results.payjoin.copyWithView", { defaultValue: "Copy link with Payjoin view" })}
             </button>

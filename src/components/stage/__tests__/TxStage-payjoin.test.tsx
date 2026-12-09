@@ -89,9 +89,10 @@ describe("TxStage with a Payjoin claim", () => {
     expect(screen.queryByRole("tablist")).toBeNull(); // inline: the card holds the switch
     fireEvent.click(screen.getByRole("button", { name: "Open fullscreen" }));
     const dialog = screen.getByRole("dialog");
-    const clear = within(dialog).getByRole("tab", { name: "Clear view" });
-    expect(clear.getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(within(dialog).getByRole("tab", { name: "Everyone else's view" }));
+    // no panels to control there, so a radio group rather than tabs
+    const clear = within(dialog).getByRole("radio", { name: "Clear view" });
+    expect(clear.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Everyone else's view" }));
     expect(onViewChange).toHaveBeenCalledWith("outsider");
   });
 

@@ -38,6 +38,12 @@ describe("usePayjoinClaim", () => {
     expect(result.current.invalid).toBe(true);
   });
 
+  it("an uppercase txid in the hash still matches", () => {
+    history.replaceState(null, "", `#tx=${A.toUpperCase()}&pj=1:sr:rs`);
+    const { result } = renderHook(() => usePayjoinClaim(A, 2, 2));
+    expect(result.current.claim).toEqual({ inputs: ["s", "r"], outputs: ["r", "s"] });
+  });
+
   it("re-reads when txid changes", () => {
     history.replaceState(null, "", `#tx=${A}&pj=1:sr:rs`);
     const { result, rerender } = renderHook(({ id }) => usePayjoinClaim(id, 2, 2), { initialProps: { id: B } });

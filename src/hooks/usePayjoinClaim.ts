@@ -21,7 +21,7 @@ export function usePayjoinClaim(txid: string | null, nIn: number, nOut: number):
 
   const { claim, invalid } = useMemo(() => {
     const params = new URLSearchParams(hash.slice(1));
-    const pj = txid && params.get("tx") === txid ? params.get("pj") : null;
+    const pj = txid && params.get("tx")?.toLowerCase() === txid ? params.get("pj") : null;
     const parsed = pj === null ? null : parsePayjoinClaim(pj, nIn, nOut);
     return { claim: parsed, invalid: pj !== null && !parsed };
   }, [hash, txid, nIn, nOut]);

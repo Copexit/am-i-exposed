@@ -4154,7 +4154,7 @@
   "wallet.psbt.pathGuessed": "La ruta estándar para este tipo de clave. Cámbiala si el firmante usa otra ruta de cuenta.",
   "wallet.psbt.blockedStale": "El destinatario, el importe o la tasa de comisión han cambiado. Vuelve a sugerir una selección para crear la transacción.",
   "results.payjoin.reading.inputsOutsider": "Una cartera pagó con las {{n}} entradas",
-  "results.payjoin.reading.inputsTruth": "Dos carteras: {{k}} de las entradas son del destinatario",
+  "results.payjoin.reading.inputsTruth": "Dos carteras: el destinatario aporta {{k}} de las {{n}} entradas",
   "results.payjoin.reading.truthPaymentRight": "Esto va al destinatario",
   "results.payjoin.reading.truthChangeRight": "El cambio del remitente",
   "results.payjoin.reading.truthSelfSendRight": "La moneda del propio remitente, de vuelta al remitente",

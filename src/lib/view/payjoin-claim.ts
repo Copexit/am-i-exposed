@@ -69,7 +69,7 @@ export function outsiderReading(tx: MempoolTransaction, c: PayjoinClaim, reading
     rows.push({
       id: "inputs",
       outsider: text("inputsOutsider", "One wallet paid with all {{n}} inputs", { n: readings.cluster.inputCount }),
-      truth: text("inputsTruth", "Two wallets: {{k}} of the inputs are the recipient's", { k: c.inputs.filter((p) => p === "r").length }),
+      truth: text("inputsTruth", "Two wallets: the recipient owns {{k}} of the {{n}} inputs", { k: c.inputs.filter((p) => p === "r").length, n: c.inputs.length }),
       wrong: true,
     });
   }

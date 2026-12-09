@@ -4154,7 +4154,7 @@
   "wallet.psbt.pathGuessed": "O caminho padrão para este tipo de chave. Altere-o se o assinante usar outro caminho de conta.",
   "wallet.psbt.blockedStale": "O destinatário, o valor ou a taxa por vB mudou. Sugira uma seleção de novo para criar a transação.",
   "results.payjoin.reading.inputsOutsider": "Uma carteira pagou com todas as {{n}} entradas",
-  "results.payjoin.reading.inputsTruth": "Duas carteiras: {{k}} das entradas são do destinatário",
+  "results.payjoin.reading.inputsTruth": "Duas carteiras: o destinatário detém {{k}} das {{n}} entradas",
   "results.payjoin.reading.truthPaymentRight": "Isto vai para o destinatário",
   "results.payjoin.reading.truthChangeRight": "O troco do remetente",
   "results.payjoin.reading.truthSelfSendRight": "A moeda do próprio remetente, de volta ao remetente",

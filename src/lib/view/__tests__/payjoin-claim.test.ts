@@ -74,7 +74,7 @@ describe("outsiderReading", () => {
     const r = outsiderReading(tx2x2, claim("1:sr:rs"), readings({ cluster: 2, outputs: { 1: change } }));
     expect(row(r, "out-1")!.wrong).toBe(false);
     expect(row(r, "inputs")!.wrong).toBe(true);
-    expect(row(r, "inputs")!.truth.params).toEqual({ k: 1 });
+    expect(row(r, "inputs")!.truth.params).toEqual({ k: 1, n: 2 });
     expect(r.summary.key).toBe("results.payjoin.reading.summaryClusterChange");
     expect(r.summary.params).toEqual({ n: 2, paidSat: 70_000, changeSat: 29_000 });
     expect(row(r, "spent")).toMatchObject({ wrong: true, outsider: { params: { apparentSat: 71_000 } }, truth: { params: { netSat: 31_000 } } });

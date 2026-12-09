@@ -4148,7 +4148,7 @@
   "wallet.psbt.pathGuessed": "The standard path for this key type. Change it if the signer uses another account path.",
   "wallet.psbt.blockedStale": "The recipient, amount or fee rate changed. Suggest a selection again to create the transaction.",
   "results.payjoin.reading.inputsOutsider": "One wallet paid with all {{n}} inputs",
-  "results.payjoin.reading.inputsTruth": "Two wallets: {{k}} of the inputs are the recipient's",
+  "results.payjoin.reading.inputsTruth": "Two wallets: the recipient owns {{k}} of the {{n}} inputs",
   "results.payjoin.reading.truthPaymentRight": "This goes to the recipient",
   "results.payjoin.reading.truthChangeRight": "The sender's change",
   "results.payjoin.reading.truthSelfSendRight": "The sender's own coin, back to the sender",

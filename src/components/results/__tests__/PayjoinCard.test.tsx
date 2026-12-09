@@ -86,7 +86,7 @@ describe("PayjoinCard", () => {
     expect(within(panel).getByText(/^One wallet paid 70,000 sats and kept 29,000 sats as change$/)).toBeTruthy();
     const struck = within(panel).getByText("One wallet paid with all 2 inputs");
     expect(struck.className).toMatch(/line-through/);
-    expect(within(panel).getByText("Two wallets: 1 of the inputs are the recipient's")).toBeTruthy();
+    expect(within(panel).getByText("Two wallets: the recipient owns 1 of the 2 inputs")).toBeTruthy();
     expect(within(panel).getByText("Wallet spent 71,000 sats").className).toMatch(/line-through/);
     expect(within(panel).getByText("Sender paid 31,000 sats")).toBeTruthy();
   });
@@ -100,6 +100,40 @@ describe("PayjoinCard", () => {
     expect(outsider!.getAttribute("aria-selected")).toBe("true");
     expect(within(screen.getByRole("tabpanel")).queryByText("Sender paid")).toBeNull();
     expect(screen.getByRole("tabpanel", { name: "Everyone else's view" })).toBeTruthy();
+  });
+
+  it("tabs follow the keyboard pattern: roving tabindex, arrows wrap, Home/End", () => {
+    render(<Stateful />);
+    const [clear, outsider] = screen.getAllByRole("tab");
+    expect(clear!.tabIndex).toBe(0);
+    expect(outsider!.tabIndex).toBe(-1);
+    clear!.focus();
+    fireEvent.keyDown(clear!, { key: "ArrowRight" });
+    expect(outsider!.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(outsider);
+    expect([clear!.tabIndex, outsider!.tabIndex]).toEqual([-1, 0]);
+    fireEvent.keyDown(outsider!, { key: "ArrowRight" }); // wraps
+    expect(document.activeElement).toBe(clear);
+    expect(clear!.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(clear!, { key: "ArrowLeft" }); // wraps back
+    expect(document.activeElement).toBe(outsider);
+    fireEvent.keyDown(outsider!, { key: "Home" });
+    expect(document.activeElement).toBe(clear);
+    fireEvent.keyDown(clear!, { key: "End" });
+    expect(document.activeElement).toBe(outsider);
+    expect(outsider!.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("focus moves to the confirm's Copy, and back to the trigger after Cancel or Copy", async () => {
+    card();
+    const trigger = screen.getByRole("button", { name: "Copy link with Payjoin view" });
+    fireEvent.click(trigger);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy link with Payjoin view" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy link with Payjoin view" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy" })); });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy link with Payjoin view" }));
   });
 
   it("copy with view asks first, then copies a link with &pj=", async () => {
@@ -148,6 +182,19 @@ describe("EvidencePanel with a Payjoin claim", () => {
     expect(within(stage).getAllByText("Sender").length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole("tab")[1]!);
     await waitFor(() => expect(within(stage).queryAllByText("Sender")).toHaveLength(0));
+    history.replaceState(null, "", "/");
+  });
+
+  it("Hide moves focus to the evidence heading", async () => {
+    history.replaceState(null, "", `#tx=${tx2x2.txid}&pj=1:sr:rs`);
+    render(
+      <EvidencePanel inputType="txid" vm={vm} result={analyzeTransactionSync(tx2x2)} txData={tx2x2} addressData={null}
+        onScan={() => {}} onFindingClick={() => {}} highlightId={null} reveal={{ isRevealed: () => true, playing: false } as never} />,
+    );
+    await screen.findByTestId("tx-stage");
+    fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByTestId("payjoin-card")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2 }));
     history.replaceState(null, "", "/");
   });
 

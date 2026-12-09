@@ -4148,7 +4148,7 @@
   "wallet.psbt.pathGuessed": "Der Standardpfad für diesen Schlüsseltyp. Ändere ihn, wenn der Signierer einen anderen Kontopfad nutzt.",
   "wallet.psbt.blockedStale": "Empfänger, Betrag oder Gebührenrate haben sich geändert. Lass erneut eine Auswahl vorschlagen, um die Transaktion zu erstellen.",
   "results.payjoin.reading.inputsOutsider": "Eine Wallet hat mit allen {{n}} Inputs bezahlt",
-  "results.payjoin.reading.inputsTruth": "Zwei Wallets: {{k}} der Inputs gehören dem Empfänger",
+  "results.payjoin.reading.inputsTruth": "Zwei Wallets: Dem Empfänger gehören {{k}} von {{n}} Inputs",
   "results.payjoin.reading.truthPaymentRight": "Das geht an den Empfänger",
   "results.payjoin.reading.truthChangeRight": "Das Wechselgeld des Senders",
   "results.payjoin.reading.truthSelfSendRight": "Die eigene Coin des Senders, zurück an den Sender",

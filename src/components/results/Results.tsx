@@ -1,7 +1,7 @@
 "use client";
 
-import type { ScanOptions } from "@/lib/analysis/detect-input";
 import { memo, useCallback, useMemo, useState, lazy, Suspense } from "react";
+import type { ScanOptions } from "@/lib/analysis/detect-input";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft } from "lucide-react";
