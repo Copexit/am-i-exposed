@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import type { WalletAuditResult, WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { UtxoTraceResult } from "@/hooks/useWalletAnalysis";
-import { CoinSelector } from "@/components/wallet/CoinSelector";
+import { CoinSelector, type SpendWallet } from "@/components/wallet/CoinSelector";
 import { WalletUtxoList } from "@/components/wallet/WalletUtxoList";
 import { fmtN } from "@/lib/format";
 import { buildCoinInputs } from "@/lib/analysis/coin-selection";
@@ -20,7 +20,7 @@ const WalletTxList = lazy(() => import("@/components/wallet/WalletTxList").then(
 const WalletGraphExplorerPanel = lazy(() => import("@/components/wallet/WalletGraphExplorerPanel").then(m => ({ default: m.WalletGraphExplorerPanel })));
 
 /** Analyst workspace: wallet graph, address table, tx history, coin selection. */
-export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addressesOpen, onAddressesOpenChange, accountPath, xpub, labelRecords, onLabelsChange }: {
+export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addressesOpen, onAddressesOpenChange, accountPath, xpub, labelRecords, onLabelsChange, spend }: {
   result: WalletAuditResult;
   /** Account derivation path when known, for the UTXO list's path tooltips */
   accountPath?: string;
@@ -33,6 +33,8 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
   /** BIP329 labels as imported (memory only) */
   labelRecords: Bip329Record[];
   onLabelsChange: (records: Bip329Record[]) => void;
+  /** The wallet as scanned, for "Create transaction" */
+  spend?: SpendWallet;
 }) {
   const { t } = useTranslation();
   const [txsOpen, setTxsOpen] = useState(false);
@@ -130,7 +132,7 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
             open={coinsOpen}
             onToggle={() => setCoinsOpen(o => !o)}
           >
-            <CoinSelector utxos={allUtxos} control={coinControl} history={addressInfos} />
+            <CoinSelector utxos={allUtxos} control={coinControl} history={addressInfos} spend={spend} />
           </Panel>
         )}
       </div>

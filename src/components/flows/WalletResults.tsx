@@ -21,6 +21,8 @@ import { ServiceCheck } from "@/components/services/ServiceCheck";
 import { selectTxids, WALLET_CAP } from "@/lib/services/wabisabi-attribution";
 import { isCoinJoinTx } from "@/lib/analysis/heuristics/coinjoin";
 import { WalletWorkspace } from "./WalletWorkspace";
+import { isPlaceholder } from "@/lib/backup/wallet-vault";
+import { resolvePlaceholder } from "@/hooks/walletVault";
 import { WalletLabelsContext } from "@/components/wallet/WalletLabels";
 import { matchLabels } from "@/lib/wallet/labels";
 import type { Bip329Record } from "@/lib/wallet/bip329";
@@ -305,6 +307,12 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
         xpub={descriptor.xpub}
         labelRecords={labelRecords}
         onLabelsChange={onLabelsChange}
+        spend={{
+          // A wallet opened from the vault keeps a placeholder in the query; the key itself is unlocked by then.
+          query: (query && isPlaceholder(query) ? resolvePlaceholder(query) : query) ?? descriptor.xpub,
+          scriptType: descriptor.scriptType,
+          onSigned: onScan,
+        }}
       />
     </FlowShell>
     </WalletLabelsContext.Provider>

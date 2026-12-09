@@ -85,7 +85,7 @@ describe("psbt-builder", () => {
 
       // Sign with the master key (as a hardware signer would), finalize, and check.
       const signed = btc.Transaction.fromPSBT(psbt);
-      expect(signed.sign(MASTER)).toBe(2);
+      expect(signed.sign(MASTER as unknown as Parameters<btc.Transaction["sign"]>[0])).toBe(2);
       const b64 = toBase64(signed.toPSBT());
       expect(matchSigned(draft, b64, "testnet")).toEqual([]);
       expect(psbtToLocalTx(b64, "testnet4").status).toBe("signed");
@@ -110,7 +110,7 @@ describe("psbt-builder", () => {
     expect(() => buildPsbt(req)).toThrow(PsbtBuildError);
     const { psbt } = buildPsbt({ ...req, fingerprint: FP.toUpperCase() });
     const signed = btc.Transaction.fromPSBT(psbt);
-    expect(signed.sign(MASTER)).toBe(1);
+    expect(signed.sign(MASTER as unknown as Parameters<btc.Transaction["sign"]>[0])).toBe(1);
   });
 
   it("refuses a previous transaction that does not hash to the txid or pay the coin", () => {
