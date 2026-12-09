@@ -244,7 +244,7 @@ const DESCRIPTOR_WRAPPERS: { open: string; close: string; scriptType: ScriptType
 
 /** Key expression: optional [fingerprint/origin], xpub, optional /0/*, /1/* or /<0;1>/* (BIP-389) */
 const DESCRIPTOR_KEY_RE =
-  /^(?:\[[a-fA-F0-9]{8}((?:\/\d+['h]?)*)\])?([xyztuv]pub[1-9A-HJ-NP-Za-km-z]+)(?:\/(0|1|<0;1>)\/\*)?$/;
+  /^(?:\[([a-fA-F0-9]{8})((?:\/\d+['h]?)*)\])?([xyztuv]pub[1-9A-HJ-NP-Za-km-z]+)(?:\/(0|1|<0;1>)\/\*)?$/;
 
 interface ParsedDescriptor {
   scriptType: ScriptType;
@@ -253,6 +253,8 @@ interface ParsedDescriptor {
   chainIndex?: number;
   /** Key origin path from "[fingerprint/84'/0'/0']", as "/84'/0'/0'" */
   origin?: string;
+  /** Master key fingerprint from the key origin, 8 lowercase hex */
+  fingerprint?: string;
   /** The "#..." checksum suffix, if present (not yet validated) */
   checksum?: string;
   /** Descriptor without the checksum suffix */
@@ -269,12 +271,12 @@ function matchDescriptor(descriptor: string): ParsedDescriptor | null {
   const wrapper = DESCRIPTOR_WRAPPERS.find((w) => body.startsWith(w.open) && body.endsWith(w.close));
   if (!wrapper) return null;
   const m = DESCRIPTOR_KEY_RE.exec(body.slice(wrapper.open.length, body.length - wrapper.close.length));
-  const [, origin, xpub, chain] = m ?? [];
+  const [, fingerprint, origin, xpub, chain] = m ?? [];
   if (!xpub) return null;
 
   // "<0;1>" (multipath) derives both chains, same as no chain at all
   const chainIndex = chain !== undefined && chain !== "<0;1>" ? parseInt(chain, 10) : undefined;
-  return { scriptType: wrapper.scriptType, xpub, chainIndex, origin: origin || undefined, checksum, body };
+  return { scriptType: wrapper.scriptType, xpub, chainIndex, origin: origin || undefined, fingerprint: fingerprint?.toLowerCase(), checksum, body };
 }
 
 function parseDescriptor(descriptor: string): ParsedDescriptor | null {
@@ -324,6 +326,8 @@ export interface ParsedXpub {
   singleChain?: number;
   /** Key origin path from a descriptor, as "/84'/0'/0'" */
   origin?: string;
+  /** Master key fingerprint from a descriptor's key origin, 8 lowercase hex */
+  fingerprint?: string;
 }
 
 /**
@@ -339,6 +343,7 @@ export function parseXpub(
   let network: "mainnet" | "testnet";
   let singleChain: number | undefined;
   let origin: string | undefined;
+  let fingerprint: string | undefined;
   let publicVersion: number;
   let privateVersion: number;
 
@@ -348,6 +353,7 @@ export function parseXpub(
     scriptType = desc.scriptType;
     singleChain = desc.chainIndex;
     origin = desc.origin;
+    fingerprint = desc.fingerprint;
     const version = detectXpubVersion(desc.xpub);
     network = version.network;
     publicVersion = version.publicVersion;
@@ -368,7 +374,7 @@ export function parseXpub(
     private: privateVersion,
   });
 
-  return { hdKey, scriptType, network, xpub: xpubStr, singleChain, origin };
+  return { hdKey, scriptType, network, xpub: xpubStr, singleChain, origin, fingerprint };
 }
 
 const PURPOSE: Record<ScriptType, number> = { "p2pkh": 44, "p2sh-p2wpkh": 49, "p2wpkh": 84, "p2tr": 86 };

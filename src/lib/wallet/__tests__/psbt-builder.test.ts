@@ -1,0 +1,194 @@
+import { describe, it, expect } from "vitest";
+import * as btc from "@scure/btc-signer";
+import { RawPSBTV0 } from "@scure/btc-signer/psbt.js";
+import { HDKey } from "@scure/bip32";
+import { bytesToHex } from "@/lib/bitcoin/hex";
+import type { ScriptType } from "@/lib/bitcoin/descriptor";
+import { psbtToLocalTx } from "@/lib/input/local-tx";
+import {
+  antiSnipingLockTime, buildPsbt, changeAddress, freshCoins, matchSigned, nextChangeIndex, parsePath,
+  PsbtBuildError, RBF_SEQUENCE, StaleCoinsError, toBase64, walletKey, type DraftCoin, type WalletKey,
+} from "../psbt-builder";
+import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
+
+// Test-only master key: the private side exists here to play the hardware signer.
+const MASTER = HDKey.fromMasterSeed(new Uint8Array(32).fill(7));
+const FP = MASTER.fingerprint.toString(16).padStart(8, "0");
+const PURPOSE: Record<ScriptType, number> = { p2pkh: 44, "p2sh-p2wpkh": 49, p2wpkh: 84, p2tr: 86 };
+const WRAP: Record<ScriptType, (k: string) => string> = {
+  p2pkh: k => `pkh(${k}/<0;1>/*)`, "p2sh-p2wpkh": k => `sh(wpkh(${k}/<0;1>/*))`, p2wpkh: k => `wpkh(${k}/<0;1>/*)`, p2tr: k => `tr(${k}/<0;1>/*)`,
+};
+const NET = btc.TEST_NETWORK;
+
+function wallet(type: ScriptType, withOrigin = true) {
+  const path = `m/${PURPOSE[type]}'/1'/0'`;
+  const account = MASTER.derive(path);
+  // tpub version bytes (the script type comes from the descriptor wrapper)
+  const tpub = new HDKey({ versions: { public: 0x043587cf, private: 0x04358394 }, publicKey: account.publicKey!, chainCode: account.chainCode!, depth: 3, index: account.index, parentFingerprint: account.parentFingerprint }).publicExtendedKey;
+  const origin = withOrigin ? `[${FP}/${PURPOSE[type]}h/1h/0h]` : "";
+  return { key: walletKey(WRAP[type](`${origin}${tpub}`), type), account, tpub };
+}
+
+/** A funding transaction paying `value` to `address`, so the prev tx is real and hashes to its txid. */
+function funding(address: string, value: number, salt: number) {
+  const tx = new btc.Transaction({ allowUnknownInputs: true });
+  tx.addOutputAddress(address, BigInt(value), NET);
+  tx.addInput({ txid: new Uint8Array(32).fill(salt), index: 0, finalScriptSig: new Uint8Array([0x51]) });
+  const raw = tx.toBytes(true, false);
+  return { txid: btc.Transaction.fromRaw(raw, { allowUnknownInputs: true }).id, hex: bytesToHex(raw) };
+}
+
+function coin(key: WalletKey, chain: 0 | 1, index: number, value: number, salt: number): DraftCoin {
+  const address = changeOrReceive(key, chain, index);
+  const f = funding(address, value, salt);
+  return { txid: f.txid, vout: 0, value, address, chain, index, prevTxHex: f.hex };
+}
+const changeOrReceive = (key: WalletKey, chain: 0 | 1, index: number) => {
+  const pub = key.hdKey.deriveChild(chain).deriveChild(index).publicKey!;
+  switch (key.scriptType) {
+    case "p2wpkh": return btc.p2wpkh(pub, NET).address!;
+    case "p2pkh": return btc.p2pkh(pub, NET).address!;
+    case "p2sh-p2wpkh": return btc.p2sh(btc.p2wpkh(pub, NET), NET).address!;
+    case "p2tr": return btc.p2tr(pub.subarray(1), undefined, NET).address!;
+  }
+};
+
+const RECIPIENT = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
+const fixed = () => 0;
+
+describe("psbt-builder", () => {
+  for (const type of ["p2wpkh", "p2tr", "p2sh-p2wpkh", "p2pkh"] as const) {
+    it(`${type}: builds a PSBT a signer can sign, and the signed copy matches`, () => {
+      const { key } = wallet(type);
+      const coins = [coin(key, 0, 0, 60_000, 1), coin(key, 1, 2, 50_000, 2)];
+      const { psbt, draft } = buildPsbt({ key, coins, recipient: RECIPIENT, amount: 80_000, change: { value: 28_000, index: 3 }, fee: 2_000, lockTime: 200_000, random: fixed });
+
+      const tx = btc.Transaction.fromPSBT(psbt);
+      expect(tx.fee).toBe(2_000n);
+      expect(tx.lockTime).toBe(200_000);
+      expect(tx.version).toBe(2);
+      for (let i = 0; i < tx.inputsLength; i++) {
+        const inp = tx.getInput(i);
+        expect(inp.sequence).toBe(RBF_SEQUENCE);
+        const der = type === "p2tr" ? inp.tapBip32Derivation![0]![1].der : inp.bip32Derivation![0]![1];
+        expect(der.fingerprint).toBe(MASTER.fingerprint);
+        expect(der.path.slice(0, 3)).toEqual(parsePath(`m/${PURPOSE[type]}'/1'/0'`));
+        if (type === "p2tr") expect(inp.nonWitnessUtxo).toBeUndefined();
+        else expect(inp.nonWitnessUtxo).toBeDefined();
+      }
+      // The change output carries its derivation, so the signer shows it as the user's own.
+      const changeIdx = draft.outputs.findIndex(o => o.changeIndex === 3);
+      const out = tx.getOutput(changeIdx);
+      const outDer = type === "p2tr" ? out.tapBip32Derivation![0]![1].der : out.bip32Derivation![0]![1];
+      expect(outDer.path.slice(-2)).toEqual([1, 3]);
+      expect(draft.outputs[changeIdx]!.address).toBe(changeAddress(key, 3));
+
+      // Sign with the master key (as a hardware signer would), finalize, and check.
+      const signed = btc.Transaction.fromPSBT(psbt);
+      expect(signed.sign(MASTER)).toBe(2);
+      const b64 = toBase64(signed.toPSBT());
+      expect(matchSigned(draft, b64, "testnet")).toEqual([]);
+      expect(psbtToLocalTx(b64, "testnet4").status).toBe("signed");
+      signed.finalize();
+      expect(matchSigned(draft, bytesToHex(signed.extract()), "testnet")).toEqual([]);
+    });
+  }
+
+  it("writes the account xpub in PSBT_GLOBAL_XPUB", () => {
+    const { key, account } = wallet("p2wpkh");
+    const { psbt } = buildPsbt({ key, coins: [coin(key, 0, 0, 10_000, 3)], recipient: RECIPIENT, amount: 9_000, change: null, fee: 1_000, lockTime: 1, random: fixed });
+    const raw = RawPSBTV0.decode(psbt);
+    const [x, origin] = raw.global.xpub![0]!;
+    expect(bytesToHex(x.publicKey)).toBe(bytesToHex(account.publicKey!));
+    expect(origin.fingerprint).toBe(MASTER.fingerprint);
+  });
+
+  it("refuses a bare xpub without a fingerprint, and accepts one typed in", () => {
+    const { key } = wallet("p2wpkh", false);
+    expect(key.fingerprint).toBeNull();
+    const req = { key, coins: [coin(key, 0, 0, 10_000, 4)], recipient: RECIPIENT, amount: 9_000, change: null, fee: 1_000, lockTime: 1, random: fixed };
+    expect(() => buildPsbt(req)).toThrow(PsbtBuildError);
+    const { psbt } = buildPsbt({ ...req, fingerprint: FP.toUpperCase() });
+    const signed = btc.Transaction.fromPSBT(psbt);
+    expect(signed.sign(MASTER)).toBe(1);
+  });
+
+  it("refuses a previous transaction that does not hash to the txid or pay the coin", () => {
+    const { key } = wallet("p2wpkh");
+    const good = coin(key, 0, 0, 10_000, 5);
+    const other = coin(key, 0, 0, 10_000, 6);
+    const base = { key, recipient: RECIPIENT, amount: 9_000, change: null, fee: 1_000, lockTime: 1, random: fixed };
+    expect(() => buildPsbt({ ...base, coins: [{ ...good, prevTxHex: other.prevTxHex }] })).toThrow(/prev-tx/);
+    expect(() => buildPsbt({ ...base, coins: [{ ...good, value: 10_001 }], fee: 1_001 })).toThrow(/prev-tx/);
+  });
+
+  it("refuses a coin whose address the xpub does not derive", () => {
+    const { key } = wallet("p2wpkh");
+    const c = coin(key, 0, 0, 10_000, 7);
+    expect(() => buildPsbt({ key, coins: [{ ...c, index: 1 }], recipient: RECIPIENT, amount: 9_000, change: null, fee: 1_000, lockTime: 1 })).toThrow(/address-mismatch/);
+  });
+
+  it("refuses when amounts do not add up to the reviewed fee, a dust payment, or a bad recipient", () => {
+    const { key } = wallet("p2wpkh");
+    const c = coin(key, 0, 0, 10_000, 8);
+    const base = { key, coins: [c], change: null, lockTime: 1 };
+    expect(() => buildPsbt({ ...base, recipient: RECIPIENT, amount: 9_000, fee: 999 })).toThrow(/fee-mismatch/);
+    expect(() => buildPsbt({ ...base, recipient: RECIPIENT, amount: 100, fee: 9_900 })).toThrow(/dust/);
+    expect(() => buildPsbt({ ...base, recipient: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", amount: 9_000, fee: 1_000 })).toThrow(/recipient/);
+  });
+
+  it("flags a signed copy that differs from the draft", () => {
+    const { key } = wallet("p2wpkh");
+    const coins = [coin(key, 0, 0, 60_000, 9)];
+    const { psbt, draft } = buildPsbt({ key, coins, recipient: RECIPIENT, amount: 30_000, change: { value: 29_000, index: 0 }, fee: 1_000, lockTime: 5, random: fixed });
+
+    // An output redirected (same count, other address)
+    const tampered = new btc.Transaction({ version: 2, lockTime: 5 });
+    const orig = btc.Transaction.fromPSBT(psbt);
+    tampered.addInput({ ...orig.getInput(0) });
+    for (let i = 0; i < orig.outputsLength; i++) {
+      const o = orig.getOutput(i);
+      tampered.addOutput(draft.outputs[i]!.changeIndex !== undefined ? { script: btc.OutScript.encode(btc.Address(NET).decode(RECIPIENT)), amount: o.amount! } : { script: o.script!, amount: o.amount! });
+    }
+    expect(matchSigned(draft, toBase64(tampered.toPSBT()), "testnet")).toEqual([expect.objectContaining({ kind: "output" })]);
+
+    const lower = new btc.Transaction({ version: 2, lockTime: 6 });
+    lower.addInput({ ...orig.getInput(0) });
+    for (let i = 0; i < orig.outputsLength; i++) lower.addOutput({ ...orig.getOutput(i) });
+    expect(matchSigned(draft, toBase64(lower.toPSBT()), "testnet").map(m => m.kind)).toEqual(["locktime"]);
+
+    expect(matchSigned(draft, "not a psbt", "testnet")).toEqual([{ kind: "not-psbt" }]);
+  });
+
+  it("next change index skips used and reserved addresses", () => {
+    const info = (index: number, isChange: boolean, txs: number) => ({
+      derived: { path: `${isChange ? 1 : 0}/${index}`, address: `a${index}${isChange}`, isChange, index },
+      addressData: { chain_stats: { tx_count: txs }, mempool_stats: { tx_count: 0 } }, txs: [], utxos: [],
+    }) as unknown as WalletAddressInfo;
+    const infos = [info(0, true, 2), info(1, true, 0), info(4, true, 1), info(9, false, 3)];
+    expect(nextChangeIndex(infos)).toBe(5);
+    expect(nextChangeIndex(infos, [7])).toBe(8);
+    expect(nextChangeIndex([])).toBe(0);
+  });
+
+  it("anti-fee-sniping locktime is the tip, sometimes a little lower", () => {
+    expect(antiSnipingLockTime(900_000, n => (n === 10 ? 1 : 0))).toBe(900_000);
+    expect(antiSnipingLockTime(900_000, n => (n === 10 ? 0 : 42))).toBe(899_958);
+  });
+
+  it("parses derivation paths", () => {
+    expect(parsePath("m/84'/0'/0'")).toEqual([0x80000054, 0x80000000, 0x80000000]);
+    expect(parsePath("m/84h/1h/2h")).toEqual([0x80000054, 0x80000001, 0x80000002]);
+    expect(parsePath("m")).toEqual([]);
+    expect(parsePath("m/84'/x")).toBeNull();
+  });
+
+  it("fresh coins: refuses a spent coin, fetches previous transactions", async () => {
+    const { key } = wallet("p2wpkh");
+    const c = coin(key, 0, 0, 10_000, 10);
+    const { prevTxHex, ...bare } = c;
+    const reader = { getAddressUtxos: async () => [{ txid: c.txid, vout: 0, value: 10_000 }], getTxHex: async () => prevTxHex! };
+    expect((await freshCoins(reader, [bare], "p2wpkh"))[0]!.prevTxHex).toBe(prevTxHex);
+    await expect(freshCoins({ ...reader, getAddressUtxos: async () => [] }, [bare], "p2wpkh")).rejects.toBeInstanceOf(StaleCoinsError);
+  });
+});
