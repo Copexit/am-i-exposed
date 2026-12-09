@@ -176,7 +176,7 @@ it("not a URL", () => expect(payjoinFromUrl(id)).toBeNull());
 
 **Files:**
 - Modify: `src/hooks/useScanner.ts:158-180` (`handleSubmit`)
-- Modify: `src/components/AddressInput.tsx:40-130`, `src/components/results/InlineSearchBar.tsx:9-60`, `src/components/results/Results.tsx` (`onScan` prop type), `src/app/page.tsx` only if types require
+- Modify: `src/components/AddressInput.tsx:40-130`, `src/components/results/InlineSearchBar.tsx:9-60`, `src/components/results/Results.tsx` (`onScan` prop type), `src/components/home/Home.tsx`, `src/components/native/NativeHome.tsx`, `src/app/page.tsx` only if types require
 - Test: `src/hooks/__tests__/useScanner.test.tsx`, create `src/components/__tests__/AddressInput-payjoin.test.tsx` (jsdom), create `src/components/results/__tests__/InlineSearchBar-payjoin.test.tsx` (jsdom)
 
 **Interfaces:**
@@ -184,7 +184,8 @@ it("not a URL", () => expect(payjoinFromUrl(id)).toBeNull());
 - Produces:
   - `handleSubmit(submitted: string, opts?: ScanOptions): void` - for a txid with `opts.pj`, `newHash = "tx=<txid>&pj=<opts.pj>"` (value written as `encodeURIComponent(pj).replace(/%3A/gi, ":")`, so a valid claim stays readable like Bull's and anything else stays safe; Task 6's reader decodes with `URLSearchParams`). Everything else unchanged. Without `opts.pj` the hash has no `pj` (a new scan drops a stale claim).
   - `AddressInputProps.onSubmit: (input: string, opts?: ScanOptions) => void`; `InlineSearchBar` `onScan: (input: string, opts?: ScanOptions) => void`. Every other `onScan` consumer keeps calling with one argument.
-- Behavior: on submit and paste, the raw text goes to `payjoinFromUrl` before `cleanInput`; when it returns a claim and the cleaned value equals its txid, the submit passes `{ pj }`. `AddressInput` keeps a pasted claim in state (`pendingPj`) so Enter after a non-auto-submitted paste still carries it; any `onChange` clears it.
+- Behavior: on submit and paste, the raw text goes to `payjoinFromUrl` before `cleanInput`; when it returns a claim and the cleaned value equals its txid (compared case-insensitively: `cleanInput` keeps case, `payjoinFromUrl` lowercases), the submit passes `{ pj }`. `AddressInput.handlePaste` always auto-submits after 300 ms (`AddressInput.tsx:114-131`): it stores the claim in a ref (`pendingPj`) that this timer path reads; the ref is cleared after any submit (one-shot) and on any `onChange`, so a later Enter never carries a stale claim.
+- Callers typed `(input: string) => void` stay assignable, so type-check will not flag them: update `src/components/home/Home.tsx` (its `onSubmit` prop, l.30) and `src/components/native/NativeHome.tsx` explicitly to forward `opts`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -194,8 +195,9 @@ it("writes pj next to the txid", () => { act(() => result.current.handleSubmit(i
 it("a new scan without pj drops it", () => { /* after the above, handleSubmit(otherId) → hash has no pj */ });
 
 // AddressInput-payjoin.test.tsx
-it("paste of a Bull link submits with pj", () => { /* fireEvent.paste with the link → onSubmit called with (id, { pj: "1:sr:rs" }) */ });
-it("editing after paste drops pj", () => { /* paste (auto-submit off path) then type a char then Enter → onSubmit(id-ish, undefined) */ });
+it("paste of a Bull link submits with pj after 300 ms", () => { /* fake timers; fireEvent.paste → advance 300 → onSubmit(id, { pj: "1:sr:rs" }) */ });
+it("Enter after that submit carries no pj", () => { /* then submit the form → onSubmit(id, undefined) */ });
+it("uppercase txid in the link still matches", () => {});
 it("typed Bull link + Enter submits with pj", () => {});
 
 // InlineSearchBar-payjoin.test.tsx
@@ -214,7 +216,7 @@ it("submit of a plain txid passes no options", () => {});
 
 **Files:**
 - Modify: `src/app/globals.css` (`:root` and `html[data-theme="light"]`: `--party-a`, `--party-b`; `@theme` color mappings `--color-party-a/b`), `src/lib/palette.ts` (`DARK_COLORS.partyA/partyB`, `LIGHT_COLORS.partyA/partyB`)
-- Modify: `src/components/stage/TxStage.tsx`, `src/components/stage/StageDiagram.tsx`, `src/components/stage/StageRow.tsx`, `src/components/stage/VerticalFlowBand.tsx` (uses the same `tones` map)
+- Modify: `public/locales/en/common.json` (the `results.payjoin.sender`/`recipient`/view-switch keys used by the stage; every task that adds a key adds its en string, and Task 8 runs right after Task 6 so locale parity is red for at most those commits), `src/components/stage/TxStage.tsx`, `src/components/stage/StageDiagram.tsx`, `src/components/stage/StageRow.tsx`, `src/components/stage/VerticalFlowBand.tsx` (uses the same `tones` map)
 - Test: create `src/components/stage/__tests__/TxStage-payjoin.test.tsx` (jsdom; reuse the setup in `TxStage-grouping.test.tsx`)
 
 **Interfaces:**
@@ -267,7 +269,7 @@ Also extend `src/lib/__tests__/palette.test.ts` only if it does not already pars
 **Interfaces:**
 - Consumes: Tasks 1, 2, 5; `buildAnalystReadings(vm)`; `shareUrl` (`src/lib/share-url.ts`); `copyToClipboard` (`src/lib/clipboard.ts`); `formatSats`.
 - Produces:
-  - `usePayjoinClaim(txid: string | null, nIn: number, nOut: number): { claim: PayjoinClaim | null; invalid: boolean; hide: () => void }` - reads `location.hash` whenever `txid` changes (and on mount); uses the claim only when the hash's `tx` equals `txid`; `invalid` when `pj` is present but `parsePayjoinClaim` returns null; `hide()` sets the claim to null and `history.replaceState(history.state, "", "#" + withoutPj(hash))` (no hashchange event, no rescan).
+  - `usePayjoinClaim(txid: string | null, nIn: number, nOut: number): { claim: PayjoinClaim | null; invalid: boolean; hide: () => void }` - reads `location.hash` on mount, whenever `txid` changes, and on every `hashchange` event (same txid with a new or removed `pj`: pasting the Bull link of the tx already shown, Back to `#tx=A`); uses the claim only when the hash's `tx` equals `txid`; `invalid` when `pj` is present but `parsePayjoinClaim` returns null; `hide()` sets the claim to null and `history.replaceState(history.state, "", "#" + withoutPj(hash))` (no hashchange event, no rescan).
   - `PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide }: { tx: MempoolTransaction; vm: ResultViewModel; claim: PayjoinClaim; view: PayjoinView; onViewChange: (v: PayjoinView) => void; network: BitcoinNetwork; onHide: () => void })`
   - `EvidencePanel` owns `const [view, setView] = useState<PayjoinView>("clear")`, renders `PayjoinCard` above the stage and passes `payjoin={{ claim, view, onViewChange: setView }}` to `TxStage`. The invalid notice is a single muted line (`results.payjoin.invalid`) where the card would be.
 - Card content (keys `results.payjoin.*`, en copy from Global Constraints):
@@ -287,6 +289,8 @@ it("reads a valid claim for the matching txid", () => {});
 it("ignores pj when the hash tx is another txid", () => {});
 it("invalid when counts do not match", () => {});
 it("re-reads when txid changes", () => {});
+it("same txid, hashchange adds pj → claim appears", () => {});
+it("same txid, hashchange removes pj (Back) → claim gone", () => {});
 it("hide() removes pj with replaceState and fires no hashchange", () => {});
 ```
 
