@@ -19,6 +19,8 @@ const eslintConfig = defineConfig([
     "umbrel/tor-proxy/**",
     // Tauri shell: Rust sources and generated build output
     "src-tauri/**",
+    // Payjoin sender crate: Rust sources and local wasm-pack output
+    "payjoin-send-rs/**",
     // Copied third-party build (scripts/copy-zxing.mjs)
     "public/vendor/**",
     // Archived research articles (third-party HTML/JS, not our code)
