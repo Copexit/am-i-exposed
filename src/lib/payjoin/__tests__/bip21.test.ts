@@ -27,6 +27,9 @@ describe("parseBip21", () => {
   it("rejects a testnet address on mainnet", () => {
     expect(parseBip21(`bitcoin:${TEST}`, "mainnet")).toEqual({ error: "network" });
   });
+  it("a garbage address is not a payment request", () => {
+    expect(parseBip21("bitcoin:notanaddress?amount=1", "mainnet")).toEqual({ error: "not-bip21" });
+  });
   it("rejects a plain address", () => {
     expect(parseBip21(MAIN, "mainnet")).toEqual({ error: "not-bip21" });
   });

@@ -29,6 +29,10 @@ function decode(s: string): string | null {
   try { return decodeURIComponent(s); } catch { return null; }
 }
 
+function decodes(address: string, network: BitcoinNetwork): boolean {
+  try { btc.Address(btcNetwork(network)).decode(address); return true; } catch { return false; }
+}
+
 export function parseBip21(text: string, network: BitcoinNetwork): PaymentRequest | { error: Bip21Error } {
   const uri = text.trim();
   if (!SCHEME.test(uri)) return { error: "not-bip21" };
@@ -59,10 +63,8 @@ export function parseBip21(text: string, network: BitcoinNetwork): PaymentReques
     else if (key.startsWith("req-")) return { error: "unknown-required" };
   }
 
-  try {
-    btc.Address(btcNetwork(network)).decode(address);
-  } catch {
-    return { error: "network" };
-  }
-  return out;
+  if (decodes(address, network)) return out;
+  // Valid on another network: say so; otherwise it is not a payment request at all.
+  const other = (["mainnet", "testnet4"] as const).some((n) => n !== network && decodes(address, n));
+  return { error: other ? "network" : "not-bip21" };
 }
