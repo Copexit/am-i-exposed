@@ -576,6 +576,8 @@ export function printReport(): void {
  * from a copy loaded at unlock. Settings stay in localStorage (needed before unlock).
  */
 export const SECURE_LOCAL_KEYS: readonly string[] = ["bookmarks", "recent-scans", "ami-saved-graphs", "ami-wallet-vault"];
+/** Key prefixes kept there too: `ami-signer-<walletId>` (which device signs a wallet, src/lib/payjoin/signer.ts). */
+export const SECURE_LOCAL_PREFIXES: readonly string[] = ["ami-signer-"];
 /** "1" while the app lock is on (native). The key protection itself lives in Rust / the Android Keystore. */
 export const APP_LOCK_KEY = "ami-app-lock";
 
@@ -595,7 +597,7 @@ function queueWrite(ns: string, entries: [string, string | null][]): Promise<voi
 }
 
 function secureKey(key: string): boolean {
-  return IS_NATIVE && SECURE_LOCAL_KEYS.includes(key);
+  return IS_NATIVE && (SECURE_LOCAL_KEYS.includes(key) || SECURE_LOCAL_PREFIXES.some((p) => key.startsWith(p)));
 }
 
 /**

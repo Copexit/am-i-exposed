@@ -9,15 +9,9 @@ import type { MempoolOutspend } from "@/lib/api/types";
 import { PayjoinEngineError, type PayjoinEngine, type relayPost as RelayPost } from "./engine";
 import { screenOf, step, type PjEvent, type PjScreen } from "./machine";
 import { stripForPayjoin } from "./psbt";
+import { nextRelayFor } from "./relays";
 import type { PayjoinLock, PayjoinProgress, PayjoinRecord, PayjoinStore } from "./store";
 
-/** Built-in OHTTP relays (never the directory's host). */
-export const PAYJOIN_RELAYS = ["https://pj.bobspacebkk.com", "https://pj.benalleng.com", "https://ohttp.achow101.com"];
-
-/** Next built-in relay after `current` (Task 12 replaces this with the settings-aware pick). */
-export function defaultNextRelay(current: string): string {
-  return PAYJOIN_RELAYS[(PAYJOIN_RELAYS.indexOf(current) + 1) % PAYJOIN_RELAYS.length]!;
-}
 
 export interface RunnerDeps {
   engine: PayjoinEngine;
@@ -28,7 +22,8 @@ export interface RunnerDeps {
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   visible: () => boolean;
-  nextRelay?: (current: string) => string;
+  /** The relay after `current` failed, for the session's URI (relays.ts nextRelayFor by default) */
+  nextRelay?: (current: string, uri: string) => string;
 }
 
 export type SessionView = { lock: PayjoinLock; screen: PjScreen };
@@ -100,10 +95,10 @@ export async function applyEvent(store: PayjoinStore, id: string, e: PjEvent, no
   return out && { ...sessionView(out), progress: out.progress };
 }
 
-type Spend = { by: "original" | "payjoin" | "other"; confirmed: boolean };
+export type Spend = { by: "original" | "payjoin" | "other"; confirmed: boolean };
 
-/** Outspends of every own outpoint (one call per parent tx). Null when the backend did not answer. */
-async function findSpend(deps: RunnerDeps, lock: PayjoinLock): Promise<Spend | null | undefined> {
+/** Outspends of every own outpoint (one call per parent tx). Null when the backend did not answer, undefined when nothing is spent. */
+export async function findSpend(deps: Pick<RunnerDeps, "outspends">, lock: PayjoinLock): Promise<Spend | null | undefined> {
   const byParent = new Map<string, number[]>();
   for (const op of lock.outpoints) {
     const [txid, vout] = op.split(":");
@@ -168,7 +163,7 @@ async function watch(deps: RunnerDeps, rec: PayjoinRecord): Promise<PayjoinRecor
  * and before expiry; the chain watch runs for every state.
  */
 export async function* runSession(id: string, deps: RunnerDeps, signal: AbortSignal): AsyncIterable<SessionView> {
-  const nextRelay = deps.nextRelay ?? defaultNextRelay;
+  const nextRelay = deps.nextRelay ?? nextRelayFor;
   let rec = await loadRecord(deps.store, id);
   if (!rec) return;
   yield sessionView(rec);
@@ -300,7 +295,7 @@ export async function* runSession(id: string, deps: RunnerDeps, signal: AbortSig
       strikes++;
       if (suspect || strikes >= 3) {
         strikes = 0;
-        const to = nextRelay(r.progress?.relay ?? progress.relay);
+        const to = nextRelay(r.progress?.relay ?? progress.relay, progress.uri);
         const s = await commit(deps.store, id, r, null, deps.now(), () => ({ relay: to }));
         if (s && changed(s)) last = s;
       }

@@ -11,7 +11,8 @@ import { PayjoinEngineError, type PayjoinEngine } from "../engine";
 import type { HttpReq, Processed } from "../types";
 import { payjoinStore, type PayjoinLock, type PayjoinProgress, type PayjoinStore } from "../store";
 import { coinsLocked, DROP_AFTER_MS, type PjScreen } from "../machine";
-import { applyEvent, loadRecord, PAYJOIN_RELAYS, runSession, type RunnerDeps } from "../runner";
+import { applyEvent, loadRecord, runSession, type RunnerDeps } from "../runner";
+import { RELAYS as PAYJOIN_RELAYS } from "../relays";
 import { createFakeEngine } from "./fake-engine";
 
 const T0 = 1_700_000_000_000;

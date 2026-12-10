@@ -7,6 +7,11 @@ import type { ScoringResult } from "@/lib/types";
 
 const m = vi.hoisted(() => ({ broadcastTx: vi.fn(), testMempoolAccept: vi.fn(), getTxStatus: vi.fn() }));
 vi.mock("@/lib/api/broadcast", () => m);
+const pj = vi.hoisted(() => ({ chainCheck: vi.fn(), act: vi.fn(async () => null), open: vi.fn() }));
+vi.mock("@/hooks/usePayjoinSessions", () => ({
+  usePayjoinSessions: () => ({ chainCheck: pj.chainCheck, act: pj.act }),
+  openPayjoinSession: pj.open,
+}));
 vi.mock("react-i18next", async () => {
   const en = (await import("../../../../public/locales/en/common.json")).default as Record<string, string>;
   const t = (k: string, o: Record<string, unknown> = {}) =>
@@ -192,5 +197,49 @@ describe("BroadcastDialog", () => {
   it("relative (Umbrel) base is shown as an absolute URL", () => {
     renderDialog({ baseUrl: "/api", cls: "self-hosted" });
     expect(screen.getByText(new RegExp(`\\(${window.location.origin}/api/tx\\)`))).toBeTruthy();
+  });
+});
+
+describe("BroadcastDialog for a Payjoin", () => {
+  afterEach(() => { pj.chainCheck.mockReset(); pj.act.mockClear(); pj.open.mockClear(); });
+  const rejected = () => m.broadcastTx.mockResolvedValue({ kind: "rejected", message: "bad-txns-inputs-missingorspent", reason: "inputs-missing-or-spent" });
+
+  it("rejected, and the original is in the outspends of own coins: paid normally", async () => {
+    rejected();
+    pj.chainCheck.mockResolvedValue("original");
+    const { onSuccess } = renderDialog({ payjoinSession: "s1" });
+    fireEvent.click(screen.getByTestId("broadcast-confirm"));
+    await waitFor(() => expect(screen.getByTestId("broadcast-pj-paid-fallback")).toBeTruthy());
+    expect(pj.chainCheck).toHaveBeenCalledWith("s1");
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(pj.act).not.toHaveBeenCalled();
+  });
+
+  it("unknown, and the outspends show the Payjoin: it was sent (confirming)", async () => {
+    m.broadcastTx.mockResolvedValue({ kind: "unknown" });
+    pj.chainCheck.mockResolvedValue("payjoin");
+    const { onSuccess } = renderDialog({ payjoinSession: "s1" });
+    fireEvent.click(screen.getByTestId("broadcast-confirm"));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(TX.txid));
+  });
+
+  it("rejected and nothing spent: the stop screen, with the way to send the original", async () => {
+    rejected();
+    pj.chainCheck.mockResolvedValue("none");
+    renderDialog({ payjoinSession: "s1" });
+    fireEvent.click(screen.getByTestId("broadcast-confirm"));
+    await waitFor(() => expect(pj.act).toHaveBeenCalledWith("s1", { t: "stop" }));
+    fireEvent.click(await screen.findByTestId("broadcast-pj-open"));
+    expect(pj.open).toHaveBeenCalledWith("s1");
+  });
+
+  it("unknown and nothing spent: stays on Check status (it may still be on its way)", async () => {
+    m.broadcastTx.mockResolvedValue({ kind: "unknown" });
+    pj.chainCheck.mockResolvedValue("none");
+    renderDialog({ payjoinSession: "s1" });
+    fireEvent.click(screen.getByTestId("broadcast-confirm"));
+    await waitFor(() => expect(pj.chainCheck).toHaveBeenCalled());
+    expect(screen.getByTestId("broadcast-check-status")).toBeTruthy();
+    expect(pj.act).not.toHaveBeenCalled();
   });
 });

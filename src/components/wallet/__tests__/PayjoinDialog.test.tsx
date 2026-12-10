@@ -612,6 +612,32 @@ describe("PayjoinDialog: review fixes", () => {
     expect(api.bases.every(b => b.includes("/signet/"))).toBe(true);
   });
 
+  it("a session on another network (the app could not switch, pinned backend): nothing is handed over", async () => {
+    open();
+    const id = await throughSign1();
+    cleanup();
+    netEnv.network = "testnet4";
+    const { onSigned } = open({ sessionId: id, plan: undefined, request: undefined, feeRate: undefined, query: undefined, scriptType: undefined, infos: undefined });
+    await screen.findByTestId("pj-waiting");
+    fireEvent.click(screen.getByTestId("pj-send-original"));
+    expect(await screen.findByText("This payment is on Signet. Switch to Signet to continue.")).toBeTruthy();
+    expect(onSigned).not.toHaveBeenCalled();
+  });
+
+  it("the relay comes from the custom relay setting when set", async () => {
+    localStorage.setItem("ami-payjoin-relay", "https://relay.example.org");
+    open();
+    const id = await throughSign1();
+    expect((await loadRecord(payjoinStore(), id))!.progress!.relay).toBe("https://relay.example.org");
+  });
+
+  it("without a custom relay: a built-in relay, never the directory", async () => {
+    open();
+    const id = await throughSign1();
+    const relay = (await loadRecord(payjoinStore(), id))!.progress!.relay;
+    expect(["https://pj.bobspacebkk.com", "https://pj.benalleng.com", "https://ohttp.achow101.com"]).toContain(relay);
+  });
+
   it("names the saved wallet that made the payment when asking to open it", async () => {
     open();
     const id = await throughSign1();

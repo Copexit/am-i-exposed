@@ -2,6 +2,7 @@ import type { InputType } from "@/lib/types";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import { isXpubOrDescriptor } from "@/lib/bitcoin/descriptor";
 import { isPSBT } from "@/lib/bitcoin/psbt";
+import type { PayjoinClaim } from "@/lib/view/payjoin-claim";
 import { isRawTxHex } from "@/lib/input/local-tx";
 
 /** Extract a txid or address from a mempool.space / blockstream URL. */
@@ -102,7 +103,14 @@ export function detectInputType(
   return "invalid";
 }
 
-export interface ScanOptions { pj?: string }
+/** A payment from a Payjoin session, handed to the scan (the claim says who owns what). */
+export interface ScanPayjoin { claim: PayjoinClaim; sessionId: string; sent: "original" | "payjoin" }
+
+export interface ScanOptions {
+  pj?: string;
+  /** A local payload (PSBT) from the Payjoin dialog */
+  payjoin?: ScanPayjoin;
+}
 
 /** Scan options carrying the link's claim when the pasted link is for the scanned txid. */
 export function payjoinOptsFor(raw: string, cleaned: string): ScanOptions | undefined {

@@ -52,6 +52,7 @@ function makeMinimalState(overrides: Partial<AnalysisState> = {}): AnalysisState
     usdPrice: null,
     outspends: null,
     localTx: null,
+    localPayjoin: null,
     localLookup: null,
     localOutputTxCounts: null,
     fetchProgress: null,

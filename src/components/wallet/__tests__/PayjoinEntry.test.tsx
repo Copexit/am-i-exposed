@@ -317,6 +317,13 @@ describe("Payjoin sessions and this wallet", () => {
     act(() => result.current.toggle(op(UTXOS[1]!), true));
     expect([...result.current.selected]).toEqual([op(UTXOS[1]!)]);
   });
+
+  it("the lock is keyed by outpoint: the same coins scanned as another wallet key (other backend, descriptor form) stay locked", () => {
+    h.sessions = [lock({ outpoints: [op(UTXOS[0]!)] })];
+    const { result } = renderHook(() => useCoinControl(`wpkh(${TPUB}/<0;1>/*)`, UTXOS));
+    act(() => result.current.toggle(op(UTXOS[0]!), true));
+    expect(result.current.selected.size).toBe(0);
+  });
 });
 
 describe("Payjoin entry: review fixes", () => {

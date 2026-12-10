@@ -14,6 +14,7 @@ import type { PayjoinEngine } from "@/lib/payjoin/engine";
 import type { RunnerDeps, SessionView } from "@/lib/payjoin/runner";
 import { isOutcome, type PjEvent } from "@/lib/payjoin/machine";
 import { acquireLease, LEASE_REFRESH_MS, openChannel, type ChannelMsg, type Lease } from "@/lib/payjoin/lease";
+import type { ScanPayjoin } from "@/lib/analysis/detect-input";
 
 // Inlined per module: the bundler folds the env check
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -32,7 +33,15 @@ export interface PayjoinSessionsValue {
   markSeen(id: string): Promise<void>;
   /** Drops an unreadable record (store.discardCorrupt), then reloads */
   discard(id: string): Promise<void>;
+  /**
+   * One chain check now (a broadcast was rejected or its result is unknown): a spend of an
+   * own coin is recorded through the machine and named; "none" when nothing spent them,
+   * "error" when the backend did not answer or the session is gone.
+   */
+  chainCheck(id: string): Promise<ChainCheck>;
 }
+
+export type ChainCheck = "original" | "payjoin" | "other" | "none" | "error";
 
 export interface ProviderDeps extends Omit<RunnerDeps, "engine" | "sleep"> {
   loadEngine: () => Promise<PayjoinEngine>;
@@ -45,8 +54,8 @@ const Ctx = createContext<PayjoinSessionsValue | null>(null);
 const visibleDefault = () => (IS_NATIVE && !IS_MOBILE_APP) || typeof document === "undefined" || document.visibilityState === "visible";
 
 async function defaultDeps(configFor: () => (n: BitcoinNetwork) => NetworkConfig): Promise<ProviderDeps> {
-  const [{ payjoinStore }, { loadPayjoinEngine, relayPost }, { createApiClient }, { getTxStatus }] = await Promise.all([
-    import("@/lib/payjoin/store"), import("@/lib/payjoin/engine"), import("@/lib/api/client"), import("@/lib/api/broadcast"),
+  const [{ payjoinStore }, { loadPayjoinEngine, relayPost }, { createApiClient }, { getTxStatus }, { nextRelayFor }] = await Promise.all([
+    import("@/lib/payjoin/store"), import("@/lib/payjoin/engine"), import("@/lib/api/client"), import("@/lib/api/broadcast"), import("@/lib/payjoin/relays"),
   ]);
   return {
     store: payjoinStore(),
@@ -57,6 +66,7 @@ async function defaultDeps(configFor: () => (n: BitcoinNetwork) => NetworkConfig
     txStatus: (network, txid) => getTxStatus(configFor()(network).mempoolBaseUrl, txid),
     now: () => Date.now(),
     visible: visibleDefault,
+    nextRelay: nextRelayFor,
   };
 }
 
@@ -211,24 +221,37 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
 
   void load();
 
+  /** Applied here with the store's compare-and-set (any tab may write), then the driving runner is woken. */
+  async function act(id: string, e: PjEvent): Promise<SessionView | null> {
+    const d = await getDeps();
+    const { applyEvent } = await runnerMod;
+    const out = await applyEvent(d.store, id, e, d.now());
+    if (!out) return null;
+    const v = { lock: out.lock, screen: out.screen };
+    on.set(id, v);
+    mirror(id, v);
+    wake(id);
+    // No holder anywhere: this tab takes the session
+    if (!runners.has(id)) void claim(id);
+    return v;
+  }
+
   return {
     register(id: string) {
       known.add(id);
       void claim(id);
     },
-    /** Applied here with the store's compare-and-set (any tab may write), then the driving runner is woken. */
-    async act(id: string, e: PjEvent): Promise<SessionView | null> {
+    act,
+    async chainCheck(id: string): Promise<ChainCheck> {
       const d = await getDeps();
-      const { applyEvent } = await runnerMod;
-      const out = await applyEvent(d.store, id, e, d.now());
-      if (!out) return null;
-      const v = { lock: out.lock, screen: out.screen };
-      on.set(id, v);
-      mirror(id, v);
-      wake(id);
-      // No holder anywhere: this tab takes the session
-      if (!runners.has(id)) void claim(id);
-      return v;
+      const { loadRecord, findSpend } = await runnerMod;
+      const r = await loadRecord(d.store, id);
+      if (!r) return "error";
+      const spend = await findSpend(d, r.lock);
+      if (spend === null) return "error";
+      if (spend === undefined) return "none";
+      await act(id, { t: "spent", ...spend });
+      return spend.by;
     },
     async markSeen(id: string): Promise<void> {
       const d = await getDeps();
@@ -335,24 +358,57 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
   const act = useCallback((id: string, e: PjEvent) => queue.call((c) => c.act(id, e)), [queue]);
   const markSeen = useCallback((id: string) => queue.call((c) => c.markSeen(id)), [queue]);
   const discard = useCallback((id: string) => queue.call((c) => c.discard(id)), [queue]);
+  const chainCheck = useCallback((id: string) => queue.call((c) => c.chainCheck(id)), [queue]);
 
   const value = useMemo<PayjoinSessionsValue>(() => {
     const sessions = [...views.values()].sort((a, b) => a.lock.createdAt - b.lock.createdAt);
     return {
       sessions,
       openCount: sessions.filter((s) => !(s.lock.seenAt !== undefined && (isOutcome(s.screen) || s.lock.stopKind === "not-sent"))).length,
-      status, corrupt, register, act, markSeen, discard,
+      status, corrupt, register, act, markSeen, discard, chainCheck,
     };
-  }, [views, status, corrupt, register, act, markSeen, discard]);
+  }, [views, status, corrupt, register, act, markSeen, discard, chainCheck]);
 
   return createElement(Ctx.Provider, { value }, children);
 }
 
 const EMPTY: PayjoinSessionsValue = {
   sessions: [], openCount: 0, status: "ok", corrupt: [],
-  register: () => {}, act: async () => null, markSeen: async () => {}, discard: async () => {},
+  register: () => {}, act: async () => null, markSeen: async () => {}, discard: async () => {}, chainCheck: async () => "error",
 };
 
 export function usePayjoinSessions(): PayjoinSessionsValue {
   return useContext(Ctx) ?? EMPTY;
 }
+
+/** A tiny external store for useSyncExternalStore: one value, listeners told on every set. */
+function signal<T>(initial: T) {
+  let value = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set(v: T) { value = v; for (const l of listeners) l(); },
+    subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; },
+  };
+}
+
+/** The session the app-wide Payjoin dialog shows (the header pill, the broadcast dialog); null: closed. */
+export const payjoinOpenRequest = signal<string | null>(null);
+export const openPayjoinSession = (id: string) => payjoinOpenRequest.set(id);
+
+export type PayjoinScanOpts = { payjoin: ScanPayjoin };
+
+/**
+ * A signed payment from the app-wide dialog (no wallet loaded) to the scanner: kept until
+ * the home page's scanner takes it, so it survives the navigation there.
+ */
+const handoff = signal<{ payload: string; opts: PayjoinScanOpts } | null>(null);
+export const payjoinHandoff = {
+  send: (payload: string, opts: PayjoinScanOpts) => handoff.set({ payload, opts }),
+  take() {
+    const h = handoff.get();
+    if (h) handoff.set(null);
+    return h;
+  },
+  subscribe: handoff.subscribe,
+};

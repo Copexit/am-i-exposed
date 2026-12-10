@@ -28,6 +28,7 @@ import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
 import { NativeBackendSettings, savedSetup, torScreenRequest, useSavedSetup, useTorStatus } from "./BackendSetup";
 import { useNativeMenu, type MenuActions } from "./useNativeMenu";
 import { UpdateDot, UpdatePrompt, UpdatesSetting, useUpdateChecker, useUpdateOffer } from "./Updates";
+import { PayjoinPill } from "@/components/wallet/payjoin/PayjoinPill";
 
 const SECTIONS = [
   { href: "/", icon: ScanSearch, key: "native.nav.scan", label: "Scan" },
@@ -420,6 +421,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
               ))}
             </nav>
             <div className="ml-auto flex items-center gap-1">
+              <PayjoinPill />
               <TorPill />
               {findOpen ? (
                 <FindBar onClose={() => setFindOpen(false)} />

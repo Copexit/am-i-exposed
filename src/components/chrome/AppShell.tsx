@@ -10,6 +10,7 @@ import { NativeShell, WindowChrome } from "@/components/native/NativeShell";
 import { AppLockGate } from "@/components/native/AppLock";
 import { TorConnecting } from "@/components/native/TorConnecting";
 import { PayjoinSessionsProvider } from "@/hooks/usePayjoinSessions";
+import { PayjoinHost } from "@/components/wallet/payjoin/PayjoinPill";
 
 // Same test as IS_NATIVE (src/lib/platform.ts), spelled out in this module: a local env
 // check folds to a constant at build time, so each build drops the other build's frame
@@ -28,6 +29,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {/* Inside the gate: the Payjoin records are read once the store is open */}
             <PayjoinSessionsProvider>
               <NativeShell>{children}</NativeShell>
+              <PayjoinHost />
             </PayjoinSessionsProvider>
             <TorConnecting />
             <BackendSetup />
@@ -44,6 +46,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <main id="main-content" className="flex-1 flex flex-col">
               {children}
             </main>
+            <PayjoinHost />
           </PayjoinSessionsProvider>
           <SiteFooter />
         </>

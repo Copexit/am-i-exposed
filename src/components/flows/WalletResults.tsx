@@ -26,6 +26,7 @@ import { resolvePlaceholder } from "@/hooks/walletVault";
 import { WalletLabelsContext } from "@/components/wallet/WalletLabels";
 import { matchLabels } from "@/lib/wallet/labels";
 import type { Bip329Record } from "@/lib/wallet/bip329";
+import type { ScanOptions } from "@/lib/analysis/detect-input";
 
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -59,7 +60,8 @@ interface WalletResultsProps {
   addressInfos: WalletAddressInfo[];
   utxoTraces: Map<string, UtxoTraceResult> | null;
   onBack: () => void;
-  onScan: (input: string) => void;
+  /** `opts.payjoin`: a signed payment from the Payjoin dialog (spend.onSigned) */
+  onScan: (input: string, opts?: ScanOptions) => void;
   durationMs: number | null;
   /** A bare xpub/tpub whose address type was guessed: offer the other types */
   scriptTypeDetected?: boolean;

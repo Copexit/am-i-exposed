@@ -13,7 +13,8 @@ import { AddressSummary } from "@/components/AddressSummary";
 import { DestinationAlert } from "@/components/DestinationAlert";
 import { useNetwork } from "@/context/NetworkContext";
 import { usePayjoinClaim } from "@/hooks/usePayjoinClaim";
-import type { PayjoinView } from "@/lib/view/payjoin-claim";
+import type { PayjoinClaim, PayjoinView } from "@/lib/view/payjoin-claim";
+import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { PayjoinCard } from "./PayjoinCard";
 const TxStage = lazy(() => import("@/components/stage/TxStage").then((m) => ({ default: m.TxStage })));
 
@@ -27,6 +28,8 @@ interface EvidencePanelProps {
   usdPrice?: number | null;
   outspends?: MempoolOutspend[] | null;
   boltzmannResult?: BoltzmannWorkerResult | null;
+  /** A local Payjoin from this device's dialog: shown with "You", without a hash */
+  localClaim?: PayjoinClaim | null;
   onScan: (input: string) => void;
   onFindingClick: (id: string) => void;
   highlightId: string | null;
@@ -34,10 +37,15 @@ interface EvidencePanelProps {
 }
 
 /** L1: the transaction (or address) the findings are about. */
-export function EvidencePanel({ inputType, vm, result, txData, addressData, preSendResult, usdPrice, outspends, boltzmannResult, onScan, onFindingClick, highlightId, reveal }: EvidencePanelProps) {
+export function EvidencePanel({ inputType, vm, result, txData, addressData, preSendResult, usdPrice, outspends, boltzmannResult, localClaim = null, onScan, onFindingClick, highlightId, reveal }: EvidencePanelProps) {
   const { t } = useTranslation();
   const { network } = useNetwork();
-  const { claim, invalid, hide } = usePayjoinClaim(inputType === "txid" ? (txData?.txid ?? null) : null, txData?.vin.length ?? 0, txData?.vout.length ?? 0);
+  const fromHash = usePayjoinClaim(inputType === "txid" && !localClaim ? (txData?.txid ?? null) : null, txData?.vin.length ?? 0, txData?.vout.length ?? 0);
+  const claim = localClaim ?? fromHash.claim;
+  const { invalid, hide } = fromHash;
+  // The user's own Payjoin: from the dialog, or a link to a tx a session on this device sent
+  const { sessions } = usePayjoinSessions();
+  const you = localClaim || (claim && txData && sessions.some((s) => s.lock.payjoinTxid === txData.txid)) ? "s" as const : undefined;
   const [view, setView] = useState<PayjoinView>("clear");
   const titleRef = useRef<HTMLHeadingElement>(null);
 
@@ -53,7 +61,8 @@ export function EvidencePanel({ inputType, vm, result, txData, addressData, preS
       </div>
 
       {txData && claim && (
-        <PayjoinCard tx={txData} vm={vm} claim={claim} view={view} onViewChange={setView} network={network} onHide={() => { hide(); setView("clear"); titleRef.current?.focus({ preventScroll: true }); }} />
+        <PayjoinCard tx={txData} vm={vm} claim={claim} view={view} onViewChange={setView} network={network} you={you}
+          onHide={localClaim ? undefined : () => { hide(); setView("clear"); titleRef.current?.focus({ preventScroll: true }); }} />
       )}
       {invalid && (
         <p className="text-[13px] text-muted print:hidden">{t("results.payjoin.invalid", { defaultValue: "This link's Payjoin details don't match this transaction" })}</p>
@@ -73,7 +82,7 @@ export function EvidencePanel({ inputType, vm, result, txData, addressData, preS
               onFindingClick={onFindingClick}
               highlightFindingId={highlightId}
               reveal={{ isRevealed: reveal.isRevealed, playing: reveal.playing }}
-              payjoin={claim ? { claim, view, onViewChange: setView } : null}
+              payjoin={claim ? { claim, view, onViewChange: setView, you } : null}
             />
           </Suspense>
         </ChartErrorBoundary>

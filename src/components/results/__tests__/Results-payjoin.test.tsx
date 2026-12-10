@@ -24,6 +24,8 @@ vi.mock("../AnalystWorkspace", stub("AnalystWorkspace"));
 vi.mock("../ContextSection", stub("ContextSection"));
 vi.mock("@/components/services/ServiceCheck", stub("ServiceCheck"));
 vi.mock("@/components/stage/TxStage", stub("TxStage"));
+const pj = vi.hoisted(() => ({ sessions: [] as { lock: { payjoinTxid?: string } }[] }));
+vi.mock("@/hooks/usePayjoinSessions", () => ({ usePayjoinSessions: () => ({ sessions: pj.sessions }) }));
 
 import { Results } from "../Results";
 
@@ -59,5 +61,43 @@ describe("Results with a Payjoin claim", () => {
     rerender(<Results {...props(b)} />);
     expect(screen.getByRole("tab", { name: "Clear view" }).getAttribute("aria-selected")).toBe("true");
     history.replaceState(null, "", "/");
+  });
+});
+
+describe("Results: the user's own Payjoin", () => {
+  it("#tx=<payjoinTxid>&pj=.. says You when a session on this device sent it", () => {
+    const a = tx("a".repeat(64));
+    pj.sessions = [{ lock: { payjoinTxid: a.txid } }];
+    history.replaceState(null, "", `#tx=${a.txid}&pj=1:sr:rs`);
+    render(<Results {...props(a)} />);
+    expect(screen.getByText("You paid")).toBeTruthy();
+    history.replaceState(null, "", "/");
+    pj.sessions = [];
+  });
+
+  it("the same link without a matching session names the sender", () => {
+    const a = tx("a".repeat(64));
+    pj.sessions = [{ lock: { payjoinTxid: "e".repeat(64) } }];
+    history.replaceState(null, "", `#tx=${a.txid}&pj=1:sr:rs`);
+    render(<Results {...props(a)} />);
+    expect(screen.getByText("Sender paid")).toBeTruthy();
+    history.replaceState(null, "", "/");
+    pj.sessions = [];
+  });
+
+  it("a local Payjoin from the dialog shows the card with You, without any hash", () => {
+    const a = tx("a".repeat(64));
+    history.replaceState(null, "", "/");
+    const local = { source: "psbt" as const, status: "signed" as const, tx: a, missingPrevouts: [], signedHex: "02", psbt: null };
+    render(<Results {...props(a)} local={local} localPayjoin={{ claim: { inputs: ["s", "r"], outputs: ["r", "s"] }, sessionId: "s1", sent: "payjoin" }} />);
+    expect(screen.getByText("You paid")).toBeTruthy();
+  });
+
+  it("the original sent from a session is a normal payment: no card", () => {
+    const a = tx("a".repeat(64));
+    history.replaceState(null, "", "/");
+    const local = { source: "psbt" as const, status: "signed" as const, tx: a, missingPrevouts: [], signedHex: "02", psbt: null };
+    render(<Results {...props(a)} local={local} localPayjoin={{ claim: { inputs: ["s", "r"], outputs: ["r", "s"] }, sessionId: "s1", sent: "original" }} />);
+    expect(screen.queryByText("You paid")).toBeNull();
   });
 });

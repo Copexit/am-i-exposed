@@ -14,6 +14,7 @@ import { endpointHost, isOnionUrl, type BackendClass } from "@/lib/api/backend-c
 import type { LocalTx } from "@/lib/input/local-tx";
 import type { MempoolTransaction } from "@/lib/api/types";
 import type { ScoringResult } from "@/lib/types";
+import { openPayjoinSession, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 
 interface BroadcastDialogProps {
   local: LocalTx;
@@ -27,6 +28,8 @@ interface BroadcastDialogProps {
   unknownSent?: boolean;
   /** Reports the "unknown" state so it survives the dialog closing. */
   onUnknownChange?: (unknown: boolean) => void;
+  /** The Payjoin session this tx belongs to: a failed or unknown send is checked against the chain */
+  payjoinSession?: string;
 }
 
 type Phase = "idle" | "sending" | "rejected" | "unknown" | "mismatch" | "confirmed";
@@ -41,7 +44,7 @@ const REASON_EN: Record<BroadcastReason, string> = {
 };
 
 /** Confirm step before a signed local tx is sent. One POST per confirm, never retried. */
-export function BroadcastDialog({ local, tx, result, baseUrl, cls, onClose, onSuccess, unknownSent = false, onUnknownChange }: BroadcastDialogProps) {
+export function BroadcastDialog({ local, tx, result, baseUrl, cls, onClose, onSuccess, unknownSent = false, onUnknownChange, payjoinSession }: BroadcastDialogProps) {
   const { t, i18n } = useTranslation();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<Phase>(unknownSent ? "unknown" : "idle");
@@ -49,6 +52,9 @@ export function BroadcastDialog({ local, tx, result, baseUrl, cls, onClose, onSu
   const [rejection, setRejection] = useState<{ message: string; reason: BroadcastReason } | null>(null);
   const [dryRun, setDryRun] = useState<{ allowed: boolean; reason?: string } | null>(null);
   const [status, setStatus] = useState<"checking" | "not-found" | "error" | null>(null);
+  const { chainCheck, act } = usePayjoinSessions();
+  /** What the outspends of the session's own coins said after a failed or unknown Payjoin send */
+  const [pjOutcome, setPjOutcome] = useState<"paid-fallback" | "spent-elsewhere" | "stop" | null>(null);
 
   const host = endpointHost(baseUrl);
   const endpointPath = `${baseUrl.replace(/\/+$/, "")}/tx`;
@@ -94,10 +100,23 @@ export function BroadcastDialog({ local, tx, result, baseUrl, cls, onClose, onSu
     sendingRef.current = false;
     // Nothing was broadcast: say so instead of silently opening the tx.
     if (out.kind === "already-confirmed") { setPhase("confirmed"); return; }
-    if (out.kind === "unknown") { setPhase("unknown"); onUnknownChange?.(true); return; }
-    setRejection({ message: out.message, reason: out.reason });
-    setPhase("rejected");
-  }, [baseUrl, local.signedHex, tx.txid, onSuccess, onUnknownChange]);
+    if (out.kind === "unknown") { setPhase("unknown"); onUnknownChange?.(true); }
+    else {
+      setRejection({ message: out.message, reason: out.reason });
+      setPhase("rejected");
+    }
+    if (!payjoinSession) return;
+    // A Payjoin: who spent the session's coins decides (the spend is recorded through the session's machine)
+    const by = await chainCheck(payjoinSession).catch(() => "error" as const);
+    if (by === "payjoin") { onSuccess(tx.txid); return; }
+    if (by === "original") setPjOutcome("paid-fallback");
+    else if (by === "other") setPjOutcome("spent-elsewhere");
+    // Rejected and nothing spent the coins: the stop screen ("unknown" may still be on its way: Check status)
+    else if (by === "none" && out.kind === "rejected") {
+      await act(payjoinSession, { t: "stop" }).catch(() => null);
+      setPjOutcome("stop");
+    }
+  }, [baseUrl, local.signedHex, tx.txid, onSuccess, onUnknownChange, payjoinSession, chainCheck, act]);
 
   const checkStatus = useCallback(async () => {
     setStatus("checking");
@@ -235,11 +254,26 @@ export function BroadcastDialog({ local, tx, result, baseUrl, cls, onClose, onSu
               )}
             </div>
           )}
+          {pjOutcome && payjoinSession && (
+            <div role="status" data-testid={`broadcast-pj-${pjOutcome}`} className="space-y-2 rounded-lg border border-hairline-strong bg-surface-inset px-3.5 py-3">
+              <p className="text-foreground">{
+                pjOutcome === "paid-fallback"
+                  ? t("wallet.payjoin.paidFallbackHelp", { defaultValue: "The recipient sent your original payment. You paid normally, without Payjoin." })
+                  : pjOutcome === "spent-elsewhere"
+                  ? t("wallet.payjoin.spentElsewhere", { defaultValue: "These coins were spent in another transaction" })
+                  : t("wallet.payjoin.broadcastStopped", { defaultValue: "The Payjoin was not sent. Your coins stay locked: send the original payment instead, or stop it." })
+              }</p>
+              <button type="button" data-testid="broadcast-pj-open" onClick={() => { openPayjoinSession(payjoinSession); onClose(); }}
+                className="inline-flex items-center min-h-[44px] sm:min-h-0 text-sm font-medium text-bitcoin hover:underline cursor-pointer">
+                {t("wallet.payjoin.openPayment", { defaultValue: "Open the payment" })}
+              </button>
+            </div>
+          )}
           {status === "not-found" && <p className="text-muted">{t("broadcast.statusNotFound", { host, defaultValue: "Not found on {{host}}. It was probably not sent." })}</p>}
           {status === "error" && <p className="text-severity-medium">{t("broadcast.statusError", { defaultValue: "Could not check. Try again in a moment." })}</p>}
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
-            {(phase === "idle" || phase === "rejected" || sending) && (
+            {(phase === "idle" || phase === "rejected" || sending) && !pjOutcome && (
               <button
                 type="button"
                 data-testid="broadcast-confirm"

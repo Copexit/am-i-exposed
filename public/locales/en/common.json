@@ -4330,5 +4330,20 @@
   "wallet.payjoin.rebuild.recipient-incomplete": "The recipient's answer is incomplete: their coin is not signed or lacks its details. Send the original instead.",
   "wallet.payjoin.rebuild.prev-tx": "The backend returned a previous transaction that does not match one of your coins. Send the original instead.",
   "wallet.payjoin.rebuild.missing": "The recipient's answer leaves out one of your coins or your change. Send the original instead.",
-  "wallet.payjoin.rebuild.other": "The Payjoin version cannot be prepared from this wallet. Send the original instead."
+  "wallet.payjoin.rebuild.other": "The Payjoin version cannot be prepared from this wallet. Send the original instead.",
+  "wallet.payjoin.discardProgress": "Discarding it forgets how far this Payjoin got. The payment stays listed, its coins stay locked, and the original payment can still be sent from it. Discard?",
+  "wallet.payjoin.discardRecord": "Discarding it forgets this payment on this device and unlocks its coins. If its original payment was signed, the recipient may still broadcast it: check those coins in your wallet before spending them again. Discard?",
+  "wallet.payjoin.untracked": "A Payjoin payment on this device cannot be tracked right now",
+  "wallet.payjoin.recordUnreadable": "A Payjoin record on this device cannot be read",
+  "wallet.payjoin.pill": "Payjoin payment in progress ({{n}})",
+  "wallet.payjoin.unreadableHelp": "Part of a saved Payjoin payment cannot be read on this device.",
+  "wallet.payjoin.discard": "Discard this record",
+  "wallet.payjoin.wrongNetwork": "This payment is on {{network}}. Switch to {{network}} to continue.",
+  "wallet.payjoin.broadcastStopped": "The Payjoin was not sent. Your coins stay locked: send the original payment instead, or stop it.",
+  "wallet.payjoin.openPayment": "Open the payment",
+  "wallet.payjoin.coinLocked": "In a Payjoin payment",
+  "wallet.payjoin.coinLockedTitle": "Spent by a Payjoin payment in progress: left out of new payments until it finishes",
+  "wallet.payjoin.relaySetting": "Payjoin relay",
+  "wallet.payjoin.relaySettingInvalid": "Enter an https:// address.",
+  "wallet.payjoin.relaySettingHelp": "Optional. Your own OHTTP relay for Payjoin payments, used instead of the built-in relays. Empty: a built-in relay is picked for each payment."
 }

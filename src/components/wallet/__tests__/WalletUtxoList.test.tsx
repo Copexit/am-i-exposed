@@ -12,8 +12,12 @@ vi.mock("react-i18next", async () => {
   return { useTranslation: () => ({ t, i18n: { language: "en" } }) };
 });
 vi.mock("@/hooks/useChainTip", () => ({ useChainTip: () => 900_000 }));
+const pj = vi.hoisted(() => ({ sessions: [] as unknown[] }));
+vi.mock("@/hooks/usePayjoinSessions", () => ({ usePayjoinSessions: () => ({ sessions: pj.sessions }) }));
 
 import { WalletUtxoList } from "../WalletUtxoList";
+import { useCoinControl } from "../useCoinControl";
+import { buildCoinInputs } from "@/lib/analysis/coin-selection";
 import { History, testerHistory, recv, chg, ext, walletAddrs } from "@/lib/analysis/__tests__/fixtures/wallet-history";
 
 afterEach(cleanup);
@@ -158,3 +162,34 @@ describe("WalletUtxoList", () => {
   });
 });
 
+
+describe("WalletUtxoList: coins in a Payjoin payment", () => {
+  const coins = [info("bc1qreceiveaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "0/12", [{ txid: TXID("a"), value: 50_000, height: 899_000 }, { txid: TXID("b"), value: 20_000, height: 899_000 }])];
+  const lockOf = (outpoints: string[], state = "waiting") => ({
+    lock: { id: "s1", network: "mainnet", outpoints, recipient: { address: "bc1qx", amount: 1 }, mailboxHash: "", originalTx: "", originalTxid: "", state, createdAt: 1, expiresAt: 2, updatedAt: 1 },
+    screen: "waiting",
+  });
+  afterEach(() => { pj.sessions = []; });
+
+  it("a locked coin shows the chip and its checkbox is disabled, whatever wallet key scanned it", () => {
+    pj.sessions = [lockOf([`${TXID("a")}:0`])];
+    function Harness() {
+      const control = useCoinControl(null, buildCoinInputs(coins));
+      return <WalletUtxoList addressInfos={coins} onScan={() => {}} control={control} />;
+    }
+    render(<Harness />);
+    const rows = screen.getAllByTestId("utxo-row");
+    const locked = rows.find(r => r.textContent!.includes("50,000"))!;
+    const free = rows.find(r => r.textContent!.includes("20,000"))!;
+    expect(within(locked).getByText("In a Payjoin payment")).toBeTruthy();
+    expect((within(locked).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
+    expect(within(free).queryByText("In a Payjoin payment")).toBeNull();
+    expect((within(free).getByRole("checkbox") as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it("a finished payment releases the coin", () => {
+    pj.sessions = [lockOf([`${TXID("a")}:0`], "paid-payjoin")];
+    render(<WalletUtxoList addressInfos={coins} onScan={() => {}} />);
+    expect(screen.queryByText("In a Payjoin payment")).toBeNull();
+  });
+});

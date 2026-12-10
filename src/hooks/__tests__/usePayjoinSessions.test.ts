@@ -235,4 +235,47 @@ describe("usePayjoinSessions", () => {
     expect(discardCorrupt).toHaveBeenCalledWith("bad");
     expect(result.current.corrupt).toEqual([]);
   });
+
+  describe("chainCheck (a Payjoin broadcast was rejected or its result is unknown)", () => {
+    const PJ_TXID = "b".repeat(64);
+    const signed = () => ({ ...session(), lock: { ...session().lock, state: "signed" as const, payjoinTxid: PJ_TXID } });
+    const spentBy = (txid: string) => async () => [{ spent: true, txid, vin: 0, status: { confirmed: false } }];
+
+    it("the original spent our coins: recorded through the machine, paid normally (confirming)", async () => {
+      await payjoinStore().create(signed());
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ outspends: spentBy("0".repeat(64)) })) });
+      await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+      let got: string | undefined;
+      await act(async () => { got = await result.current.chainCheck("s1"); });
+      expect(got).toBe("original");
+      const lock = (await payjoinStore().open()).records[0]!.lock;
+      expect(lock).toMatchObject({ state: "confirming", sent: "original" });
+      await waitFor(() => expect(result.current.sessions[0]!.screen).toBe("paid-fallback"));
+    });
+
+    it("the Payjoin spent them: confirming", async () => {
+      await payjoinStore().create(signed());
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ outspends: spentBy(PJ_TXID) })) });
+      await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+      let got: string | undefined;
+      await act(async () => { got = await result.current.chainCheck("s1"); });
+      expect(got).toBe("payjoin");
+      expect((await payjoinStore().open()).records[0]!.lock).toMatchObject({ state: "confirming", sent: "payjoin" });
+    });
+
+    it("nothing spent: none, and nothing written; a backend error: error", async () => {
+      await payjoinStore().create(signed());
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps()) });
+      await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+      let got: string | undefined;
+      await act(async () => { got = await result.current.chainCheck("s1"); });
+      expect(got).toBe("none");
+      expect((await payjoinStore().open()).records[0]!.lock.state).toBe("signed");
+      cleanup();
+      const r2 = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ outspends: async () => { throw new Error("down"); } })) });
+      await waitFor(() => expect(r2.result.current.sessions).toHaveLength(1));
+      await act(async () => { got = await r2.result.current.chainCheck("s1"); });
+      expect(got).toBe("error");
+    });
+  });
 });

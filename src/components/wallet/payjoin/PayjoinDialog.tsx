@@ -12,7 +12,7 @@ import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { createApiClient } from "@/lib/api/client";
 import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
-import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
+import { NETWORK_CONFIG, type BitcoinNetwork } from "@/lib/bitcoin/networks";
 import { fmtN } from "@/lib/format";
 import { confirmDialog } from "@/lib/platform";
 import { isRawTxHex, parseLocalTx } from "@/lib/input/local-tx";
@@ -26,11 +26,13 @@ import {
   checkSign2, claimFromSession, feeContribution, finalizedPsbt, PJ_MAX_ORIGINAL_BYTES, prevoutsOfPsbt, prevoutsOfTxs,
   rawToFinalizedPsbt, stripForPayjoin, type OwnInput,
 } from "@/lib/payjoin/psbt";
-import { PAYJOIN_RELAYS, loadRecord } from "@/lib/payjoin/runner";
+import { loadRecord } from "@/lib/payjoin/runner";
+import { customRelay, directoryOrigin, pickRelay } from "@/lib/payjoin/relays";
 import { payjoinStore, storageIsPersistent, type PayjoinLock, type PayjoinProgress, type PayjoinRecord } from "@/lib/payjoin/store";
 import type { PjInfo, SendOptions } from "@/lib/payjoin/types";
 import { getSigner } from "@/lib/payjoin/signer";
 import type { PayjoinClaim } from "@/lib/view/payjoin-claim";
+import type { ScanPayjoin } from "@/lib/analysis/detect-input";
 import { changeAddress, isOwnAddress, matchSigned, toBase64, walletId, walletKey, type Draft, type WalletKey } from "@/lib/wallet/psbt-builder";
 import { buildWarnings, describeMismatch, SignStep, type Built } from "../sign/SignStep";
 import { buildErrorText, buildFromPlan, KeyOriginFields, useKeyOrigin } from "../sign/build";
@@ -41,7 +43,7 @@ import { resolvePlaceholder } from "@/hooks/walletVault";
 import { StopScreen } from "./StopScreen";
 import { clock, GHOST, PRIMARY, SECONDARY, StepHeading, when } from "./ui";
 
-export type PayjoinHandOff = { payjoin: { claim: PayjoinClaim; sessionId: string; sent: "original" | "payjoin" } };
+export type PayjoinHandOff = { payjoin: ScanPayjoin };
 
 export interface PayjoinDialogProps {
   /** Resume this session at its screen (from the pill or the wallet banner) */
@@ -103,7 +105,7 @@ function useRecord(id: string | null, updatedAt: number | undefined, fallback: P
 
 export function PayjoinDialog(p: PayjoinDialogProps) {
   const { t } = useTranslation();
-  const { configFor } = useNetwork();
+  const { configFor, network: appNetwork } = useNetwork();
   const { sessions, register, act, markSeen } = usePayjoinSessions();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [id, setId] = useState<string | null>(p.sessionId ?? null);
@@ -164,6 +166,18 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, [busy, close]);
 
+  /** To the normal send path, only on the session's network (opening from the pill switches the app to it; a pinned backend cannot). */
+  function handOff(payload: string, payjoin: ScanPayjoin): boolean {
+    if (lock && lock.network !== appNetwork) {
+      const name = NETWORK_CONFIG[lock.network].label;
+      setError(t("wallet.payjoin.wrongNetwork", { network: name, defaultValue: "This payment is on {{network}}. Switch to {{network}} to continue." }));
+      return false;
+    }
+    p.onSigned(payload, { payjoin });
+    p.onClose();
+    return true;
+  }
+
   /** Every step change goes through the session's compare-and-set */
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -183,8 +197,7 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
       const parents = await Promise.all([...new Set(lock.outpoints.map(op => op.split(":")[0]!))].map(txid => api.getTxHex(txid)));
       const payload = finalizedPsbt(lock.originalTx, prevoutsOfTxs(parents));
       const claim = claimFromSession(lock.originalTx, payload, payScriptHex(lock.recipient.address, lock.network));
-      p.onSigned(payload, { payjoin: { claim, sessionId: id, sent: "original" } });
-      p.onClose();
+      handOff(payload, { claim, sessionId: id, sent: "original" });
     } catch {
       setError(t("wallet.payjoin.originalFailed", { defaultValue: "The coins of the original payment could not be loaded from the backend. Try again." }));
     } finally {
@@ -237,7 +250,7 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
     ) : null;
   } else if (shown === "send") {
     body = rec ? <SendStep rec={rec} rebuilt={rebuilt?.psbt ?? null} busy={busy} onSendOriginal={() => void sendOriginal()}
-      onBroadcast={(payload, claim) => { p.onSigned(payload, { payjoin: { claim, sessionId: id!, sent: "payjoin" } }); p.onClose(); }} /> : null;
+      onBroadcast={(payload, claim) => { setError(null); handOff(payload, { claim, sessionId: id!, sent: "payjoin" }); }} /> : null;
   } else if (shown === "stop" || shown === "watching") {
     body = <StopScreen lock={lock} busy={busy} onSendOriginal={() => void sendOriginal()}
       onKeepWaiting={() => void actOn({ t: "keep-waiting" })} onCancelInWallet={() => void actOn({ t: "cancel-in-wallet" })} onClose={p.onClose} />;
@@ -465,8 +478,7 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
         return { outpoint, chain: d.isChange ? 1 : 0, index: d.index, value: i.value };
       });
       const now = Date.now();
-      // ponytail: built-in list picked at random; Task 12's pickRelay adds the custom relay setting
-      const relay = PAYJOIN_RELAYS[crypto.getRandomValues(new Uint32Array(1))[0]! % PAYJOIN_RELAYS.length]!;
+      const relay = pickRelay(directoryOrigin(request.uri), customRelay(), [], () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32);
       const lock: PayjoinLock = {
         id: sid, network, outpoints: inputs.map(i => i.outpoint),
         recipient: { address: request.address, amount: plan.paymentAmount, ...(request.label ? { label: request.label } : {}) },
