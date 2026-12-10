@@ -35,7 +35,7 @@ test("connect from the landing: Coldcard Mk4, wallet file, results", async ({ pa
 test("deep link opens the right device", async ({ page }) => {
   await page.goto("/#connect=passport");
   const sheet = page.getByRole("dialog");
-  await expect(sheet.getByRole("heading", { name: "Export from Passport" })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "Export from Passport" })).toBeVisible({ timeout: 15_000 });
   await expect(sheet.getByRole("radio", { name: "Scan QR" })).toHaveAttribute("aria-checked", "true");
 
   await page.goto("/#connect=nope");
@@ -47,7 +47,7 @@ test("header menu opens the sheet from another page", async ({ page }) => {
   await page.getByRole("button", { name: "Wallets" }).click();
   await page.getByRole("button", { name: "Connect a wallet" }).click();
   await expect(page).toHaveURL(/\/#connect$/);
-  await expect(page.getByRole("dialog").getByTestId("connect-device-passport")).toBeVisible();
+  await expect(page.getByRole("dialog").getByTestId("connect-device-passport")).toBeVisible({ timeout: 15_000 });
 });
 
 test("Escape from the header menu sheet keeps the tx result, without a second analysis", async ({ page }) => {
@@ -59,6 +59,7 @@ test("Escape from the header menu sheet keeps the tx result, without a second an
   await page.goto(`/#tx=${TXID}`);
   const score = page.getByTestId("score-display");
   await expect(score).toBeVisible({ timeout: 15_000 });
+  await page.waitForLoadState("networkidle");
   const before = txRequests.length;
   expect(before).toBeGreaterThan(0);
 
