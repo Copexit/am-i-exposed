@@ -48,4 +48,13 @@ describe("connectReducer", () => {
     const s = connectReducer({ ...at2, error: "invalid" }, { type: "imported", result: wallet });
     expect(s.error).toBeNull();
   });
+  it("device with an unknown id falls back to step 1 and clears device and method", () => {
+    const s = connectReducer({ ...at2, error: "invalid" }, { type: "device", id: "nope" });
+    expect(s).toMatchObject({ step: 1, deviceId: null, method: null, error: null });
+  });
+  it("open discards earlier state", () => {
+    const dirty: ConnectState = { ...connectReducer(at2, { type: "imported", result: wallet }), connectionAck: true, error: "invalid" };
+    expect(connectReducer(dirty, { type: "open", deviceId: null })).toEqual(initialConnect);
+    expect(connectReducer(dirty, { type: "open", deviceId: dev.id })).toEqual(at2);
+  });
 });

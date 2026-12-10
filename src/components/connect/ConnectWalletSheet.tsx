@@ -1,0 +1,120 @@
+"use client";
+
+import { useId, useReducer, useRef, type JSX } from "react";
+import { useTranslation } from "react-i18next";
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowLeft, X } from "lucide-react";
+import { SheetPanel } from "@/components/native/SheetPanel";
+import { useModal } from "@/components/native/top-modal";
+import { deviceById } from "@/lib/connect/devices";
+import { connectReducer, initialConnect } from "@/lib/connect/state";
+import type { WalletPayloadResult } from "@/lib/connect/payload";
+import { DeviceGrid, deviceName } from "./DeviceGrid";
+import { ImportStep } from "./ImportStep";
+
+const TOTAL_STEPS = 7;
+
+export interface ConnectWalletSheetProps {
+  /** From the hash: device to open at, or null for the grid */
+  initialDevice: string | null;
+  onClose: () => void;
+  /** Phase 1: a valid single-sig payload; page.tsx passes handleSubmit */
+  onPayload: (payload: string) => void;
+}
+
+/** Guided watch-only import: pick a device, follow its export steps, hand over the payload. */
+export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: ConnectWalletSheetProps): JSX.Element {
+  const { t } = useTranslation();
+  const [s, dispatch] = useReducer(connectReducer, initialDevice, (deviceId) => connectReducer(initialConnect, { type: "open", deviceId }));
+  const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<(() => void) | null>(null);
+  const handedOver = useRef(false);
+  const titleId = useId();
+  const close = () => (closeRef.current ? closeRef.current() : onClose());
+  useModal(ref, true, close);
+
+  const spec = s.step === 2 ? deviceById(s.deviceId) : null;
+  const title = !spec
+    ? t("connect.title", { defaultValue: "Connect a wallet" })
+    : spec.id === "xpub"
+      ? t("connect.pasteTitle", { defaultValue: "Paste an xpub or descriptor" })
+      : t("connect.exportFrom", { name: deviceName(spec, t), defaultValue: "Export from {{name}}" });
+
+  const imported = (result: WalletPayloadResult) => {
+    if (result.kind !== "wallet") {
+      dispatch({ type: "imported", result });
+      return;
+    }
+    // Phase 1: a wallet ends the sheet (no confirm step yet), handed over once
+    if (handedOver.current) return;
+    handedOver.current = true;
+    onPayload(result.payload);
+    close();
+  };
+
+  const iconBtn = "shrink-0 h-11 w-11 flex items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-background/80 backdrop-blur-sm sm:p-4 native-safe-top"
+      onClick={(e) => { if (e.target === e.currentTarget) close(); }}
+    >
+      <SheetPanel
+        ref={ref}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onDismiss={onClose}
+        closeRef={closeRef}
+        header={
+          <div className="px-5 sm:px-6 pt-1 sm:pt-4 pb-3">
+            <div className="flex items-center gap-1 -mx-2">
+              {s.step === 2 && (
+                <button type="button" onClick={() => dispatch({ type: "back" })} aria-label={t("connect.back", { defaultValue: "Back" })} className={iconBtn}>
+                  <ArrowLeft size={20} aria-hidden="true" />
+                </button>
+              )}
+              <span className={`flex-1 font-mono text-[11px] text-muted ${s.step === 2 ? "" : "pl-2"}`}>
+                {t("connect.stepOf", { n: s.step, total: TOTAL_STEPS, defaultValue: "Step {{n}} of {{total}}" })}
+              </span>
+              <button type="button" onClick={close} aria-label={t("common.close", { defaultValue: "Close" })} className={iconBtn}>
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+            <h2 id={titleId} className="text-[20px] font-semibold text-foreground text-balance">{title}</h2>
+            {!spec && (
+              <p className="mt-1 text-sm text-muted">{t("connect.subtitle", { defaultValue: "Watch-only: keys stay on the device." })}</p>
+            )}
+          </div>
+        }
+        className="glass w-full sm:max-w-[560px] max-h-[calc(100svh-24px)] flex flex-col rounded-t-2xl sm:rounded-2xl border border-card-border shadow-lg"
+      >
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-5">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={s.step}
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.18, ease: "easeOut" }}
+            >
+              {spec ? (
+                <ImportStep
+                  spec={spec}
+                  method={s.method}
+                  error={s.error}
+                  onMethod={(via) => dispatch({ type: "method", via })}
+                  onImported={imported}
+                  onFileError={(error) => dispatch({ type: "fileError", error })}
+                />
+              ) : (
+                <DeviceGrid onPick={(id) => dispatch({ type: "device", id })} />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </SheetPanel>
+    </div>
+  );
+}

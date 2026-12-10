@@ -1,0 +1,139 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor, cleanup, within } from "@testing-library/react";
+import { MotionGlobalConfig } from "motion/react";
+import { HDKey } from "@scure/bip32";
+import { coldcardJson } from "@/lib/input/__tests__/fixtures";
+
+vi.mock("react-i18next", async () => {
+  const en = (await import("../../../../public/locales/en/common.json")).default as Record<string, string>;
+  const t = (k: string, o: Record<string, unknown> = {}) =>
+    (en[k] ?? (typeof o.defaultValue === "string" ? o.defaultValue : k)).replace(/\{\{(\w+)\}\}/g, (raw, n: string) => (n in o ? String(o[n]) : raw));
+  return {
+    useTranslation: () => ({ t, i18n: { language: "en" } }),
+    Trans: ({ i18nKey }: { i18nKey: string }) => <>{t(i18nKey).replace(/<\/?mono>/g, "")}</>,
+    initReactI18next: { type: "3rdParty", init: () => {} },
+  };
+});
+
+import { ConnectWalletSheet } from "../ConnectWalletSheet";
+import { firstAvailable } from "../ImportStep";
+
+const ZPUB = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
+const MULTISIG_TEXT = "Multisig wallets are not supported yet. Single-signature wallets only, for now.";
+const INVALID_TEXT = "This is not a wallet export. Expected an xpub, a descriptor, or a wallet file.";
+
+beforeAll(() => {
+  MotionGlobalConfig.skipAnimations = true;
+  // jsdom has no matchMedia: report a wide screen (centered dialog)
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+});
+afterEach(cleanup);
+
+function open(initialDevice: string | null = null) {
+  const onClose = vi.fn();
+  const onPayload = vi.fn();
+  render(<ConnectWalletSheet initialDevice={initialDevice} onClose={onClose} onPayload={onPayload} />);
+  return { onClose, onPayload };
+}
+
+function paste(text: string) {
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+}
+
+describe("firstAvailable", () => {
+  it("skips USB where it is unavailable", () => {
+    expect(firstAvailable(["usb", "paste"], false)).toBe("paste");
+    expect(firstAvailable(["usb", "paste"], true)).toBe("usb");
+    expect(firstAvailable(["file", "usb"], false)).toBe("file");
+    expect(firstAvailable(["usb"], false)).toBeNull();
+  });
+});
+
+describe("ConnectWalletSheet", () => {
+  it("opens at the grid with eleven tiles and Step 1 of 7", () => {
+    open();
+    expect(screen.getByText("Step 1 of 7")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Connect a wallet" })).toBeTruthy();
+    expect(screen.getAllByTestId(/^connect-device-/)).toHaveLength(11);
+    expect(screen.getByText("Sparrow or another wallet")).toBeTruthy();
+    expect(within(screen.getByTestId("connect-device-coldcard-q")).getByText("QR, file, USB")).toBeTruthy();
+    expect(screen.getByText("Multisig is not supported yet.")).toBeTruthy();
+  });
+
+  it('initialDevice "coldcard-mk4" opens at its export steps with the Load file tab selected', () => {
+    open("coldcard-mk4");
+    expect(screen.getByText("Step 2 of 7")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Export from Coldcard Mk4" })).toBeTruthy();
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    expect(screen.getByRole("radio", { name: "Load file" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "USB" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("USB needs the desktop app.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Get the app" }).getAttribute("href")).toMatch(/^\/install\/?$/);
+  });
+
+  it("a USB-first device shows Paste selected on the web", () => {
+    open("ledger");
+    expect(screen.getByRole("radio", { name: "Paste" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("textbox")).toBeTruthy();
+  });
+
+  it("pasting a zpub calls onPayload once with it", async () => {
+    const { onPayload, onClose } = open("xpub");
+    expect(screen.getByRole("heading", { name: "Paste an xpub or descriptor" })).toBeTruthy();
+    paste(ZPUB);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(onPayload).toHaveBeenCalledTimes(1);
+    expect(onPayload).toHaveBeenCalledWith(ZPUB);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("pasting a multisig descriptor shows the multisig message and stays on step 2", () => {
+    const { onPayload } = open("xpub");
+    paste(`wsh(sortedmulti(2,${ZPUB},${ZPUB}))`);
+    expect(screen.getByRole("alert").textContent).toBe(MULTISIG_TEXT);
+    expect(screen.getByText("Step 2 of 7")).toBeTruthy();
+    expect(onPayload).not.toHaveBeenCalled();
+  });
+
+  it("pasting an xprv shows the invalid message and clears the textarea", () => {
+    const { onPayload } = open("xpub");
+    paste(HDKey.fromMasterSeed(new Uint8Array(32).fill(3)).privateExtendedKey);
+    expect(screen.getByRole("alert").textContent).toBe(INVALID_TEXT);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
+    expect(onPayload).not.toHaveBeenCalled();
+  });
+
+  it("a file that is a Coldcard JSON calls onPayload with the descriptor", async () => {
+    const { onPayload } = open("coldcard-mk4");
+    const file = new File([JSON.stringify(coldcardJson().json)], "coldcard-export.json", { type: "application/json" });
+    fireEvent.change(screen.getByTestId("connect-file"), { target: { files: [file] } });
+    await waitFor(() => expect(onPayload).toHaveBeenCalledTimes(1));
+    expect(onPayload.mock.calls[0]![0]).toMatch(/^wpkh\(\[[0-9a-f]{8}\/84h\/0h\/0h\]xpub\w+\/<0;1>\/\*\)/);
+  });
+
+  it("a multisig wallet file shows the multisig message", async () => {
+    const { onPayload } = open("coldcard-mk4");
+    const { json } = coldcardJson({ withMultisig: true });
+    const multisigOnly = { xfp: json.xfp, bip48_2: json.bip48_2 };
+    fireEvent.change(screen.getByTestId("connect-file"), { target: { files: [new File([JSON.stringify(multisigOnly)], "ms.json")] } });
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(MULTISIG_TEXT));
+    expect(onPayload).not.toHaveBeenCalled();
+  });
+
+  it("Escape closes through the sheet", async () => {
+    const { onClose } = open();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("back from step 2 returns to the grid", async () => {
+    open();
+    fireEvent.click(screen.getByTestId("connect-device-passport"));
+    expect(await screen.findByRole("heading", { name: "Export from Passport" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByText("Step 1 of 7")).toBeTruthy();
+    expect(screen.getAllByTestId(/^connect-device-/)).toHaveLength(11);
+  });
+});

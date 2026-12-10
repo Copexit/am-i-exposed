@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type ComponentProps, type ReactNode, type Ref, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode, type Ref, type RefObject } from "react";
 import { motion, useDragControls } from "motion/react";
 import { hapticTick } from "@/lib/platform";
 
@@ -32,6 +32,8 @@ export function SheetPanel({ onDismiss, header, children, closeRef, className = 
   const phone = useSyncExternalStore(subscribe, () => window.matchMedia(PHONE).matches, () => false);
   const controls = useDragControls();
   const [closing, setClosing] = useState(false);
+  // A re-render while closed re-runs the exit target and completes again: dismiss once
+  const dismissed = useRef(false);
   const draggable = phone && !!onDismiss;
   useEffect(() => {
     if (!closeRef) return;
@@ -52,7 +54,10 @@ export function SheetPanel({ onDismiss, header, children, closeRef, className = 
       animate={closing ? (phone ? { y: "100%" } : { opacity: 0, scale: 0.97 }) : phone ? { y: 0 } : { opacity: 1, scale: 1 }}
       transition={{ type: "spring", damping: 34, stiffness: 380, mass: 0.8 }}
       onAnimationComplete={() => {
-        if (closing) onDismiss?.();
+        if (closing && !dismissed.current) {
+          dismissed.current = true;
+          onDismiss?.();
+        }
       }}
       drag={draggable ? "y" : false}
       dragControls={controls}
