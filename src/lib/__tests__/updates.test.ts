@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import { hashFromSums, isNewer, isStoreInstaller, parseLatestJson, scanActivity, updateRoute, type LatestRelease } from "../updates";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { CHECK_INTERVAL_MS, RESUME_CHECK_MS, startUpdateChecks, hashFromSums, isNewer, isStoreInstaller, parseLatestJson, scanActivity, updateRoute, type LatestRelease } from "../updates";
 
 const DL = "https://github.com/Copexit/am-i-exposed/releases/download/v0.44.0";
 const HASH = "a".repeat(64);
@@ -140,5 +140,66 @@ describe("scanActivity", () => {
     expect(scanActivity.get()).toEqual({ busy: false, scanned: true });
     expect(fn).toHaveBeenCalledTimes(2);
     off();
+  });
+});
+
+describe("startUpdateChecks", () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const HOUR = 60 * 60 * 1000;
+  /** A document stand-in: visibility state plus visibilitychange events */
+  function fakeDoc() {
+    const target = new EventTarget() as EventTarget & { visibilityState: DocumentVisibilityState };
+    target.visibilityState = "visible";
+    const set = (v: DocumentVisibilityState) => { target.visibilityState = v; target.dispatchEvent(new Event("visibilitychange")); };
+    return { doc: target, hide: () => set("hidden"), show: () => set("visible") };
+  }
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+
+  it("checks at start, then on resume only once the last answer is 6 h old", async () => {
+    vi.useFakeTimers();
+    const { doc, hide, show } = fakeDoc();
+    const check = vi.fn(async () => true);
+    const stop = startUpdateChecks(check, doc);
+    await flush();
+    expect(check).toHaveBeenCalledTimes(1);
+    hide(); await vi.advanceTimersByTimeAsync(2 * HOUR); show(); await flush();
+    expect(check).toHaveBeenCalledTimes(1);
+    hide(); await vi.advanceTimersByTimeAsync(RESUME_CHECK_MS - 2 * HOUR); show(); await flush();
+    expect(check).toHaveBeenCalledTimes(2);
+    // Hidden again: going hidden never checks
+    hide(); await flush();
+    expect(check).toHaveBeenCalledTimes(2);
+    stop();
+    show(); await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS + RESUME_CHECK_MS); show();
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries on the next resume when a check got no answer (offline, proxy not ready)", async () => {
+    vi.useFakeTimers();
+    const { doc, hide, show } = fakeDoc();
+    const check = vi.fn(async () => false);
+    startUpdateChecks(check, doc);
+    await flush();
+    hide(); await vi.advanceTimersByTimeAsync(60_000); show(); await flush();
+    expect(check).toHaveBeenCalledTimes(2);
+    check.mockResolvedValue(true);
+    hide(); show(); await flush();
+    expect(check).toHaveBeenCalledTimes(3);
+    hide(); show(); await flush();
+    expect(check).toHaveBeenCalledTimes(3);
+  });
+
+  it("checks every 24 h while the app stays open, and never twice at once", async () => {
+    vi.useFakeTimers();
+    const { doc, hide, show } = fakeDoc();
+    let release = () => {};
+    const check = vi.fn(() => new Promise<boolean>(r => { release = () => r(true); }));
+    startUpdateChecks(check, doc);
+    // Still running: a resume does not start a second one
+    hide(); show(); await flush();
+    expect(check).toHaveBeenCalledTimes(1);
+    release(); await flush();
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
+    expect(check).toHaveBeenCalledTimes(2);
   });
 });

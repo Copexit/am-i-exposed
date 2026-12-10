@@ -7,7 +7,6 @@ import tauriConf from "../../../src-tauri/tauri.conf.json";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
 import { androidInstaller, detectOs, type DownloadProgress, downloadAndroidUpdate, installAndroidUpdate, installDesktopUpdate, nativeBundleType, openExternal } from "@/lib/platform";
 import {
-  CHECK_INTERVAL_MS,
   LATEST_JSON_URL,
   hashFromSums,
   isNewer,
@@ -15,6 +14,7 @@ import {
   parseLatestJson,
   releasePage,
   scanActivity,
+  startUpdateChecks,
   updateRoute,
   type LatestRelease,
   type ScanActivity,
@@ -62,23 +62,34 @@ const installEnv = () => (envPromise ??= Promise.all([nativeBundleType(), androi
 
 const timeout = () => AbortSignal.timeout(30_000);
 
-/** One check: latest.json through window.fetch, i.e. the native path and the configured proxy. */
-async function checkNow(): Promise<void> {
+/** One check: latest.json through window.fetch, i.e. the native path and the configured proxy. True when GitHub answered. */
+async function checkNow(): Promise<boolean> {
   const [bundle, installer] = await installEnv();
-  if (isStoreInstaller(installer)) return update({ hidden: true });
+  if (isStoreInstaller(installer)) {
+    update({ hidden: true });
+    return true;
+  }
   try {
     const res = await fetch(LATEST_JSON_URL, { signal: timeout() });
-    if (!res.ok) return;
+    if (!res.ok) return false;
     const latest = parseLatestJson(await res.json());
-    if (!latest || !isNewer(latest.version, process.env.NEXT_PUBLIC_APP_VERSION ?? "")) return update({ latest: null });
+    if (!latest || !isNewer(latest.version, process.env.NEXT_PUBLIC_APP_VERSION ?? "")) {
+      update({ latest: null });
+      return true;
+    }
     const route = updateRoute(detectOs(navigator.userAgent), bundle, installer, latest);
     update({ latest: route === "none" ? null : latest, route, bundle });
+    return true;
   } catch {
-    /* offline or proxy down: the next check tries again */
+    /* offline or proxy down: the next resume tries again */
+    return false;
   }
 }
 
-/** Checks at startup and every 24 h while the app is open, only when opted in. */
+/**
+ * Checks once the opt-in setting has loaded as "on" (startup), on return to the
+ * foreground at most every 6 h, and every 24 h while open (startUpdateChecks).
+ */
 export function useUpdateChecker(): void {
   const optIn = useSyncExternalStore(optInStore.subscribe, optInStore.getSnapshot, () => null);
   useEffect(() => {
@@ -90,9 +101,7 @@ export function useUpdateChecker(): void {
       update({ latest: null });
       return;
     }
-    void checkNow();
-    const id = setInterval(() => void checkNow(), CHECK_INTERVAL_MS);
-    return () => clearInterval(id);
+    return startUpdateChecks(checkNow);
   }, [optIn]);
 }
 
@@ -153,12 +162,12 @@ export function UpdatePrompt() {
       <p className="flex-1 min-w-[12rem] text-muted">
         <span className="font-medium text-foreground">{t("native.updates.askTitle", { defaultValue: "Check for new versions?" })}</span>{" "}
         {t("native.updates.askBody", {
-          defaultValue: "Once a day, am-i.exposed can ask GitHub for the latest version number, through the proxy when one is set. Nothing else is sent. Settings can change this later.",
+          defaultValue: "At start-up and at most every 6 hours, am-i.exposed can ask GitHub for the latest version number, through the proxy when one is set. Nothing else is sent. Settings can change this later.",
         })}
       </p>
       <div className="flex gap-2">
         <button type="button" onClick={() => optInStore.set("on")} className="rounded-md px-3 min-h-[44px] sm:min-h-[32px] font-medium bg-bitcoin/10 text-bitcoin border border-bitcoin/30 hover:bg-bitcoin/15">
-          {t("native.updates.askYes", { defaultValue: "Check daily" })}
+          {t("native.updates.askYes", { defaultValue: "Check for updates" })}
         </button>
         <button type="button" onClick={() => optInStore.set("off")} className="rounded-md px-3 min-h-[44px] sm:min-h-[32px] text-muted hover:text-foreground hover:bg-surface-inset">
           {t("native.updates.askNo", { defaultValue: "No thanks" })}
@@ -236,7 +245,7 @@ export function UpdatesSetting() {
           <span className="block text-sm text-foreground">{t("native.updates.title", { defaultValue: "Check for updates" })}</span>
           <span className="block text-xs text-muted">
             {t("native.updates.desc", {
-              defaultValue: "Once a day, asks GitHub for the latest version, through the proxy when one is set. Off: the app never contacts GitHub.",
+              defaultValue: "At start-up and at most every 6 hours, asks GitHub for the latest version, through the proxy when one is set. Off: the app never contacts GitHub.",
             })}
           </span>
         </span>

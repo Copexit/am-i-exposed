@@ -9,6 +9,33 @@ export const LATEST_JSON_URL = `${REPO}/releases/latest/download/latest.json`;
 /** Only files of this repository's releases are ever downloaded. */
 const DOWNLOAD_PREFIX = `${REPO}/releases/download/`;
 export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/** Back in the foreground: a new check once the last answer is this old. */
+export const RESUME_CHECK_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * When the update check runs: now, every 24 h while open, and on each return to the
+ * foreground once the last answer is 6 h old. Android pauses a backgrounded webview's
+ * timers and keeps the process alive for days, so the interval alone rarely fires
+ * there; a check without an answer (offline, proxy or Tor still starting) is retried
+ * on the next resume. `check` resolves true when the backend answered. Returns the stop.
+ */
+export function startUpdateChecks(
+  check: () => Promise<boolean>,
+  doc: Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener"> = document,
+): () => void {
+  let lastAnswer = -Infinity;
+  let running = false;
+  const run = () => {
+    if (running) return;
+    running = true;
+    void check().then((ok) => { if (ok) lastAnswer = Date.now(); }, () => {}).finally(() => { running = false; });
+  };
+  const onVisible = () => { if (doc.visibilityState === "visible" && Date.now() - lastAnswer >= RESUME_CHECK_MS) run(); };
+  run();
+  const id = setInterval(run, CHECK_INTERVAL_MS);
+  doc.addEventListener("visibilitychange", onVisible);
+  return () => { clearInterval(id); doc.removeEventListener("visibilitychange", onVisible); };
+}
 
 /** Release page of a version (the .deb route opens it instead of installing). */
 export function releasePage(version: string): string {
