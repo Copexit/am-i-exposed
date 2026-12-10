@@ -50,6 +50,9 @@ export interface ProviderDeps extends Omit<RunnerDeps, "engine" | "sleep"> {
 
 const Ctx = createContext<PayjoinSessionsValue | null>(null);
 
+/** A final outcome (or a not-sent stop) already shown: nothing left for the user. */
+const isClosed = (v: SessionView) => v.lock.seenAt !== undefined && (isOutcome(v.screen) || v.lock.stopKind === "not-sent");
+
 
 const visibleDefault = () => (IS_NATIVE && !IS_MOBILE_APP) || typeof document === "undefined" || document.visibilityState === "visible";
 
@@ -341,6 +344,9 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
     const getDeps = () => (resolved ??= defaultDeps(() => configRef.current).then((base) => ({ ...base, ...depsRef.current })));
     const c = createController(getDeps, {
       set: (id, v) => setViews((m) => {
+        const cur = m.get(id);
+        // Records removed after a seen final outcome: its last state stays (an open dialog shows it) until reload
+        if (!v && cur && isClosed(cur)) return m;
         const next = new Map(m);
         if (v) next.set(id, v);
         else next.delete(id);
@@ -366,7 +372,7 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
     const sessions = [...views.values()].sort((a, b) => a.lock.createdAt - b.lock.createdAt);
     return {
       sessions,
-      openCount: sessions.filter((s) => !(s.lock.seenAt !== undefined && (isOutcome(s.screen) || s.lock.stopKind === "not-sent"))).length,
+      openCount: sessions.filter((s) => !isClosed(s)).length,
       status, corrupt, register, act, markSeen, discard, chainCheck,
     };
   }, [views, status, corrupt, register, act, markSeen, discard, chainCheck]);

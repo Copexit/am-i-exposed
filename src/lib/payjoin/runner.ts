@@ -126,9 +126,9 @@ export async function findSpend(deps: Pick<RunnerDeps, "outspends">, lock: Payjo
 /**
  * One chain check: a spend of an own outpoint decides the outcome; while confirming,
  * a sent tx missing from outspends is looked up by txid before it counts as a miss.
- * Removes the records of a seen, confirmed terminal outcome ("removed").
+ * Removes the records of a seen, confirmed terminal outcome (`removed`: the last state written).
  */
-async function watch(deps: RunnerDeps, rec: PayjoinRecord): Promise<PayjoinRecord | "removed" | null> {
+async function watch(deps: RunnerDeps, rec: PayjoinRecord): Promise<PayjoinRecord | { removed: PayjoinRecord } | null> {
   const { lock } = rec;
   const spend = await findSpend(deps, lock);
   let e: PjEvent | null = null;
@@ -150,7 +150,7 @@ async function watch(deps: RunnerDeps, rec: PayjoinRecord): Promise<PayjoinRecor
   if (next && done && TERMINAL.includes(next.lock.state) && next.lock.seenAt !== undefined) {
     try {
       await deps.store.remove(lock.id);
-      return "removed";
+      return { removed: next };
     } catch {
       return next; // refused (state moved on in another tab): next cycle
     }
@@ -186,7 +186,11 @@ export async function* runSession(id: string, deps: RunnerDeps, signal: AbortSig
     if (deps.now() - lastWatch >= WATCH_MIN_MS) {
       lastWatch = deps.now();
       const w = await watch(deps, rec);
-      if (w === "removed") return;
+      if (w && "removed" in w) {
+        // The final state (paid, confirmed) reaches an open dialog before the records go
+        if (changed(w.removed)) yield sessionView(w.removed);
+        return;
+      }
       if (w && changed(w)) {
         last = rec = w;
         yield sessionView(w);

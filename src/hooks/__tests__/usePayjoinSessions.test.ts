@@ -211,6 +211,17 @@ describe("usePayjoinSessions", () => {
     expect(result.current.openCount).toBe(0);
   });
 
+  it("seen while confirming, then confirmed: the records go, the paid state stays listed (closed)", async () => {
+    const PJ = "b".repeat(64);
+    // Its own id: a lease of an earlier test's "s1" cannot hold it up
+    await payjoinStore().create({ ...session("s9"), lock: { ...session("s9").lock, state: "confirming", sent: "payjoin", payjoinTxid: PJ, seenAt: T0 } });
+    const outspends = async () => [{ spent: true, txid: PJ, vin: 0, status: { confirmed: true } }];
+    const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ outspends })) });
+    await waitFor(async () => expect((await payjoinStore().open()).records).toHaveLength(0), { timeout: 5000 });
+    await waitFor(() => expect(result.current.sessions[0]?.lock.state).toBe("paid-payjoin"), { timeout: 5000 });
+    expect(result.current.openCount).toBe(0);
+  });
+
   it("markSeen records the shown outcome", async () => {
     await payjoinStore().create({ ...session(), lock: { ...session().lock, state: "paid-fallback" } });
     const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps()) });

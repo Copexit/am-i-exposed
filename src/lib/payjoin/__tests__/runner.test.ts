@@ -449,6 +449,17 @@ describe("runSession: chain watch", () => {
     const h2 = harness(store, simEngine().engine, { outs: { [PARENT_A]: spentBy(PJ, true) }, sleepBudget: 3 });
     await drive("s1", h2);
     expect(remove).toHaveBeenCalledWith("s1");
+    remove.mockRestore();
+    expect(await loadRecord(store, "s1")).toBeNull();
+  });
+
+  it("seen while confirming, then confirmed: the final state is yielded before the records go", async () => {
+    await store.create(session({ state: "confirming", sent: "payjoin", payjoinTxid: PJ, seenAt: T0 }));
+    const remove = vi.spyOn(store, "remove");
+    const h = harness(store, simEngine().engine, { outs: { [PARENT_A]: spentBy(PJ, true) }, sleepBudget: 3 });
+    const seen = await drive("s1", h);
+    expect(remove).toHaveBeenCalledWith("s1");
+    expect(seen.at(-1)?.lock.state).toBe("paid-payjoin");
     expect(await loadRecord(store, "s1")).toBeNull();
     expect(await store.isMailboxUsed("ab".repeat(32))).toBe(true);
     remove.mockRestore();
