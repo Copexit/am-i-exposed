@@ -202,18 +202,19 @@ export function useScanner() {
     wallet.reset();
   }, [reset, wallet]);
 
-  const handleBroadcastSuccess = useCallback((txid: string) => {
+  const handleBroadcastSuccess = useCallback((txid: string) => { void (async () => {
+    // The session records what was sent (confirming) before the scan takes over;
+    // if this write fails, its chain watch finds the spend
+    if (localPayjoin) await payjoinAct(localPayjoin.sessionId, { t: "broadcast", txid }).catch(() => {});
     // The local tx is dropped with the state reset; from here it is a normal scan.
     // The Payjoin keeps its claim in the hash; the original is a normal payment and gets none.
     const pj = localPayjoin?.sent === "payjoin" && txid === txData?.txid ? `&pj=${formatPayjoinClaim(localPayjoin.claim)}` : "";
     const newHash = `tx=${txid}${pj}`;
     if (window.location.hash.slice(1) !== newHash) skipNextHashChangeRef.current = true;
     setHash(newHash);
-    // The session records what was sent (confirming); if this write fails, its chain watch finds the spend
-    if (localPayjoin) void payjoinAct(localPayjoin.sessionId, { t: "broadcast", txid }).catch(() => {});
     wallet.reset();
     void analyze(txid, { awaitIndexing: true });
-  }, [analyze, wallet, skipNextHashChangeRef, localPayjoin, txData, payjoinAct]);
+  })(); }, [analyze, wallet, skipNextHashChangeRef, localPayjoin, txData, payjoinAct]);
 
   // A payment from the app-wide Payjoin dialog (opened from the header pill)
   useEffect(() => {

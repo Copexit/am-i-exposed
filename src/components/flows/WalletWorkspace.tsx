@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useId, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import type { WalletAuditResult, WalletAddressInfo } from "@/lib/analysis/wallet-audit";
@@ -10,7 +10,8 @@ import type { CoinSelectionPlan } from "@/lib/analysis/coin-selection";
 import type { PaymentRequest } from "@/lib/payjoin/bip21";
 import { WalletUtxoList } from "@/components/wallet/WalletUtxoList";
 import { fmtN } from "@/lib/format";
-import { buildCoinInputs } from "@/lib/analysis/coin-selection";
+import { buildCoinInputs, outpointOf } from "@/lib/analysis/coin-selection";
+import { registerPayjoinWallet } from "@/hooks/usePayjoinSessions";
 import { setCoinFrozen, withLabels } from "@/lib/wallet/labels";
 import type { Bip329Record } from "@/lib/wallet/bip329";
 import { useWalletLabels } from "@/components/wallet/WalletLabels";
@@ -51,6 +52,11 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
   /** The Payjoin dialog: a new payment from a plan, or an open session */
   const [payjoin, setPayjoin] = useState<{ plan: CoinSelectionPlan; request: PaymentRequest; feeRate: number } | { sessionId: string } | null>(null);
   const hasTxs = result.totalTxs > 0;
+  // The header pill opens a session spending these coins here, with the wallet (Check and Sign 2 need it)
+  useEffect(() => {
+    if (!spend) return;
+    return registerPayjoinWallet({ outpoints: new Set(allUtxos.map(outpointOf)), open: (sessionId) => setPayjoin({ sessionId }) });
+  }, [spend, allUtxos]);
 
   if (!hasTxs && result.activeAddresses === 0 && allUtxos.length === 0) return null;
 

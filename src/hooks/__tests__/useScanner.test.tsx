@@ -109,6 +109,20 @@ describe("useScanner Payjoin send path", () => {
     expect(m.act).toHaveBeenCalledWith("s1", { t: "broadcast", txid: TXID });
   });
 
+  it("the broadcast is recorded before the hash and the scan", async () => {
+    m.local = { payjoin: { claim, sessionId: "s1", sent: "payjoin" }, txid: TXID };
+    let release!: () => void;
+    m.act.mockReturnValueOnce(new Promise((r) => { release = () => r(null); }));
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.handleBroadcastSuccess(TXID); });
+    expect(m.act).toHaveBeenCalled();
+    expect(m.setHash).not.toHaveBeenCalled();
+    expect(m.analyze).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    expect(m.setHash).toHaveBeenCalledWith(`tx=${TXID}&pj=1:sr:rs`);
+    expect(m.analyze).toHaveBeenCalledWith(TXID, { awaitIndexing: true });
+  });
+
   it("a node txid other than the Payjoin's gets no pj", async () => {
     m.local = { payjoin: { claim, sessionId: "s1", sent: "payjoin" }, txid: TXID };
     const { result } = renderHook(() => useScanner());

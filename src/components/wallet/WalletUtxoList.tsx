@@ -149,8 +149,9 @@ export function WalletUtxoList({ addressInfos, onScan, accountPath, control, onC
       const { txid, vout, value, status } = r.utxo;
     const label = labelOf(r);
       const outpoint = `${txid}:${vout}`;
-      const checked = control?.selected.has(outpoint) ?? false;
       const inPayjoin = locked.has(outpoint);
+      // A ticked coin taken by a Payjoin payment shows unticked (useCoinControl drops it from the selection too)
+      const checked = (control?.selected.has(outpoint) ?? false) && !inPayjoin;
       const short = `${txid.slice(0, 8)}...${txid.slice(-4)}:${vout}`;
       const age = !status.confirmed || !status.block_height
         ? t("wallet.utxos.unconfirmed", { defaultValue: "Unconfirmed" })

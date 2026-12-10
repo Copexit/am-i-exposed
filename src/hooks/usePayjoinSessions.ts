@@ -394,7 +394,21 @@ function signal<T>(initial: T) {
 
 /** The session the app-wide Payjoin dialog shows (the header pill, the broadcast dialog); null: closed. */
 export const payjoinOpenRequest = signal<string | null>(null);
-export const openPayjoinSession = (id: string) => payjoinOpenRequest.set(id);
+
+/** Loaded wallets that can show a session with their own data (Check and Sign 2 need it): the wallet workspace registers. */
+const walletTargets = new Set<{ outpoints: ReadonlySet<string>; open: (id: string) => void }>();
+export function registerPayjoinWallet(target: { outpoints: ReadonlySet<string>; open: (id: string) => void }): () => void {
+  walletTargets.add(target);
+  return () => { walletTargets.delete(target); };
+}
+
+/** Opens a session: in the loaded wallet holding its coins, else in the app-wide dialog. */
+export function openPayjoinSession(id: string, outpoints: readonly string[] = []): void {
+  for (const w of walletTargets) {
+    if (outpoints.some((op) => w.outpoints.has(op))) { w.open(id); return; }
+  }
+  payjoinOpenRequest.set(id);
+}
 
 export type PayjoinScanOpts = { payjoin: ScanPayjoin };
 

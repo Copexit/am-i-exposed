@@ -32,7 +32,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 import { PayjoinHost, PayjoinPill } from "../wallet/payjoin/PayjoinPill";
-import { payjoinHandoff } from "@/hooks/usePayjoinSessions";
+import { payjoinHandoff, payjoinOpenRequest, registerPayjoinWallet } from "@/hooks/usePayjoinSessions";
 
 const view = (id: string, network: PayjoinLock["network"] = "mainnet", screen: SessionView["screen"] = "waiting"): SessionView => ({
   lock: {
@@ -47,6 +47,7 @@ beforeEach(() => {
   m.value = { sessions: [], openCount: 0, status: "ok", corrupt: [], discard: vi.fn(async () => {}) };
   m.network = "mainnet";
   m.pathname = "/";
+  payjoinOpenRequest.set(null);
   vi.clearAllMocks();
 });
 afterEach(() => cleanup());
@@ -77,13 +78,38 @@ describe("PayjoinPill", () => {
     expect((await screen.findByTestId("stub-dialog")).textContent).toContain("s2");
   });
 
-  it("a session on another network switches the app to it on open", async () => {
+  it("a session on another network opens without switching the app", async () => {
     m.value.sessions = [view("s1", "signet")];
     m.value.openCount = 1;
     both();
     fireEvent.click(screen.getByRole("button", { name: /Payjoin payment in progress/ }));
     await screen.findByTestId("stub-dialog");
-    expect(m.setNetwork).toHaveBeenCalledWith("signet");
+    expect(m.setNetwork).not.toHaveBeenCalled();
+  });
+
+  it("the loaded wallet holding the session's coins opens it in its own workspace, not the app-wide dialog", async () => {
+    m.value.sessions = [view("s1")];
+    m.value.openCount = 1;
+    const open = vi.fn();
+    const off = registerPayjoinWallet({ outpoints: new Set([`${"a".repeat(64)}:0`]), open });
+    const other = vi.fn();
+    const off2 = registerPayjoinWallet({ outpoints: new Set([`${"b".repeat(64)}:0`]), open: other });
+    both();
+    fireEvent.click(screen.getByRole("button", { name: /Payjoin payment in progress/ }));
+    expect(open).toHaveBeenCalledWith("s1");
+    expect(other).not.toHaveBeenCalled();
+    await act(async () => {});
+    expect(screen.queryByTestId("stub-dialog")).toBeNull();
+    off(); off2();
+  });
+
+  it("phones: the pill shows the icon and the count, the full text stays the accessible name and title", () => {
+    m.value.sessions = [view("s1")];
+    m.value.openCount = 1;
+    both();
+    const b = screen.getByTestId("pj-pill");
+    expect(b.getAttribute("title")).toBe("Payjoin payment in progress (1)");
+    expect(b.querySelector(".sm\\:hidden")?.textContent).toBe("1");
   });
 
   it("store unavailable: says the payment cannot be tracked", () => {

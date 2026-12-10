@@ -46,6 +46,7 @@ export function PayjoinRelaySetting() {
         {invalid
           ? t("wallet.payjoin.relaySettingInvalid", { defaultValue: "Enter an https:// address." })
           : t("wallet.payjoin.relaySettingHelp", { defaultValue: "Optional. Your own OHTTP relay for Payjoin payments, used instead of the built-in relays. Empty: a built-in relay is picked for each payment." })}
+          {!invalid && <> {t("wallet.payjoin.relaySettingFirst", { defaultValue: "When set, it is always used first, and it must be a different server than the recipient's Payjoin directory." })}</>}
       </p>
     </div>
   );

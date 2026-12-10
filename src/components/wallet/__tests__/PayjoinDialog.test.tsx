@@ -20,10 +20,10 @@ vi.mock("react-i18next", async () => {
     (en[k] ?? (typeof o.defaultValue === "string" ? o.defaultValue : k)).replace(/\{\{(\w+)\}\}/g, (raw, name: string) => (name in o ? String(o[name]) : raw));
   return { useTranslation: () => ({ t, i18n: { language: "en" } }) };
 });
-const netEnv = vi.hoisted(() => ({ network: "signet" as string }));
+const netEnv = vi.hoisted(() => ({ network: "signet" as string, switched: [] as string[] }));
 vi.mock("@/context/NetworkContext", () => {
   const configFor = (n: string) => ({ mempoolBaseUrl: `https://mempool.space/${n}/api` });
-  return { useNetwork: () => ({ network: netEnv.network, config: configFor(netEnv.network), configFor, apiReady: true }) };
+  return { useNetwork: () => ({ network: netEnv.network, setNetwork: (n: string) => netEnv.switched.push(n), config: configFor(netEnv.network), configFor, apiReady: true }) };
 });
 
 // Test-only keys: the sender's signer and the recipient's wallet.
@@ -612,13 +612,18 @@ describe("PayjoinDialog: review fixes", () => {
     expect(api.bases.every(b => b.includes("/signet/"))).toBe(true);
   });
 
-  it("a session on another network (the app could not switch, pinned backend): nothing is handed over", async () => {
+  it("a session on another network: opens without switching, says so with a switch button, and hands nothing over", async () => {
     open();
     const id = await throughSign1();
     cleanup();
     netEnv.network = "testnet4";
+    netEnv.switched = [];
     const { onSigned } = open({ sessionId: id, plan: undefined, request: undefined, feeRate: undefined, query: undefined, scriptType: undefined, infos: undefined });
     await screen.findByTestId("pj-waiting");
+    expect(netEnv.switched).toEqual([]);
+    expect(screen.getByTestId("pj-other-network").textContent).toContain("This payment is on Signet.");
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Signet" }));
+    expect(netEnv.switched).toEqual(["signet"]);
     fireEvent.click(screen.getByTestId("pj-send-original"));
     expect(await screen.findByText("This payment is on Signet. Switch to Signet to continue.")).toBeTruthy();
     expect(onSigned).not.toHaveBeenCalled();

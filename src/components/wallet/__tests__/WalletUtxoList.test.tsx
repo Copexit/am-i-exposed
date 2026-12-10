@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { useEffect } from "react";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 
 vi.mock("react-i18next", async () => {
@@ -185,6 +186,23 @@ describe("WalletUtxoList: coins in a Payjoin payment", () => {
     expect((within(locked).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
     expect(within(free).queryByText("In a Payjoin payment")).toBeNull();
     expect((within(free).getByRole("checkbox") as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it("a coin ticked before a Payjoin payment took it shows unticked and leaves the selection", () => {
+    const sel: { current: ReadonlySet<string> } = { current: new Set() };
+    function Harness() {
+      const control = useCoinControl(null, buildCoinInputs(coins));
+      useEffect(() => { sel.current = control.selected; });
+      return <WalletUtxoList addressInfos={coins} onScan={() => {}} control={control} />;
+    }
+    const { rerender } = render(<Harness />);
+    const row = () => screen.getAllByTestId("utxo-row").find(r => r.textContent!.includes("50,000"))!;
+    fireEvent.click(within(row()).getByRole("checkbox"));
+    expect((within(row()).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+    pj.sessions = [lockOf([`${TXID("a")}:0`])];
+    rerender(<Harness />);
+    expect((within(row()).getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+    expect(sel.current.has(`${TXID("a")}:0`)).toBe(false);
   });
 
   it("a finished payment releases the coin", () => {

@@ -105,7 +105,7 @@ function useRecord(id: string | null, updatedAt: number | undefined, fallback: P
 
 export function PayjoinDialog(p: PayjoinDialogProps) {
   const { t } = useTranslation();
-  const { configFor, network: appNetwork } = useNetwork();
+  const { configFor, network: appNetwork, setNetwork } = useNetwork();
   const { sessions, register, act, markSeen } = usePayjoinSessions();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [id, setId] = useState<string | null>(p.sessionId ?? null);
@@ -294,6 +294,15 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
         </div>
 
         <div className="px-5 sm:px-7 py-5 space-y-5 text-sm pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          {lock && lock.network !== appNetwork && (
+            // Opened on the app's network: waiting, the chain watch and stop use the session's own backend; hand-offs wait for the switch
+            <div data-testid="pj-other-network" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-severity-medium/40 bg-severity-medium/10 px-4 py-3">
+              <p className="text-foreground">{t("wallet.payjoin.otherNetwork", { network: NETWORK_CONFIG[lock.network].label, defaultValue: "This payment is on {{network}}." })}</p>
+              <button type="button" data-testid="pj-switch-network" onClick={() => { setError(null); setNetwork(lock.network); }} className={SECONDARY}>
+                {t("wallet.payjoin.switchNetwork", { network: NETWORK_CONFIG[lock.network].label, defaultValue: "Switch to {{network}}" })}
+              </button>
+            </div>
+          )}
           {body}
           {error && <p role="alert" className="text-severity-critical">{error}</p>}
         </div>

@@ -4345,5 +4345,10 @@
   "wallet.payjoin.coinLockedTitle": "Spent by a Payjoin payment in progress: left out of new payments until it finishes",
   "wallet.payjoin.relaySetting": "Payjoin relay",
   "wallet.payjoin.relaySettingInvalid": "Enter an https:// address.",
-  "wallet.payjoin.relaySettingHelp": "Optional. Your own OHTTP relay for Payjoin payments, used instead of the built-in relays. Empty: a built-in relay is picked for each payment."
+  "wallet.payjoin.relaySettingHelp": "Optional. Your own OHTTP relay for Payjoin payments, used instead of the built-in relays. Empty: a built-in relay is picked for each payment.",
+  "wallet.payjoin.otherNetwork": "This payment is on {{network}}.",
+  "wallet.payjoin.switchNetwork": "Switch to {{network}}",
+  "wallet.payjoin.paidPayjoinInstead": "The Payjoin version of this payment is already on its way. You paid with Payjoin.",
+  "wallet.payjoin.originalNotSent": "The original payment was not sent. Your coins stay locked until the payment is stopped or they are spent.",
+  "wallet.payjoin.relaySettingFirst": "When set, it is always used first, and it must be a different server than the recipient's Payjoin directory."
 }

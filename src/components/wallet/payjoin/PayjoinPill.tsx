@@ -4,7 +4,6 @@ import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } fro
 import { useTranslation } from "react-i18next";
 import { usePathname, useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeftRight } from "lucide-react";
-import { useNetwork } from "@/context/NetworkContext";
 import { openPayjoinSession, payjoinHandoff, payjoinOpenRequest, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { isOutcome } from "@/lib/payjoin/machine";
 import { fmtN } from "@/lib/format";
@@ -25,6 +24,7 @@ export function PayjoinPill() {
   const { sessions, openCount, status, corrupt, discard } = usePayjoinSessions();
   const [menu, setMenu] = useState<"sessions" | "corrupt" | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const label = t("wallet.payjoin.pill", { n: openCount, defaultValue: "Payjoin payment in progress ({{n}})" });
   const open = sessions.filter(s => !(s.lock.seenAt !== undefined && (isOutcome(s.screen) || s.lock.stopKind === "not-sent")));
 
   useEffect(() => {
@@ -69,17 +69,20 @@ export function PayjoinPill() {
       )}
       {openCount > 0 && (
         <button type="button" data-testid="pj-pill" aria-expanded={open.length > 1 ? menu === "sessions" : undefined}
-          onClick={() => (open.length === 1 ? openPayjoinSession(open[0]!.lock.id) : setMenu(m => (m === "sessions" ? null : "sessions")))}
+          onClick={() => (open.length === 1 ? openPayjoinSession(open[0]!.lock.id, open[0]!.lock.outpoints) : setMenu(m => (m === "sessions" ? null : "sessions")))}
+          aria-label={label} title={label}
           className={`${PILL} ${FOCUS} cursor-pointer border-bitcoin/40 bg-bitcoin/10 text-bitcoin`}>
           <ArrowLeftRight size={12} aria-hidden="true" />
-          {t("wallet.payjoin.pill", { n: openCount, defaultValue: "Payjoin payment in progress ({{n}})" })}
+          {/* Phones: the icon and the count */}
+          <span aria-hidden="true" className="hidden sm:inline">{label}</span>
+          <span aria-hidden="true" className="sm:hidden num">{openCount}</span>
         </button>
       )}
       {menu === "sessions" && (
         <ul className={panel}>
           {open.map(s => (
             <li key={s.lock.id}>
-              <button type="button" data-testid="pj-pill-session" onClick={() => { setMenu(null); openPayjoinSession(s.lock.id); }}
+              <button type="button" data-testid="pj-pill-session" onClick={() => { setMenu(null); openPayjoinSession(s.lock.id, s.lock.outpoints); }}
                 className={`w-full rounded-lg px-3 min-h-[44px] text-left text-[13px] hover:bg-surface-inset cursor-pointer ${FOCUS}`}>
                 <span className="block num text-foreground">{fmtN(s.lock.recipient.amount)} {t("common.sats", { defaultValue: "sats" })}</span>
                 <span className="block font-mono text-[11px] text-muted truncate">{s.lock.recipient.label ?? s.lock.recipient.address}</span>
@@ -104,25 +107,14 @@ export function PayjoinPill() {
 }
 
 /**
- * The app-wide Payjoin dialog (opened from the pill or a failed broadcast), outside any
- * wallet: it works without the wallet loaded. Opening a session on another network
- * switches the app to it first, so the hand-off is analyzed and broadcast there.
+ * The app-wide Payjoin dialog (opened from the pill or a failed broadcast) when no loaded
+ * wallet holds the session's coins: it works without the wallet. It opens on the app's
+ * network; a session on another one says so and offers the switch (PayjoinDialog).
  */
 export function PayjoinHost() {
   const id = useSyncExternalStore(payjoinOpenRequest.subscribe, payjoinOpenRequest.get, () => null);
-  const { sessions } = usePayjoinSessions();
-  const { network, setNetwork } = useNetwork();
   const router = useRouter();
   const pathname = usePathname();
-  const sessionNetwork = sessions.find(s => s.lock.id === id)?.lock.network;
-  const switched = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!id || !sessionNetwork || switched.current === id) return;
-    switched.current = id;
-    if (sessionNetwork !== network) setNetwork(sessionNetwork);
-  }, [id, sessionNetwork, network, setNetwork]);
-
   if (!id) return null;
   return (
     <Suspense fallback={null}>
@@ -134,7 +126,7 @@ export function PayjoinHost() {
           payjoinHandoff.send(payload, opts);
           if (pathname !== "/") router.push("/");
         }}
-        onClose={() => { switched.current = null; payjoinOpenRequest.set(null); }}
+        onClose={() => payjoinOpenRequest.set(null)}
       />
     </Suspense>
   );
