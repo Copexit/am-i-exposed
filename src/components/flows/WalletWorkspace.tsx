@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import type { WalletAuditResult, WalletAddressInfo } from "@/lib/analysis/wallet-audit";
@@ -18,10 +18,12 @@ import { useWalletLabels } from "@/components/wallet/WalletLabels";
 import { WalletLabelsPanel } from "@/components/wallet/WalletLabelsPanel";
 import { useCoinControl } from "@/components/wallet/useCoinControl";
 
-const WalletAddressTable = lazy(() => import("@/components/wallet/WalletAddressTable").then(m => ({ default: m.WalletAddressTable })));
-const WalletTxList = lazy(() => import("@/components/wallet/WalletTxList").then(m => ({ default: m.WalletTxList })));
+// Memoized: coin control state lives here, so every keystroke in the advisor's form and every Suggest
+// re-renders this workspace. Without memo the graph (whose graph object is new each render) re-rendered too.
+const WalletAddressTable = lazy(() => import("@/components/wallet/WalletAddressTable").then(m => ({ default: memo(m.WalletAddressTable) })));
+const WalletTxList = lazy(() => import("@/components/wallet/WalletTxList").then(m => ({ default: memo(m.WalletTxList) })));
+const WalletGraphExplorerPanel = lazy(() => import("@/components/wallet/WalletGraphExplorerPanel").then(m => ({ default: memo(m.WalletGraphExplorerPanel) })));
 const PayjoinDialog = lazy(() => import("@/components/wallet/payjoin/PayjoinDialog").then(m => ({ default: m.PayjoinDialog })));
-const WalletGraphExplorerPanel = lazy(() => import("@/components/wallet/WalletGraphExplorerPanel").then(m => ({ default: m.WalletGraphExplorerPanel })));
 
 /** Analyst workspace: wallet graph, address table, tx history, coin selection. */
 export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addressesOpen, onAddressesOpenChange, accountPath, xpub, labelRecords, onLabelsChange, spend }: {

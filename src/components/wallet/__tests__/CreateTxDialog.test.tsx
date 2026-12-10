@@ -50,7 +50,7 @@ afterEach(cleanup);
 const RECIPIENT = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
 const plan = {
   selected: [{ utxo: { txid: FUND_ID, vout: 0, value: 100_000, status: { confirmed: true } }, address: addr(0, 0), hints: [] }],
-  inputTotal: 100_000, paymentAmount: 60_000, fee: 1_410, change: 38_590, absorbed: 0, absorbsChange: false,
+  inputTotal: 100_000, paymentAmount: 60_000, fee: 1_410, change: 38_590, absorbed: 0, absorbsChange: false, vsize: 141,
 } as unknown as CoinSelectionPlan;
 const info = (chain: 0 | 1, index: number, txs: number) => ({
   derived: { path: `${chain}/${index}`, address: addr(chain, index), isChange: chain === 1, index },
@@ -58,8 +58,8 @@ const info = (chain: 0 | 1, index: number, txs: number) => ({
 }) as unknown as WalletAddressInfo;
 const infos = [info(0, 0, 1), info(1, 0, 2), info(1, 1, 0)];
 
-function open(query: string, onSigned = vi.fn()) {
-  render(<CreateTxDialog plan={plan} recipient={RECIPIENT} amount={60_000} feeRate={10} query={query} scriptType="p2wpkh" infos={infos} onSigned={onSigned} onClose={() => {}} />);
+function open(query: string, onSigned = vi.fn(), p = plan) {
+  render(<CreateTxDialog plan={p} recipient={RECIPIENT} amount={60_000} query={query} scriptType="p2wpkh" infos={infos} onSigned={onSigned} onClose={() => {}} />);
   return onSigned;
 }
 
@@ -86,6 +86,25 @@ describe("CreateTxDialog", () => {
     } finally {
       pjSessions.list = [];
     }
+  });
+
+  it("warns when the fee pays below 1 sat/vB", async () => {
+    const low = { ...plan, fee: 71, change: 39_929 } as CoinSelectionPlan;
+    getRecommendedFees.mockResolvedValueOnce({ fastestFee: 4 });
+    open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`, vi.fn(), low);
+    expect(screen.getByText("Below 1 sat/vB: the broadcast may be rejected, and some nodes will not relay it.")).toBeTruthy();
+    cleanup();
+    open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
+    expect(screen.queryByText("Below 1 sat/vB: the broadcast may be rejected, and some nodes will not relay it.")).toBeNull();
+  });
+
+  it("shows the rate the fee actually pays: a changeless plan's leftover included, and warns on that rate", async () => {
+    // Asked 5 sat/vB on 141 vB (705 sats); no change, so 1,305 sats of leftover go to miners too.
+    const changeless = { ...plan, fee: 2_010, change: 0, absorbed: 1_305, absorbsChange: true, vsize: 141 - 31 } as CoinSelectionPlan;
+    getRecommendedFees.mockResolvedValueOnce({ fastestFee: 4 });
+    open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`, vi.fn(), changeless);
+    expect(screen.getByText("2,010 sats (18.3 sat/vB)")).toBeTruthy();
+    expect(await screen.findByText(/The fee rate \(18.3 sat\/vB\) is 4.6x the fastest estimate/)).toBeTruthy();
   });
 
   it("reviews, builds, and accepts only the signed copy of the same transaction", async () => {

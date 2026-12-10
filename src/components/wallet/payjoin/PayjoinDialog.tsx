@@ -16,7 +16,7 @@ import { NETWORK_CONFIG, type BitcoinNetwork } from "@/lib/bitcoin/networks";
 import { fmtN } from "@/lib/format";
 import { confirmDialog } from "@/lib/platform";
 import { isRawTxHex, parseLocalTx } from "@/lib/input/local-tx";
-import type { CoinSelectionPlan } from "@/lib/analysis/coin-selection";
+import { effectiveFeeRate, type CoinSelectionPlan } from "@/lib/analysis/coin-selection";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { PaymentRequest } from "@/lib/payjoin/bip21";
 import { loadPayjoinEngine, PayjoinEngineError } from "@/lib/payjoin/engine";
@@ -395,7 +395,9 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.uri, config.mempoolBaseUrl]);
 
-  const warnings = buildWarnings(t, { fastest, feeRate, fee: plan.fee, amount: plan.paymentAmount, own: isOwnAddress(infos, request.address), frozen: plan.selected.some(c => c.frozen) });
+  /** The rate the fee actually pays (a changeless plan's leftover included): shown and warned on. `feeRate`, the rate asked for, sizes the fee help. */
+  const paidRate = effectiveFeeRate(plan);
+  const warnings = buildWarnings(t, { fastest, feeRate: paidRate, fee: plan.fee, vsize: plan.vsize, amount: plan.paymentAmount, own: isOwnAddress(infos, request.address), frozen: plan.selected.some(c => c.frozen) });
   const warningsKey = warnings.join("\n");
   const warningsOk = warnings.length === 0 || confirmed === warningsKey;
   const limit = plan.change > 0 ? feeContribution(plan.change, changeAddress(key, 0), feeRate, recipientScriptType(request.address)) : 0;
@@ -562,7 +564,7 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
           {request.label && <span className="block text-[13px] text-muted">{request.label}</span>}
         </Row>
         <Row label={t("wallet.psbt.amount", { defaultValue: "Amount" })}><span className="num">{fmtN(plan.paymentAmount)} {sats}</span></Row>
-        <Row label={t("wallet.coinSel.fee", { defaultValue: "Fee" })}><span className="num">{fmtN(plan.fee)} {sats} ({fmtN(feeRate)} sat/vB)</span></Row>
+        <Row label={t("wallet.coinSel.fee", { defaultValue: "Fee" })}><span className="num">{fmtN(plan.fee)} {sats} ({fmtN(paidRate)} sat/vB)</span></Row>
         <Row label={t("wallet.coinSel.inputs", { defaultValue: "Inputs" })}><span className="num">{fmtN(plan.selected.length)} ({fmtN(plan.inputTotal)} {sats})</span></Row>
         <Row label={t("wallet.payjoin.endpoint", { defaultValue: "Payjoin server" })}><span className="font-mono text-[13px]">{hostOf(request.pj ?? "")}</span></Row>
         <Row label={t("wallet.payjoin.expiry", { defaultValue: "Request" })}>

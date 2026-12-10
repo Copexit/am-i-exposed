@@ -10,7 +10,7 @@ import { useNetwork } from "@/context/NetworkContext";
 import { createApiClient } from "@/lib/api/client";
 import { fmtN } from "@/lib/format";
 import { confirmDialog } from "@/lib/platform";
-import { outpointOf, type CoinSelectionPlan } from "@/lib/analysis/coin-selection";
+import { effectiveFeeRate, outpointOf, type CoinSelectionPlan } from "@/lib/analysis/coin-selection";
 import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { lockedOutpoints, sessionChangeIndexes } from "@/lib/payjoin/plans";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
@@ -25,7 +25,6 @@ export interface CreateTxProps {
   plan: CoinSelectionPlan;
   recipient: string;
   amount: number;
-  feeRate: number;
   /** The wallet as scanned: its input (xpub or descriptor) and script type */
   query: string;
   scriptType: ScriptType;
@@ -35,12 +34,14 @@ export interface CreateTxProps {
   onClose: () => void;
 }
 
-export function CreateTxDialog({ plan, recipient, amount, feeRate, query, scriptType, infos, onSigned, onClose }: CreateTxProps) {
+export function CreateTxDialog({ plan, recipient, amount, query, scriptType, infos, onSigned, onClose }: CreateTxProps) {
   const { t } = useTranslation();
   const { network, config } = useNetwork();
   const dialogRef = useRef<HTMLDivElement>(null);
   const key = useMemo(() => walletKey(query, scriptType), [query, scriptType]);
   const origin = useKeyOrigin(key);
+  /** The rate the fee actually pays: a changeless plan's leftover raises it above the rate asked for */
+  const feeRate = effectiveFeeRate(plan);
   const [step, setStep] = useState<"review" | "sign">("review");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +90,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
 
   const changeIndexPreview = plan.change > 0 ? nextChangeIndex(infos, [...reservedChange(key), ...sessionReserved]) : null;
 
-  const warnings = buildWarnings(t, { fastest, feeRate, fee: plan.fee, amount, own: isOwnAddress(infos, recipient), frozen: plan.selected.some(c => c.frozen) });
+  const warnings = buildWarnings(t, { fastest, feeRate, fee: plan.fee, vsize: plan.vsize, amount, own: isOwnAddress(infos, recipient), frozen: plan.selected.some(c => c.frozen) });
   // The confirm covers exactly the warnings shown when it was ticked
   const warningsKey = warnings.join("\n");
   const warningsOk = warnings.length === 0 || confirmed === warningsKey;

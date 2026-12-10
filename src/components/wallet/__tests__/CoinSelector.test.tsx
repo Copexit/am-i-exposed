@@ -19,6 +19,7 @@ vi.mock("@/context/NetworkContext", () => ({
 import { CoinSelector } from "../CoinSelector";
 import { buildCoinInputs } from "@/lib/analysis/coin-selection";
 import { History, recv } from "@/lib/analysis/__tests__/fixtures/wallet-history";
+import { HDKey } from "@scure/bip32";
 
 afterEach(cleanup);
 
@@ -43,6 +44,17 @@ describe("CoinSelector", () => {
     expect(form.className).toContain("items-end");
   });
 
+  it("gives the recipient address the full width below sm (it only shares a row from sm up)", () => {
+    render(<CoinSelector utxos={[]} />);
+    const input = screen.getByTestId("recipient-input");
+    // The input fills its wrapper (which also holds the scan/paste extras); the wrapper is the row item
+    const box = input.parentElement!;
+    expect(input.className.split(" ")).toContain("w-full");
+    expect(box.className.split(" ")).toContain("sm:flex-1");
+    expect(box.className.split(" ")).not.toContain("flex-1");
+    expect(box.parentElement!.className).toContain("flex-col");
+  });
+
   it("shows the best single coin as a summary with one clean row", () => {
     run([coin(100_000, "aa", "bc1qa"), coin(40_000, "bb", "bc1qb")], "20000");
     const plan = screen.getByTestId("coin-plan-single-coin");
@@ -63,7 +75,7 @@ describe("CoinSelector", () => {
     expect(screen.queryByText(/Not enough funds/)).toBeNull();
     // The same-address coins leave under 5,000 sats of change: first comes their no-change version
     const same = screen.getAllByTestId(/^coin-plan-/)[0]!;
-    expect(within(same).getByTestId("plan-absorbs").textContent).toBe("No change: +4,755 sats to miners");
+    expect(within(same).getByTestId("plan-absorbs").textContent).toBe("No change: +4,754 sats to miners");
     expect(within(same).getByText("Recommended")).toBeTruthy();
     // Its toxic-change twin (4,600 sats of change) is not listed
     expect(screen.queryByTestId("coin-plan-same-origin")).toBeNull();
@@ -84,7 +96,7 @@ describe("CoinSelector", () => {
     expect(within(noChange).getByTestId("plan-learns").textContent).toContain("That 2 groups of coins nothing linked before belong to one wallet");
     expect(within(noChange).getByTestId("plan-learns").textContent).toContain("No change output to follow");
     expect(within(within(noChange).getByTestId("plan-coins")).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(noChange).getByText("The fee includes 823 sats of leftover, too small to be worth a change output.")).toBeTruthy();
+    expect(within(noChange).getByText("The fee includes 822 sats of leftover, too small to be worth a change output.")).toBeTruthy();
     expect(within(single).queryByText("Recommended")).toBeNull();
     expect(within(single).getByText(/leaves a change output that observers can follow/)).toBeTruthy();
   });
@@ -124,7 +136,7 @@ describe("CoinSelector", () => {
 
   it("says insufficient only when the whole wallet cannot pay, with the shortfall", () => {
     run([coin(30_000, "aa", "bc1qa"), coin(20_000, "bb", "bc1qb")], "60000");
-    expect(screen.getByRole("status").textContent).toContain("10,177 sats short");
+    expect(screen.getByRole("status").textContent).toContain("10,178 sats short");
   });
 
   it("ranks by a criterion without dropping warnings; Recommended only under Privacy first; 3 shown, then all", () => {
@@ -171,8 +183,8 @@ describe("CoinSelector", () => {
     fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
     // The change coin alone ranks first (spend change on its own); the receipts' pair pays its change to miners
     const pair = screen.getAllByTestId("plan-absorbs")[0]!.closest("section")!;
-    expect(within(pair).getByTestId("plan-absorbs").textContent).toBe("No change: +2,072 sats to miners");
-    expect(within(pair).getByTestId("plan-path").textContent).toContain("No change: +2,072 sats to miners");
+    expect(within(pair).getByTestId("plan-absorbs").textContent).toBe("No change: +2,067 sats to miners");
+    expect(within(pair).getByTestId("plan-path").textContent).toContain("No change: +2,067 sats to miners");
     // Turned off: no variant
     fireEvent.change(screen.getByLabelText("Max extra fee to avoid change"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
@@ -215,12 +227,12 @@ describe("CoinSelector: spending decision tree", () => {
     expect(path).toEqual([
       "aPassed:Hard rules respected",
       "bPassed:Coins the recipient already knows: used",
-      "cNote:Change 32,300 sats (0.32x the payment)",
+      "cNote:Change 32,235 sats (0.32x the payment)",
       "dPassed:No new links",
       "eWarning:Change detectable: round payment amount",
       "eWarning:Change detectable: different address type",
     ]);
-    expect(within(first).getByTestId("round-change").textContent).toBe("Round change: +2,300 sats fee so the change also looks roundFee 3,000 sats, change 30,000 sats.");
+    expect(within(first).getByTestId("round-change").textContent).toBe("Round change: +2,235 sats fee so the change also looks roundFee 3,000 sats, change 30,000 sats.");
     const alerts = within(screen.getByTestId("spend-alerts")).getAllByRole("listitem").map(li => li.dataset.testid);
     expect(alerts).toEqual(["spend-alert-reused-history", "spend-alert-round", "spend-alert-type-mismatch", "spend-alert-change-tips"]);
     expect(screen.getByTestId("spend-alert-reused-history").textContent).toMatch(/^Avoid sending to a reused address.*payments from it: 1, payments to it: 0/);
@@ -260,5 +272,59 @@ describe("CoinSelector: spending decision tree", () => {
     // Another address: the answer no longer applies
     fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT } });
     expect(screen.queryByTestId("reuse-result")).toBeNull();
+  });
+});
+
+describe("CoinSelector: create transaction flow", () => {
+  // A mainnet single-sig account key (test-only seed): enough for "Create transaction" to be offered.
+  const XPUB = HDKey.fromMasterSeed(new Uint8Array(32).fill(3)).derive("m/84'/0'/0'").publicExtendedKey;
+  const spend = { query: XPUB, scriptType: "p2wpkh" as const, onSigned: () => {} };
+  const createButtons = () => screen.getAllByTestId("plan-create-tx") as HTMLButtonElement[];
+
+  /** Each plan's coins and fee */
+  const planFees = () => screen.getAllByTestId(/^coin-plan-/).map(p => `${within(p).getByTestId("plan-coins").textContent} ${p.textContent?.match(/Fee[\d,]+ sats/)?.[0]}`);
+
+  it("an address entered after edits keeps the submitted amount: plans unchanged, Create still blocked as stale", () => {
+    const { infos, utxos } = recipientWallet();
+    render(<CoinSelector utxos={utxos} history={infos} spend={spend} />);
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "500000" } });
+    fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT } });
+    const refreshed = planFees();
+    expect(createButtons().every(b => b.disabled)).toBe(true);
+    expect(screen.getAllByText(/The recipient, amount or fee rate changed/).length).toBeGreaterThan(0);
+    // The refresh was for 50,000 (the submitted amount) and this recipient: the same as suggesting that
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "50000" } });
+    expect(createButtons().every(b => !b.disabled)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
+    expect(planFees()).toEqual(refreshed);
+  });
+
+  it("an address entered with the amount cleared keeps the plans", () => {
+    const { infos, utxos } = recipientWallet();
+    render(<CoinSelector utxos={utxos} history={infos} spend={spend} />);
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT } });
+    expect(planFees().length).toBeGreaterThan(0);
+    expect(screen.queryByText("Enter a whole amount in sats and a fee rate above zero.")).toBeNull();
+  });
+
+  it("entering the address after Suggest refreshes the plans, so Create is available without a second Suggest", () => {
+    const { infos, utxos } = recipientWallet();
+    render(<CoinSelector utxos={utxos} history={infos} spend={spend} />);
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "100000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
+    expect(createButtons().every(b => b.disabled)).toBe(true);
+    expect(screen.getAllByText("Enter the recipient address above to create this transaction.").length).toBeGreaterThan(0);
+    // A partial address changes nothing yet; the full one refreshes the plans for it.
+    fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT.slice(0, 20) } });
+    expect(createButtons().every(b => b.disabled)).toBe(true);
+    fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT } });
+    expect(createButtons().every(b => !b.disabled)).toBe(true);
+    // The refreshed plans know the recipient: its address type differs from the wallet's change.
+    expect(screen.getAllByText("Change detectable: different address type").length).toBeGreaterThan(0);
   });
 });

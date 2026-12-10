@@ -33,7 +33,7 @@ type Checked = { kind: "ok"; payload: string } | { kind: "partial" } | { kind: "
 
 /** The confirm-before-continue warnings of the review step */
 export function buildWarnings(t: ReturnType<typeof useTranslation>["t"], p: {
-  fastest: number | "failed" | null; feeRate: number; fee: number; amount: number; own: boolean; frozen: boolean;
+  fastest: number | "failed" | null; feeRate: number; fee: number; vsize: number; amount: number; own: boolean; frozen: boolean;
 }): string[] {
   const { fastest, feeRate, fee, amount } = p;
   return [
@@ -41,6 +41,8 @@ export function buildWarnings(t: ReturnType<typeof useTranslation>["t"], p: {
       ? t("wallet.psbt.warnFeeUnknown", { defaultValue: "The fee rate could not be compared with a current estimate from the backend." }) : null,
     typeof fastest === "number" && feeRate > HIGH_FEE_FACTOR * fastest
       ? t("wallet.psbt.warnFeeRate", { rate: fmtN(feeRate), factor: (feeRate / fastest).toFixed(1), defaultValue: "The fee rate ({{rate}} sat/vB) is {{factor}}x the fastest estimate." }) : null,
+    fee < p.vsize
+      ? t("wallet.psbt.warnFeeLow", { defaultValue: "Below 1 sat/vB: the broadcast may be rejected, and some nodes will not relay it." }) : null,
     fee > HIGH_FEE_SHARE * amount
       ? t("wallet.psbt.warnFeeShare", { percent: ((fee / amount) * 100).toFixed(1), defaultValue: "The fee is {{percent}}% of the amount sent." }) : null,
     p.own ? t("wallet.psbt.warnOwn", { defaultValue: "The recipient is an address of this wallet." }) : null,

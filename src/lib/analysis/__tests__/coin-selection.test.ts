@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  adviseCoinSelection, comparePrivacy, noCleanOption, buildCoinInputs, evaluateSelection, outpointOf, rankPlans, MAX_PLANS, PLAN_CRITERIA,
+  adviseCoinSelection, effectiveFeeRate, comparePrivacy, noCleanOption, buildCoinInputs, evaluateSelection, outpointOf, rankPlans, MAX_PLANS, PLAN_CRITERIA,
   type CoinSelectionInput, type CoinSelectionAdvice, type CoinSelectionPlan,
 } from "../coin-selection";
 import type { WalletAddressInfo } from "../wallet-audit";
@@ -35,11 +35,11 @@ describe("adviseCoinSelection", () => {
     expect(a.plans.map(x => values(x))).toEqual([[50_000], [25_000]]);
     const [p] = a.plans;
     expect(p!.strategy).toBe("single-coin");
-    // 25k would leave 4,300 sats of toxic change; 50k leaves 29,300
+    // 25k would leave 4,295 sats of toxic change; 50k leaves 29,295
     expect(values(p!)).toEqual([50_000]);
-    // 1-in 2-out P2WPKH at 5 sat/vB: (68 + 10 + 62) * 5 = 700
-    expect(p!.fee).toBe(700);
-    expect(p!.change).toBe(29_300);
+    // 1-in 2-out P2WPKH at 5 sat/vB: 68 + 10.5 + 62 = 140.5, a 141 vB transaction: 705
+    expect(p!.fee).toBe(705);
+    expect(p!.change).toBe(29_295);
     expect(p!.warnings).toEqual([]);
     expect(a.stonewall).toBeNull();
   });
@@ -178,9 +178,9 @@ describe("adviseCoinSelection", () => {
     const a = adviseCoinSelection([coin(30_000), coin(20_000)], 60_000, 1);
     expect(a.kind).toBe("insufficient");
     if (a.kind !== "insufficient") return;
-    // 2-in 1-out P2WPKH at 1 sat/vB: 68*2 + 41 = 177
+    // 2-in 1-out P2WPKH at 1 sat/vB: 68*2 + 10.5 + 31 = 177.5, so 178
     expect(a.spendable).toBe(50_000);
-    expect(a.shortfall).toBe(10_177);
+    expect(a.shortfall).toBe(10_178);
   });
 
   it("never selects dust and reports how many were left out", () => {
@@ -230,14 +230,14 @@ describe("adviseCoinSelection: no-change plan", () => {
     expect(values(noChange!)).toEqual([41_000, 20_000]);
     expect(noChange!.change).toBe(0);
     expect(noChange!.fee).toBe(1_000);
-    expect(noChange!.absorbed).toBe(823); // 1,000 minus the 177-sat fee of a 1-output tx
+    expect(noChange!.absorbed).toBe(822); // 1,000 minus the 178-sat fee of a 1-output tx
     expect(single!.change).toBeGreaterThan(400_000);
   });
 
   it("finds an exact match within the window and ignores sums past it", () => {
-    // Window at 1 sat/vB for 2 P2WPKH inputs: sum in [100,177, ~101,208]
-    expect(values(plans(adviseCoinSelection([coin(1_000_000), coin(60_000), coin(40_177)], 100_000, 1, NO_ABSORB)).plans.find(p => p.strategy === "no-change")!)).toEqual([60_000, 40_177]);
-    // 60k + 41.3k leaves 1,092 sats of change after the 2-output fee: not changeless
+    // Window at 1 sat/vB for 2 P2WPKH inputs: sum in [100,178, 101,209]
+    expect(values(plans(adviseCoinSelection([coin(1_000_000), coin(60_000), coin(40_178)], 100_000, 1, NO_ABSORB)).plans.find(p => p.strategy === "no-change")!)).toEqual([60_000, 40_178]);
+    // 60k + 41.3k leaves 1,091 sats of change after the 2-output fee: not changeless
     expect(strategies(adviseCoinSelection([coin(1_000_000), coin(60_000), coin(41_300)], 100_000, 1, NO_ABSORB))).toEqual(["single-coin", "multi-coin"]);
     // Below the target: cannot pay
     expect(strategies(adviseCoinSelection([coin(1_000_000), coin(60_000), coin(40_100)], 100_000, 1, NO_ABSORB))).toEqual(["single-coin"]);
@@ -298,12 +298,12 @@ describe("adviseCoinSelection: no-change plan", () => {
   });
 
   it("window edges at 1 sat/vB: upper edge included, 1 sat past excluded, 1 sat short of the lower edge excluded", () => {
-    // 2 P2WPKH inputs paying 100k: pays from 100,177, changeless up to 101,208
+    // 2 P2WPKH inputs paying 100k: pays from 100,178, changeless up to 101,209
     const pair = (x: number) => plans(adviseCoinSelection([coin(1_000_000), coin(60_000), coin(x)], 100_000, 1, NO_ABSORB)).plans.find(p => p.strategy === "no-change");
-    expect(pair(41_208)).toMatchObject({ change: 0, fee: 1_208, absorbed: 1_031 });
-    expect(pair(41_209)).toBeUndefined();
-    expect(pair(40_177)).toMatchObject({ change: 0, fee: 177, absorbed: 0 });
-    expect(pair(40_176)).toBeUndefined();
+    expect(pair(41_209)).toMatchObject({ change: 0, fee: 1_209, absorbed: 1_031 });
+    expect(pair(41_210)).toBeUndefined();
+    expect(pair(40_178)).toMatchObject({ change: 0, fee: 178, absorbed: 0 });
+    expect(pair(40_177)).toBeUndefined();
   });
 
   it("a changeless single coin comes first; a changeless pair only cheaper by under 1,000 sats is not listed", () => {
@@ -445,12 +445,17 @@ describe("adviseCoinSelection: Privacy first tiers", () => {
     const origins = ["change", "received", "self", "mixed", "coinjoin-change", "unknown"] as const;
     const many = Array.from({ length: 1_000 }, (_, i) =>
       coin(20_000 + ((i * 7_919) % 5_000_000), { cluster: `k${i % 37}`, origin: origins[i % origins.length] }));
+    const ms: number[] = [];
     for (const amount of [50_000, 600_000, 3_000_000, 40_000_000, 600_000_000]) {
       const start = performance.now();
       const a = adviseCoinSelection(many, amount, 5);
-      expect(performance.now() - start).toBeLessThan(1_000);
+      ms.push(performance.now() - start);
+      expect(ms.at(-1)!).toBeLessThan(PERF_BUDGET_MS / 3);
       expect(a.kind).not.toBe("invalid");
     }
+    // 600M needs ~130 coins: a fewest-coins leaf that recounted origins (O(k)) made it ~6x the cheapest
+    // amount (230 vs 38 ms); with O(1) leaves it is about the same. A ratio holds under machine load.
+    expect(ms.at(-1)!).toBeLessThan(4 * Math.min(...ms.slice(0, -1)) + 10);
   });
 });
 
@@ -532,7 +537,7 @@ describe("adviseCoinSelection: options", () => {
     expect(merge.plan.warnings[0]).toMatchObject({ id: "coinjoin-mix", severity: "high" });
     expect(merge.plan.fallback).toBe(false);
     expect(merge.plan.facts.violations).toContain("coinjoin");
-    expect(evaluateSelection(w, new Set([outpointOf(w[2]!)]), 100_000, 1)).toEqual({ kind: "insufficient", total: 30_000, shortfall: 70_109 });
+    expect(evaluateSelection(w, new Set([outpointOf(w[2]!)]), 100_000, 1)).toEqual({ kind: "insufficient", total: 30_000, shortfall: 70_110 });
     expect(evaluateSelection(w, new Set(), 100_000, 1)).toEqual({ kind: "invalid" });
     expect(evaluateSelection(w, new Set([outpointOf(w[0]!)]), 0, 1)).toEqual({ kind: "invalid" });
   });
@@ -570,13 +575,13 @@ describe("adviseCoinSelection: small change paid to miners (no-change variant)",
     expect(values(a.plans[1]!)).toEqual([2_399_400]);
     expect(a.plans[1]!.facts).toMatchObject({ violations: [], links: 0, change: "huge" });
     const pair = a.plans.find(p => values(p).join() === "64332,38625")!;
-    expect([pair.absorbsChange, pair.change, pair.fee, pair.absorbed]).toEqual([true, 0, 2_957, 2_072]);
+    expect([pair.absorbsChange, pair.change, pair.fee, pair.absorbed]).toEqual([true, 0, 2_957, 2_067]);
     expect(pair.facts).toMatchObject({ violations: [], links: 1, change: "none" });
     expect(pair.warnings.map(w => w.id)).toEqual(["merges-origins"]);
     // The siblings of one payment merged: change merge and same-tx violations, never first
     const sib = a.plans.find(p => values(p).join() === "3296321,2399400");
     if (sib) expect(sib.facts.violations).toEqual(["change-merge", "same-tx"]);
-    // The same pair with its 1,917 sats of toxic change is not listed next to its no-change twin
+    // The same pair with its 1,912 sats of toxic change is not listed next to its no-change twin
     expect(a.plans.some(p => values(p).join() === "64332,38625" && !p.absorbsChange)).toBe(false);
     const first = pair;
     // Manual: the same coins, absorb asked, give the same plan
@@ -589,12 +594,12 @@ describe("adviseCoinSelection: small change paid to miners (no-change variant)",
     const pair = new Set([outpointOf(w[3]!), outpointOf(w[4]!)]);
     const plain = evaluateSelection(w, pair, 100_000, 5);
     if (plain.kind !== "plan") throw new Error(plain.kind);
-    expect([plain.plan.change, plain.plan.fee]).toEqual([1_917, 1_040]);
+    expect([plain.plan.change, plain.plan.fee]).toEqual([1_912, 1_045]);
     expect(plain.plan.warnings.map(x => x.id)).toContain("toxic-change");
     // Above the max extra fee: no variant, no pointer
     const strict = evaluateSelection(w, pair, 100_000, 5, { maxAbsorb: 1_000, absorb: true });
     if (strict.kind !== "plan") throw new Error(strict.kind);
-    expect([strict.plan.absorbsChange, strict.plan.change]).toEqual([false, 1_917]);
+    expect([strict.plan.absorbsChange, strict.plan.change]).toEqual([false, 1_912]);
   });
 
   it("notes an extra fee above 10% of the payment but keeps the variant; max 0 turns variants off", () => {
@@ -606,14 +611,14 @@ describe("adviseCoinSelection: small change paid to miners (no-change variant)",
 });
 
 describe("adviseCoinSelection: max extra fee counts the saved change output", () => {
-  it("at 50 sat/vB, 3,000 sats of change is absorbable (4,550 extra), 4,000 is not (5,550 > 5,000)", () => {
+  it("at 50 sat/vB, 2,950 sats of change is absorbable (4,500 extra), 3,950 is not (5,500 > 5,000)", () => {
     const v = plans(adviseCoinSelection([coin(110_000)], 100_000, 50)).plans;
-    expect(v.find(p => p.absorbsChange)).toMatchObject({ absorbed: 4_550, fee: 10_000, change: 0 });
-    // Its 3,000 sats of toxic change are not listed next to the twin
+    expect(v.find(p => p.absorbsChange)).toMatchObject({ absorbed: 4_500, fee: 10_000, change: 0 });
+    // Its 2,950 sats of toxic change are not listed next to the twin
     expect(v.some(p => !p.absorbsChange)).toBe(false);
     const none = plans(adviseCoinSelection([coin(111_000)], 100_000, 50)).plans;
     expect(none.some(p => p.absorbsChange)).toBe(false);
-    expect(none[0]!.change).toBe(4_000);
+    expect(none[0]!.change).toBe(3_950);
   });
 });
 
@@ -639,7 +644,7 @@ describe("Privacy first is a total order", () => {
     strategy: "single-coin", fallback: false,
     facts: { violations: [], known: false, links: 0, softLinks: false, change: "small", detectable: [], probable: 0, inputs: 1, fee, changeCoins: [] },
     selected: [{ utxo: { txid: id, vout: 0, value: 1, status: { confirmed: true } }, address: "x", hints: [] }],
-    inputTotal: 0, paymentAmount: 50_000, fee, change, absorbed: 0, absorbsChange: false, origins: 1, groups: 1, warnings: [], labelRules: [], path: [],
+    inputTotal: 0, paymentAmount: 50_000, fee, change, absorbed: 0, vsize: 140, absorbsChange: false, origins: 1, groups: 1, warnings: [], labelRules: [], path: [],
   });
   const permutations = <T,>(xs: T[]): T[][] => xs.length <= 1 ? [xs] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map(p => [x, ...p]));
   const key = (ps: CoinSelectionPlan[]) => ps.map(p => p.selected[0]!.utxo.txid).join();
@@ -694,3 +699,120 @@ describe("sibling merges count once", () => {
   });
 });
 
+
+describe("adviseCoinSelection: outputs sized by script type", () => {
+  // One P2WPKH coin, change: fee = (10.5 base + 68 input + payment output + 31 change), rounded up, at 1 sat/vB.
+  const fee = (recipientType?: string, address?: string) =>
+    plans(adviseCoinSelection([coin(100_000, address ? { address } : {})], 50_000, 1, NO_ABSORB, recipientType ? { recipientType } : {})).plans[0]!.fee;
+
+  it("sizes the payment output from the recipient's type, P2WPKH when unknown", () => {
+    expect(fee()).toBe(141);
+    expect(fee("unknown")).toBe(141);
+    expect(fee("p2wpkh")).toBe(141);
+    expect(fee("p2sh")).toBe(142);
+    expect(fee("p2pkh")).toBe(144);
+    expect(fee("p2tr")).toBe(153);
+    expect(fee("p2wsh")).toBe(153);
+  });
+
+  it("sizes the change output from the wallet's own type", () => {
+    // P2TR coin: 10.5 + 58 + 31 payment + 43 change
+    expect(fee(undefined, "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297")).toBe(143);
+  });
+
+  it("evaluateSelection sizes outputs the same way", () => {
+    const w = [coin(100_000, { address: "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297" })];
+    const e = evaluateSelection(w, new Set(w.map(outpointOf)), 50_000, 1, { recipientType: "p2pkh" });
+    expect(e.kind === "plan" && e.plan.fee).toBe(Math.ceil(10.5 + 58 + 34 + 43));
+  });
+});
+
+describe("adviseCoinSelection: an 11-coin wallet (Android report: the app hung after Suggest)", () => {
+  // 3 clusters, mixed values from dust-adjacent to whole coins, change and CoinJoin coins, labels.
+  const w = [
+    coin(1_250_000, { cluster: "a", group: "a", origin: "received", labelTags: ["kyc"] }),
+    coin(830_000, { cluster: "a", group: "a", origin: "change", txid: "pa" }),
+    coin(412_345, { cluster: "a", group: "a", origin: "change", txid: "pa" }),
+    coin(99_000, { cluster: "b", group: "b", origin: "received", labelTags: ["nokyc"] }),
+    coin(54_321, { cluster: "b", group: "b", origin: "change" }),
+    coin(20_000, { cluster: "b", group: "b", origin: "self" }),
+    coin(5_000_000, { cluster: "c", group: "c", origin: "mixed" }),
+    coin(5_000_000, { cluster: "c2", group: "c", origin: "mixed" }),
+    coin(2_317_004, { cluster: "c3", group: "c", origin: "coinjoin-change" }),
+    coin(7_777, { cluster: "b", group: "b", origin: "received" }),
+    coin(600, { origin: "unknown" }),
+  ];
+  it("answers every amount and fee rate in milliseconds, never stalling", () => {
+    const total = w.reduce((s, c) => s + c.utxo.value, 0);
+    for (const amount of [1_000, 30_000, 100_000, 600_000, 1_000_000, 4_999_000, 7_000_000, Math.floor(total * 0.95)]) {
+      for (const rate of [0.5, 1, 5, 25, 120]) {
+        const start = performance.now();
+        const a = adviseCoinSelection(w, amount, rate);
+        expect(performance.now() - start).toBeLessThan(PERF_BUDGET_MS / 30);
+        expect(a.kind).not.toBe("invalid");
+      }
+    }
+  });
+});
+
+describe("effective fee rate", () => {
+  it("a plan's vsize counts the change output only when there is change; the leftover raises the rate paid", () => {
+    const a = plans(adviseCoinSelection([coin(64_000)], 50_000, 5, 20_000));
+    const withChange = a.plans.find(p => p.change > 0)!;
+    const changeless = a.plans.find(p => p.absorbsChange)!;
+    expect(withChange.vsize).toBe(141); // 10.5 + 68 + 31 + 31, rounded up
+    expect(effectiveFeeRate(withChange)).toBe(5);
+    expect(changeless.vsize).toBe(110);
+    expect(changeless.fee).toBe(14_000);
+    expect(effectiveFeeRate(changeless)).toBe(127.3);
+  });
+});
+
+describe("fee rates below 1 sat/vB", () => {
+  it("are honoured down to 0.1 sat/vB (Bitcoin Core 30's relay minimum), not raised to 1", () => {
+    // One P2WPKH coin with change: a 141 vB transaction
+    const fee = (rate: number) => plans(adviseCoinSelection([coin(100_000)], 50_000, rate, NO_ABSORB)).plans[0]!.fee;
+    expect(fee(1)).toBe(141);
+    expect(fee(0.5)).toBe(71);
+    expect(fee(0.1)).toBe(15);
+    expect(fee(0.01)).toBe(15);
+  });
+});
+
+describe("review fixes", () => {
+  it("the changeless window matches settle(): the smallest pair that pays is found, not one a few sats short", () => {
+    // 100,000 at 10 sat/vB, 2 P2WPKH inputs: a 1-output tx is 178 vB (1,780 sats), so 50,000 + 51,776 is 4 sats short.
+    const a = plans(adviseCoinSelection([coin(50_000), coin(51_776), coin(51_900)], 100_000, 10, NO_ABSORB));
+    const p = a.plans.find(x => x.change === 0)!;
+    expect(values(p)).toEqual([51_900, 50_000]);
+    expect(p.fee).toBe(1_900);
+    expect(a.plans.some(x => values(x).join() === "51776,50000")).toBe(false);
+  });
+
+  it("a no-change variant never shows more extra fee than the max, at whole and fractional rates", () => {
+    let checked = 0;
+    for (const rate of [0.3, 0.7, 1, 1.5, 2.25, 5, 12.5]) {
+      for (const value of [52_000, 53_333, 54_321, 55_555]) {
+        for (const max of [2_000, 3_000, 4_000, 5_000]) {
+          for (const p of plans(adviseCoinSelection([coin(value)], 50_000, rate, max)).plans) {
+            if (!p.absorbsChange) continue;
+            checked++;
+            expect(p.absorbed).toBeLessThanOrEqual(max);
+            // The max set exactly at what it shows still offers it
+            expect(plans(adviseCoinSelection([coin(value)], 50_000, rate, p.absorbed)).plans.some(x => x.absorbsChange)).toBe(true);
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
+  });
+
+  it("sizes the change from the wallet's own type when given, not the commonest coin type", () => {
+    const w = [coin(100_000), coin(5_000)];
+    const fee = (ctx: object) => plans(adviseCoinSelection(w, 50_000, 1, NO_ABSORB, ctx)).plans.find(p => p.selected.length === 1)!.fee;
+    expect(fee({})).toBe(141);
+    expect(fee({ changeType: "p2tr" })).toBe(153);
+    const e = evaluateSelection(w, new Set([outpointOf(w[0]!)]), 50_000, 1, { changeType: "p2tr" });
+    expect(e.kind === "plan" && e.plan.fee).toBe(153);
+  });
+});
