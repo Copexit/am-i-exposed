@@ -9,7 +9,7 @@ import { walletKey } from "@/lib/wallet/saved-wallets";
 import { parseXpub } from "@/lib/bitcoin/descriptor";
 import { WrongPasswordError } from "@/lib/crypto/envelope";
 import {
-  disableLock, enableLock, forgetLockedWallets, isUnlocked, lockNow, resolveBookmarkInput, saveWalletBookmark, unlock, updateVaultEntry, vaultEntry,
+  disableLock, enableLock, forgetLockedWallets, isUnlocked, lockNow, resolveBookmarkInput, saveWalletBookmark, snapshotDek, unlock, updateVaultEntry, vaultEntry,
   vaultStore,
 } from "../walletVault";
 import { buildBackup, restoreBackup } from "../backup";
@@ -183,6 +183,56 @@ describe("wallet key lock", () => {
         expect(list).toHaveLength(3);
         expect(list.filter((b) => b.locked).map((b) => resolve(b))).toEqual([ZPUB, DESC]);
       }
+    });
+
+    /** Run `f` on the n-th data-key seal (seal 1: the migrated body inside openVault; then each commit). */
+    const onDekSeal = (f: (n: number) => void) => {
+      const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+      let n = 0;
+      return vi.spyOn(crypto.subtle, "encrypt").mockImplementation(async (alg, key, data) => {
+        const out = await encrypt(alg, key, data);
+        const aad = (alg as AesGcmParams).additionalData;
+        if (aad && new TextDecoder().decode(aad as Uint8Array).startsWith("ami-dek-v1|")) f(++n);
+        return out;
+      });
+    };
+
+    it("Lock now pressed during the migration wins: the tab stays locked", async () => {
+      seedV1();
+      const spy = onDekSeal((n) => { if (n === 2) lockNow(); });
+      await unlock(PW);
+      spy.mockRestore();
+      expect(isUnlocked()).toBe(false);
+      expect(snapshotDek()).toBeNull();
+      // The migration itself landed
+      expect(stored().format).toBe("am-i-exposed-vault");
+    });
+
+    it("a tab left on v1 (migration kept conflicting) hands out no data key; its next write stores v2", async () => {
+      seedV1();
+      // Each migration commit finds the bookmarks changed: three conflicts, unlock gives up on migrating
+      const spy = onDekSeal((n) => { if (n >= 2) bookmarkStore.set([...bookmarkStore.getSnapshot().filter((b) => b.type !== "txid"), { ...tx, savedAt: n }]); });
+      await unlock(PW);
+      spy.mockRestore();
+      expect(isUnlocked()).toBe(true);
+      expect(stored().format).toBe("am-i-exposed-sealed");
+      expect(snapshotDek()).toBeNull();
+      expect(await saveWalletBookmark(wallet("xpub6BosfCnifzxcFwrSzQiqu2DBVTshkCXacvNsWGYJVVhhawA7d4R5WSWGFNbi8Aw6ZRc1brxMyWMzG3DSSSSoekkudhUd9yLb6qx39T9nMdj"))).toBe("ok");
+      expect(stored()).toMatchObject({ format: "am-i-exposed-vault", v: 2 });
+      expect(snapshotDek()).not.toBeNull();
+    });
+
+    it("another tab rewriting the vault drops this tab's unlocked state, data key included", async () => {
+      bookmarkStore.set([wallet()]);
+      await enableLock(PW);
+      const mine = vaultStore.getSnapshot()!;
+      expect(snapshotDek()).not.toBeNull();
+      vaultStore.set(v1Fixture as never);
+      expect(snapshotDek()).toBeNull();
+      // Dropped, not only hidden: the same vault back does not unlock this tab again
+      vaultStore.set(mine);
+      expect(isUnlocked()).toBe(false);
+      expect(snapshotDek()).toBeNull();
     });
 
     it("vaultEntry returns the entry while unlocked and null when locked", async () => {

@@ -9,7 +9,7 @@ const m = vi.hoisted(() => ({
   acked: true,
   setHash: vi.fn(),
   skip: { current: false },
-  hr: null as null | { setConnect: (c: { deviceId: string | null; returnHash: string } | null) => void },
+  hr: null as null | { setConnect: (c: { deviceId: string | null; returnHash: string } | null) => void; setPendingXpub: (x: string | null) => void },
   act: vi.fn(async () => null),
   local: null as null | { payjoin: { claim: { inputs: ("s" | "r")[]; outputs: ("s" | "r")[] }; sessionId: string; sent: "original" | "payjoin" }; txid: string },
 }));
@@ -230,6 +230,24 @@ describe("useScanner.startWalletScan", () => {
     act(() => { result.current.handleXpubConfirm(); });
     expect(result.current.pendingXpub).toBeNull();
     expect(m.walletAnalyze).toHaveBeenCalledTimes(1);
+    expect(m.walletAnalyze).toHaveBeenCalledWith(XPUB, undefined, undefined, { persist: true });
+  });
+
+  it("a session-only scan behind the warning stays session-only once confirmed", () => {
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.startWalletScan(ZPUB, { persist: false, acknowledged: false, source: "connect" }); });
+    expect(result.current.pendingXpub).toBe(ZPUB);
+    act(() => { result.current.handleXpubConfirm(); });
+    expect(m.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: false });
+  });
+
+  it("a #xpub= link held by the warning is confirmed as a saved scan", () => {
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.startWalletScan(ZPUB, { persist: false, acknowledged: false, source: "connect" }); });
+    act(() => { result.current.handleXpubCancel(); });
+    act(() => { m.hr!.setPendingXpub(XPUB); });
+    expect(result.current.pendingXpub).toBe(XPUB);
+    act(() => { result.current.handleXpubConfirm(); });
     expect(m.walletAnalyze).toHaveBeenCalledWith(XPUB, undefined, undefined, { persist: true });
   });
 });

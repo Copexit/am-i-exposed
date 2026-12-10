@@ -13,6 +13,7 @@ import { setSigner } from "@/lib/payjoin/signer";
 import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
 import { rememberFingerprint } from "@/components/wallet/sign/build";
 import type { WalletPayloadResult } from "@/lib/connect/payload";
+import type { WalletScanOptions } from "@/hooks/useScanner";
 import { ConfirmStep } from "./ConfirmStep";
 import { ConnectionStep } from "./ConnectionStep";
 import { DeviceGrid, deviceName } from "./DeviceGrid";
@@ -25,7 +26,7 @@ export interface ConnectWalletSheetProps {
   initialDevice: string | null;
   onClose: () => void;
   /** The confirmed single-sig payload after the connection step; page.tsx passes startWalletScan */
-  onStartScan: (payload: string, opts: { persist: boolean; acknowledged: boolean; source: "connect" | "paste" }) => void;
+  onStartScan: (payload: string, opts: WalletScanOptions) => void;
 }
 
 /**

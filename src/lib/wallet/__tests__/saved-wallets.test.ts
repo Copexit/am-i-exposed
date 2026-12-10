@@ -1,12 +1,17 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import "fake-indexeddb/auto";
 import { saveAnalysisSettings, DEFAULT_ANALYSIS_SETTINGS } from "@/lib/analysis/settings";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import {
   walletKey, saveSnapshot, savedEpoch, onSavedWalletsChanged, loadSnapshot, listSavedWallets, forgetWallet, clearSavedWallets,
   fullRescanReason, SNAPSHOT_VERSION, MAX_SNAPSHOT_BYTES, FULL_RESCAN_AFTER_MS, SavedWalletError, type WalletSnapshot,
+  exportSavedWallets, sealClearSnapshots, openSealedSnapshots, forgetSealedSnapshots,
 } from "../saved-wallets";
 import { FakeChain, ZPUB, parsed, addr } from "./fake-chain";
+import { newDataKey, type DataKey } from "@/lib/crypto/envelope";
+
+const lock = vi.hoisted(() => ({ on: false }));
+vi.mock("@/lib/backup/wallet-vault", () => ({ isLockOn: () => lock.on }));
 
 const BASE = "https://mempool.space/api";
 const KEY = walletKey(parsed, BASE);
@@ -41,7 +46,7 @@ async function rawDump(): Promise<string> {
 }
 
 beforeEach(async () => { await clearSavedWallets(); });
-afterEach(() => { saveAnalysisSettings(DEFAULT_ANALYSIS_SETTINGS); });
+afterEach(() => { saveAnalysisSettings(DEFAULT_ANALYSIS_SETTINGS); lock.on = false; });
 
 describe("saved wallets", () => {
   it("round-trips a snapshot", async () => {
@@ -179,6 +184,102 @@ describe("saved wallets", () => {
       await expect(clearSavedWallets()).rejects.toThrow("blocked");
       stuck.close();
     }, 15_000);
+  });
+  describe("sealed under the vault's data key", () => {
+    const dekOf = async (kid: string): Promise<DataKey> => ({ key: (await newDataKey()).key, kid });
+    /** The stored json of one record. */
+    const rowOf = async (key: string) => (await exportSavedWallets()).find((e) => e.meta.key === key);
+    const OTHER = walletKey({ ...parsed, scriptType: "p2tr" }, BASE);
+
+    it("a sealed record round trips with the DEK", async () => {
+      lock.on = true;
+      const dek = await dekOf("k1");
+      const s = snapshot();
+      expect(await saveSnapshot(KEY, ZPUB, BASE, s, undefined, dek)).toBe(true);
+      expect(await loadSnapshot(KEY, ZPUB, dek)).toEqual({ ...s, labels: [s.labels[0], s.labels[2]] });
+      // Size and caps count the sealed string
+      const row = (await rowOf(KEY))!;
+      expect(row.meta.size).toBe(row.json.length);
+      expect(JSON.parse(row.json)).toMatchObject({ format: "am-i-exposed-dek", kid: "k1" });
+    });
+
+    it("the stored json holds no address of the snapshot", async () => {
+      lock.on = true;
+      await saveSnapshot(KEY, ZPUB, BASE, snapshot(), undefined, await dekOf("k1"));
+      const raw = await rawDump();
+      expect(raw).not.toContain(addr(0, 0));
+      expect(raw).not.toContain(addr(1, 0));
+    });
+
+    it("lock on and no DEK: load returns null and save writes nothing", async () => {
+      await saveSnapshot(KEY, ZPUB, BASE, snapshot());
+      lock.on = true;
+      const before = await rawDump();
+      expect(await loadSnapshot(KEY, ZPUB)).toBeNull();
+      expect(await saveSnapshot(OTHER, ZPUB, BASE, snapshot())).toBe(false);
+      expect(await saveSnapshot(KEY, ZPUB, BASE, snapshot({ scannedAt: 1 }), undefined, null)).toBe(false);
+      expect(await rawDump()).toBe(before);
+    });
+
+    it("a record sealed under another kid loads as null", async () => {
+      lock.on = true;
+      await saveSnapshot(KEY, ZPUB, BASE, snapshot(), undefined, await dekOf("k1"));
+      expect(await loadSnapshot(KEY, ZPUB, await dekOf("k2"))).toBeNull();
+      // Same kid, another key: the record does not open either
+      expect(await loadSnapshot(KEY, ZPUB, await dekOf("k1"))).toBeNull();
+    });
+
+    it("a sealed record moved to another wallet's slot loads as null", async () => {
+      lock.on = true;
+      const dek = await dekOf("k1");
+      await saveSnapshot(KEY, ZPUB, BASE, snapshot(), undefined, dek);
+      const row = (await rowOf(KEY))!;
+      const db = await new Promise<IDBDatabase>((res) => { const r = indexedDB.open("aie-wallets"); r.onsuccess = () => res(r.result); });
+      await new Promise<void>((res) => {
+        const tx = db.transaction("data", "readwrite");
+        tx.objectStore("data").put({ key: OTHER, json: row.json });
+        tx.oncomplete = () => res();
+      });
+      db.close();
+      expect(await loadSnapshot(OTHER, ZPUB, dek)).toBeNull();
+      expect(await loadSnapshot(KEY, ZPUB, dek)).not.toBeNull();
+    });
+
+    it("sealClearSnapshots then openSealedSnapshots restores the clear json", async () => {
+      await saveSnapshot(KEY, ZPUB, BASE, snapshot());
+      const clear = (await rowOf(KEY))!;
+      const dek = await dekOf("k1");
+      expect(await sealClearSnapshots(dek)).toBe(1);
+      const sealed = (await rowOf(KEY))!;
+      expect(sealed.json).not.toContain(addr(0, 0));
+      expect(sealed.meta.size).toBe(sealed.json.length);
+      lock.on = true;
+      expect(await loadSnapshot(KEY, ZPUB, dek)).not.toBeNull();
+      expect(await openSealedSnapshots(dek)).toBe(1);
+      expect(await rowOf(KEY)).toEqual(clear);
+    });
+
+    it("sealClearSnapshots twice seals each record once", async () => {
+      await saveSnapshot(KEY, ZPUB, BASE, snapshot());
+      const dek = await dekOf("k1");
+      expect(await sealClearSnapshots(dek)).toBe(1);
+      const once = (await rowOf(KEY))!.json;
+      expect(await sealClearSnapshots(dek)).toBe(0);
+      expect((await rowOf(KEY))!.json).toBe(once);
+      lock.on = true;
+      expect(await loadSnapshot(KEY, ZPUB, dek)).not.toBeNull();
+    });
+
+    it("forgetSealedSnapshots deletes sealed data and meta, keeps clear ones", async () => {
+      await saveSnapshot(KEY, ZPUB, BASE, snapshot());
+      await sealClearSnapshots(await dekOf("k1"));
+      await saveSnapshot(OTHER, ZPUB, BASE, snapshot());
+      await forgetSealedSnapshots();
+      expect((await listSavedWallets()).map((m) => m.key)).toEqual([OTHER]);
+      expect((await exportSavedWallets()).map((e) => e.meta.key)).toEqual([OTHER]);
+      const raw = await rawDump();
+      expect(raw).not.toContain(KEY);
+    });
   });
 });
 

@@ -20,6 +20,11 @@ import { formatPayjoinClaim } from "@/lib/view/payjoin-claim";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
+/** How a wallet scan was started: the connect sheet, a pasted key or a `#xpub=` link. */
+export type WalletScanSource = "connect" | "paste" | "link";
+/** `persist: false` = session only (nothing written); `acknowledged`: the xpub warning was already handled. */
+export interface WalletScanOptions { persist: boolean; acknowledged: boolean; source: WalletScanSource }
+
 /** The open connect sheet: its device (null = the grid) and the hash to restore on close. */
 export interface ConnectState { deviceId: string | null; returnHash: string }
 
@@ -83,6 +88,16 @@ export function useScanner() {
   const bookmarks = useBookmarks();
   const inputRef = useRef<HTMLInputElement>(null);
   const [pendingXpub, setPendingXpub] = useState<string | null>(null);
+  /** How the scan waiting behind the xpub warning was started (kept for its confirm) */
+  const pendingScanRef = useRef<Omit<WalletScanOptions, "acknowledged">>({ persist: true, source: "paste" });
+  const askXpub = useCallback((input: string, opts: Omit<WalletScanOptions, "acknowledged">) => {
+    pendingScanRef.current = { persist: opts.persist, source: opts.source };
+    setPendingXpub(input);
+  }, []);
+  const askXpubFromLink = useCallback((input: string | null) => {
+    if (input === null) setPendingXpub(null);
+    else askXpub(input, { persist: true, source: "link" });
+  }, [askXpub]);
   /** A locked wallet's placeholder (bookmark or `#xpub=` hash) waiting for the wallet lock's password */
   const [pendingLocked, setPendingLocked] = useState<string | null>(null);
   const [connect, setConnectState] = useState<ConnectState | null>(null);
@@ -101,7 +116,7 @@ export function useScanner() {
 
   // Hash routing (refs, hashchange listener, initial hash detection)
   const { pendingHash, dismissPendingHash, skipNextHashChangeRef } = useHashRouting(
-    { analyze, walletAnalyze: wallet.analyze, reset, walletReset: wallet.reset, isThirdPartyApi, setPendingXpub, setPendingLocked, setConnect },
+    { analyze, walletAnalyze: wallet.analyze, reset, walletReset: wallet.reset, isThirdPartyApi, setPendingXpub: askXpubFromLink, setPendingLocked, setConnect },
   );
 
   // Back to the hash the sheet was opened over; a result shown there stays (no re-analysis)
@@ -163,8 +178,8 @@ export function useScanner() {
    * (`acknowledged`: the connect sheet's connection step, or a handled warning); it never sets the
    * session-wide ack, so a later paste still warns. `source` is not read yet.
    */
-  const startWalletScan = useCallback((input: string, opts: { persist: boolean; acknowledged: boolean; source: "connect" | "paste" }) => {
-    if (!opts.acknowledged && isThirdPartyApi && !isXpubPrivacyAcked()) { setPendingXpub(input); return; }
+  const startWalletScan = useCallback((input: string, opts: WalletScanOptions) => {
+    if (!opts.acknowledged && isThirdPartyApi && !isXpubPrivacyAcked()) { askXpub(input, opts); return; }
     // A locked bookmark's key never goes into the URL (history, session restore): its placeholder does
     const newHash = `xpub=${encodeURIComponent(lockedPlaceholder(input) ?? input)}`;
     const oldHash = window.location.hash.slice(1);
@@ -173,7 +188,7 @@ export function useScanner() {
     reset();
     // Fire-and-forget: the callee catches its own errors.
     void wallet.analyze(input, undefined, undefined, { persist: opts.persist });
-  }, [isThirdPartyApi, reset, wallet, skipNextHashChangeRef]);
+  }, [isThirdPartyApi, reset, wallet, skipNextHashChangeRef, askXpub]);
 
   // Call sites run after the warning was handled (its confirm sets the session ack only with "don't show again")
   const startXpubScan = useCallback(
@@ -182,8 +197,8 @@ export function useScanner() {
   );
 
   const handleXpubConfirm = useCallback(() => {
-    if (pendingXpub) { startXpubScan(pendingXpub); setPendingXpub(null); }
-  }, [pendingXpub, startXpubScan]);
+    if (pendingXpub) { startWalletScan(pendingXpub, { ...pendingScanRef.current, acknowledged: true }); setPendingXpub(null); }
+  }, [pendingXpub, startWalletScan]);
 
   const handleXpubCancel = useCallback(() => {
     setPendingXpub(null);
@@ -200,7 +215,7 @@ export function useScanner() {
       input = key;
     }
     if (isXpubOrDescriptor(input)) {
-      if (isThirdPartyApi && !isXpubPrivacyAcked()) { setPendingXpub(input); return; }
+      if (isThirdPartyApi && !isXpubPrivacyAcked()) { askXpub(input, { persist: true, source: "paste" }); return; }
       startXpubScan(input);
       return;
     }
@@ -216,7 +231,7 @@ export function useScanner() {
     setHash(newHash);
     // Fire-and-forget: the callee catches its own errors.
     if (oldHash === newHash) { wallet.reset(); void analyze(input); }
-  }, [analyze, isThirdPartyApi, network, startXpubScan, wallet]);
+  }, [analyze, isThirdPartyApi, network, startXpubScan, wallet, askXpub]);
 
   const handleLockedUnlocked = useCallback(() => {
     const key = pendingLocked && resolvePlaceholder(pendingLocked);

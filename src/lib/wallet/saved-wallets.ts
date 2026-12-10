@@ -10,6 +10,10 @@
  * xpub is never written: a BIP329 "xpub" label for this wallet is stored with
  * a placeholder ref, labels of other xpubs are dropped. Nothing is saved or
  * read while the "Persist cache across sessions" setting is off.
+ *
+ * Wallet lock on (web): the snapshot json is sealed with the vault's data key
+ * (`meta` stays clear); without the key nothing is read or written. Native
+ * apps store it in clear in their encrypted store.
  */
 
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -23,6 +27,8 @@ import type { Bip329Record } from "@/lib/wallet/bip329";
 import { cacheKeyPrefix } from "@/lib/api/cache-policy";
 import { getAnalysisSettings } from "@/lib/analysis/settings";
 import { nativeStore } from "@/lib/platform";
+import { isLockOn } from "@/lib/backup/wallet-vault";
+import { isDekSealed, openWithDek, sealWithDek, type DataKey } from "@/lib/crypto/envelope";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
@@ -265,12 +271,38 @@ export async function listSavedWallets(): Promise<SavedWalletMeta[]> {
   }
 }
 
-export async function loadSnapshot(key: string, xpub: string): Promise<WalletSnapshot | null> {
-  if (!enabled()) return null;
+// ---------- Sealed snapshots (web, wallet lock on) ----------
+
+/** How sealWithDek's output serializes: tells a sealed record from a clear snapshot without parsing megabytes. */
+const SEALED_PREFIX = '{"format":"am-i-exposed-dek"';
+const isSealedJson = (json: string) => json.startsWith(SEALED_PREFIX);
+
+/** The record's key goes inside the sealed text, so a record moved to another wallet's slot does not open. */
+const seal = async (key: string, json: string, dek: DataKey) => JSON.stringify(await sealWithDek(`${key}\n${json}`, dek));
+
+/** The clear json of a sealed record, or null when it does not open (other key, damaged, another slot). */
+async function unseal(key: string, json: string, dek: DataKey): Promise<string | null> {
   try {
-    const json = IS_NATIVE
+    const s: unknown = JSON.parse(json);
+    if (!isDekSealed(s)) return null;
+    const text = await openWithDek(s, dek);
+    return text.startsWith(`${key}\n`) ? text.slice(key.length + 1) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Web with the lock on and no data key: snapshots are neither read nor written. */
+const lockedOut = (dek: DataKey | null | undefined) => !IS_NATIVE && !dek && isLockOn();
+
+export async function loadSnapshot(key: string, xpub: string, dek?: DataKey | null): Promise<WalletSnapshot | null> {
+  if (!enabled() || lockedOut(dek)) return null;
+  try {
+    let json = IS_NATIVE
       ? await nativeStore.get(DATA_NS, key)
       : (await run<{ key: string; json: string } | undefined>(["data"], "readonly", tx => tx.objectStore("data").get(key)))?.json;
+    // A sealed record that does not open: the wallet rescans
+    if (json && !IS_NATIVE && isSealedJson(json)) json = dek ? await unseal(key, json, dek) : null;
     return json ? migrate(JSON.parse(json), xpub) : null;
   } catch {
     return null;
@@ -282,12 +314,19 @@ export async function loadSnapshot(key: string, xpub: string): Promise<WalletSna
  * per-wallet cap, then evicts the least recently scanned wallets to stay under
  * the total cap. Throws SavedWalletError when it still cannot be stored.
  * With `epoch` (from savedEpoch), nothing is written once the wallet was
- * forgotten or cleared since; returns whether it was written.
+ * forgotten or cleared since; returns whether it was written. With `dek`
+ * (web), the stored json is sealed and the caps count the sealed string.
  */
-export async function saveSnapshot(key: string, xpub: string, backend: string, snap: WalletSnapshot, epoch?: string): Promise<boolean> {
-  if (!enabled()) return false;
-  let json = JSON.stringify(toStored(snap, xpub));
-  if (json.length > MAX_SNAPSHOT_BYTES && snap.traces.length > 0) json = JSON.stringify(toStored({ ...snap, traces: [] }, xpub));
+export async function saveSnapshot(
+  key: string, xpub: string, backend: string, snap: WalletSnapshot, epoch?: string, dek?: DataKey | null,
+): Promise<boolean> {
+  if (!enabled() || lockedOut(dek)) return false;
+  const encode = (s: WalletSnapshot) => {
+    const json = JSON.stringify(toStored(s, xpub));
+    return dek && !IS_NATIVE ? seal(key, json, dek) : json;
+  };
+  let json = await encode(snap);
+  if (json.length > MAX_SNAPSHOT_BYTES && snap.traces.length > 0) json = await encode({ ...snap, traces: [] });
   if (json.length > MAX_SNAPSHOT_BYTES) throw new SavedWalletError("tooLarge", json.length);
 
   const meta: SavedWalletMeta = { key, scriptType: snap.scriptType, backend: cacheKeyPrefix(backend), scannedAt: snap.scannedAt, size: json.length };
@@ -408,6 +447,57 @@ export async function importSavedWallets(entries: unknown[]): Promise<number> {
     throw e;
   }
   return written.length;
+}
+
+/** Web: rewrite every record whose json `f` maps to a new string; returns the count rewritten. */
+async function rewriteRecords(f: (key: string, json: string) => Promise<string | null>): Promise<number> {
+  if (IS_NATIVE || !enabled()) return 0;
+  const rows = await run<{ key: string; json: string }[]>(["data"], "readonly", tx => tx.objectStore("data").getAll());
+  const out: { key: string; was: string; json: string }[] = [];
+  for (const r of rows) {
+    const json = await f(r.key, r.json);
+    if (json !== null) out.push({ key: r.key, was: r.json, json });
+  }
+  if (out.length === 0) return 0;
+  let written = 0;
+  await run(["meta", "data"], "readwrite", tx => {
+    const meta = tx.objectStore("meta");
+    const data = tx.objectStore("data");
+    for (const { key, was, json } of out) {
+      // Compare-and-swap: a record saved meanwhile (the transform awaited crypto) is newer, keep it
+      const cur = data.get(key);
+      cur.onsuccess = () => {
+        if ((cur.result as { json?: string } | undefined)?.json !== was) return;
+        written++;
+        data.put({ key, json });
+        const m = meta.get(key);
+        m.onsuccess = () => { if (m.result) meta.put({ ...(m.result as SavedWalletMeta), size: json.length }); };
+      };
+    }
+  });
+  return written;
+}
+
+/** Lock turned on: seal every clear snapshot with the data key (a sealed one is left as is). */
+export function sealClearSnapshots(dek: DataKey): Promise<number> {
+  return rewriteRecords(async (key, json) => isSealedJson(json) ? null : seal(key, json, dek));
+}
+
+/** Lock turned off: every snapshot sealed under this data key back to clear json. */
+export function openSealedSnapshots(dek: DataKey): Promise<number> {
+  return rewriteRecords(async (key, json) => isSealedJson(json) ? unseal(key, json, dek) : null);
+}
+
+/** "Forgot password": the sealed snapshots (data and meta) go, clear ones stay. */
+export async function forgetSealedSnapshots(): Promise<void> {
+  // Not gated on the cache setting: sealed data nobody can open always goes
+  if (IS_NATIVE || typeof indexedDB === "undefined" || indexedDB === null) return;
+  const rows = await run<{ key: string; json: string }[]>(["data"], "readonly", tx => tx.objectStore("data").getAll());
+  const sealed = rows.filter(r => isSealedJson(r.json)).map(r => r.key);
+  if (sealed.length === 0) return;
+  await run(["meta", "data"], "readwrite", tx => {
+    for (const k of sealed) { tx.objectStore("meta").delete(k); tx.objectStore("data").delete(k); }
+  });
 }
 
 /** "Forget this wallet". */

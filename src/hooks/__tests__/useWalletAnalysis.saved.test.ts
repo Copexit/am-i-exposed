@@ -15,12 +15,17 @@ vi.mock("@/context/NetworkContext", () => ({
   }),
 }));
 // Self-hosted: no throttle delays, gap limit 20
-vi.mock("@/lib/api/client", () => ({ createApiClient: () => chain.current.client(), isLocalApi: () => true }));
+const createApiClient = vi.hoisted(() => vi.fn((..._args: unknown[]) => chain.current.client()));
+vi.mock("@/lib/api/client", () => ({ createApiClient, isLocalApi: () => true }));
 const detect = vi.hoisted(() => vi.fn(async () => "signet"));
 vi.mock("@/lib/api/detect-network", () => ({ detectAddressNetwork: detect }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
 
 import { resetWalletStoreForTests, useWalletAnalysis } from "../useWalletAnalysis";
+import { enableLock, lockNow, vaultStore } from "../walletVault";
+import { bookmarkStore } from "../useBookmarks";
+import { VAULT_KEY } from "@/lib/backup/wallet-vault";
+import v1Fixture from "@/lib/backup/__tests__/v1-vault.json";
 
 vi.setConfig({ testTimeout: 30_000 });
 const BASE = NETWORK_CONFIG.mainnet.mempoolBaseUrl;
@@ -33,9 +38,12 @@ beforeEach(async () => {
   chain.current.mine(10);
   vi.stubGlobal("fetch", vi.fn(async () => new Response(String(chain.current.tip))));
 });
-afterEach(() => { cleanup(); resetWalletStoreForTests(); vi.unstubAllGlobals(); saveAnalysisSettings(DEFAULT_ANALYSIS_SETTINGS); });
+afterEach(() => {
+  cleanup(); resetWalletStoreForTests(); vi.unstubAllGlobals(); saveAnalysisSettings(DEFAULT_ANALYSIS_SETTINGS);
+  vaultStore.remove(); bookmarkStore.remove(); lockNow(); localStorage.clear(); createApiClient.mockClear();
+});
 
-async function scan(opts?: { fullRescan?: boolean }) {
+async function scan(opts?: { fullRescan?: boolean; persist?: boolean }) {
   const hook = renderHook(() => useWalletAnalysis());
   chain.current.requests = {};
   await act(async () => { await hook.result.current.analyze(ZPUB, undefined, undefined, opts); });
@@ -159,5 +167,59 @@ describe("useWalletAnalysis saved wallets", () => {
     expect(second.current.autoSwitchedNetwork).toBe("signet");
     expect(second.current.saved?.status).toBe("upToDate");
     expect(detect).toHaveBeenCalledTimes(1);
+  });
+  describe("persist and the wallet lock", () => {
+    /** The third argument of every createApiClient call so far. */
+    const clientOpts = () => createApiClient.mock.calls.map((c) => c[2]);
+
+    it("persist false writes no snapshot and makes no cached request", async () => {
+      const r = await scan({ persist: false });
+      expect(r.current.phase).toBe("complete");
+      expect(r.current.saved).toBeNull();
+      expect(await listSavedWallets()).toEqual([]);
+      expect(clientOpts().length).toBeGreaterThan(0);
+      expect(clientOpts().every((o) => (o as { fresh?: boolean } | undefined)?.fresh === true)).toBe(true);
+      // Labels on a session-only scan stay in memory
+      act(() => { r.current.setLabels([{ type: "addr", ref: addr(0, 0), label: "x" }]); });
+      await new Promise((res) => setTimeout(res, 20));
+      expect(await listSavedWallets()).toEqual([]);
+    });
+
+    it("persist false on a saved wallet: shown at once, its refresh writes nothing", async () => {
+      await scan();
+      const before = await listSavedWallets();
+      chain.current.tx([{ address: addr(0, 1), value: 5_000 }], [], false);
+      const r = await scan({ persist: false });
+      expect(r.current.saved).toMatchObject({ status: "updated", newTxs: 1 });
+      act(() => { r.current.setLabels([{ type: "addr", ref: addr(0, 0), label: "x" }]); });
+      await new Promise((res) => setTimeout(res, 20));
+      expect(await listSavedWallets()).toEqual(before);
+      expect((await loadSnapshot(KEY, ZPUB))!.infos.flatMap((i) => i.txs)).toHaveLength(1);
+    });
+
+    it("lock on uses fresh clients; locked, nothing is saved", async () => {
+      localStorage.setItem(VAULT_KEY, JSON.stringify(v1Fixture));
+      const r = await scan();
+      expect(r.current.phase).toBe("complete");
+      expect(r.current.saved).toBeNull();
+      expect(await listSavedWallets()).toEqual([]);
+      expect(clientOpts()).toContainEqual({ fresh: true });
+      expect(clientOpts().every((o) => (o as { fresh?: boolean } | undefined)?.fresh === true)).toBe(true);
+    });
+
+    it("lock on and unlocked: saved sealed, reopened with a quick refresh", async () => {
+      await enableLock("correct horse battery");
+      const first = await scan();
+      expect(first.current.saved).toMatchObject({ status: "saved" });
+      // Sealed: no address in storage, and unreadable without the key
+      const db = await new Promise<IDBDatabase>((res) => { const q = indexedDB.open("aie-wallets"); q.onsuccess = () => res(q.result); });
+      const rows = await new Promise<{ json: string }[]>((res) => { const q = db.transaction("data").objectStore("data").getAll(); q.onsuccess = () => res(q.result as { json: string }[]); });
+      db.close();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.json).not.toContain(addr(0, 0));
+      const second = await scan();
+      expect(second.current.saved).toMatchObject({ status: "upToDate" });
+      expect(chain.current.requests.getAddressTxs).toBeUndefined();
+    });
   });
 });

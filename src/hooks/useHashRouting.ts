@@ -12,7 +12,7 @@ const subscribeNoop = () => () => {};
 
 interface HashRoutingCallbacks {
   analyze: (input: string) => Promise<void>;
-  walletAnalyze: (input: string) => Promise<void>;
+  walletAnalyze: (input: string, scriptTypeOverride?: undefined, gapLimitOverride?: undefined, opts?: { persist?: boolean }) => Promise<void>;
   reset: () => void;
   walletReset: () => void;
   isThirdPartyApi: boolean;
@@ -146,7 +146,7 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
         }
         resetRef.current();
         // Fire-and-forget: the callee catches its own errors.
-        void walletAnalyzeRef.current(xpub);
+        void walletAnalyzeRef.current(xpub, undefined, undefined, { persist: true });
         return;
       }
 

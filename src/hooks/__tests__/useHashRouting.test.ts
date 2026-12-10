@@ -60,7 +60,7 @@ describe("useHashRouting", () => {
     await enableLock("correct horse battery");
     const open = { ...makeCallbacks(), isThirdPartyApi: false };
     renderHook(() => useHashRouting(open));
-    expect(open.walletAnalyze).toHaveBeenCalledWith(ZPUB);
+    expect(open.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: true });
     expect(open.setPendingLocked).not.toHaveBeenCalled();
   }, 30_000);
 

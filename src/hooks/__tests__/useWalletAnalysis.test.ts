@@ -78,7 +78,7 @@ describe("useWalletAnalysis key on another network", () => {
     // Past the network check (the stub client cannot finish the scan)
     expect(result.current.error).not.toBe("errors.walletWrongNetwork");
     expect(result.current.descriptor?.network).not.toBe("mainnet");
-    expect(createApiClient).toHaveBeenCalledWith(expect.objectContaining({ mempoolBaseUrl: "/api", label: "Signet" }), expect.anything());
+    expect(createApiClient).toHaveBeenCalledWith(expect.objectContaining({ mempoolBaseUrl: "/api", label: "Signet" }), expect.anything(), { fresh: false });
     expect(net.setNetwork).not.toHaveBeenCalled();
     expect(result.current.autoSwitchedNetwork).toBeNull();
   });
@@ -97,7 +97,7 @@ describe("useWalletAnalysis key on another network", () => {
     const { result } = renderHook(() => useWalletAnalysis());
     await act(async () => { await result.current.analyze(TPUB); });
     expect(net.setNetwork).toHaveBeenCalledWith("signet");
-    expect(createApiClient).toHaveBeenCalledWith(NETWORK_CONFIG.signet, expect.anything());
+    expect(createApiClient).toHaveBeenCalledWith(NETWORK_CONFIG.signet, expect.anything(), { fresh: false });
     expect(result.current.autoSwitchedNetwork).toBe("signet");
     // A bare tpub is not assumed legacy
     expect(result.current.scriptTypeDetected).toBe(true);
