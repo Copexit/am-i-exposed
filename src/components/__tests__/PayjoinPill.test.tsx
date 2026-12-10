@@ -33,7 +33,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 import { PayjoinHost, PayjoinPill } from "../wallet/payjoin/PayjoinPill";
-import { payjoinHandoff, payjoinOpenRequest, receiveOpenRequest, registerPayjoinWallet } from "@/hooks/usePayjoinSessions";
+import { payjoinHandoff, payjoinOpenRequest, receiveOpenRequest, registerPayjoinWallet, registerReceiveWallet } from "@/hooks/usePayjoinSessions";
 
 const view = (id: string, network: PayjoinLock["network"] = "mainnet", screen: SessionView["screen"] = "waiting"): SessionView => ({
   lock: {
@@ -210,4 +210,38 @@ describe("PayjoinPill", () => {
     expect(screen.getAllByTestId("pj-pill-session")).toHaveLength(2);
     expect(screen.queryByTestId("pj-pill-receive")).toBeNull();
   });
+
+  it("Review Focus 2: a receive in sign whose wallet is not open says \"Open this wallet to sign\" with the countdown; the request waits for the wallet", () => {
+    m.value.receives = [rxView("r1", "sign", { signDeadline: Date.now() + 9 * 60_000 + 30_000 })];
+    m.value.openCount = 1;
+    both();
+    fireEvent.click(screen.getByTestId("pj-pill"));
+    const entry = screen.getByTestId("pj-pill-receive");
+    expect(entry.textContent).toContain("Open this wallet to sign");
+    expect(entry.textContent).toMatch(/Sign within 9:(29|30)/);
+    // Opening the wallet later shows its sign screen (WalletResults consumes the request)
+    expect(receiveOpenRequest.get()).toBe("r1");
+    fireEvent.click(entry);
+    expect(screen.getByTestId("pj-pill-receive")).toBeTruthy();
+  });
+
+  it("a receive being checked whose wallet is not open says the wallet must be open", () => {
+    m.value.receives = [rxView("r1", "working", { state: "checking" })];
+    m.value.openCount = 1;
+    both();
+    fireEvent.click(screen.getByTestId("pj-pill"));
+    expect(screen.getByTestId("pj-pill-receive").textContent).toContain("Open this wallet so it can be checked.");
+  });
+
+  it("with the wallet open, the only receive opens its screen at once", () => {
+    const off = registerReceiveWallet("w1", async () => null);
+    m.value.receives = [rxView("r1", "sign", { signDeadline: Date.now() + 60_000 })];
+    m.value.openCount = 1;
+    both();
+    fireEvent.click(screen.getByTestId("pj-pill"));
+    expect(receiveOpenRequest.get()).toBe("r1");
+    expect(screen.queryByTestId("pj-pill-receive")).toBeNull();
+    off();
+  });
 });
+

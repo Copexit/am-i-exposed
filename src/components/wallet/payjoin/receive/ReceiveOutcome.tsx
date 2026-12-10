@@ -6,7 +6,7 @@
  * The outcome screen reads the record's amounts first, then marks it seen (the provider
  * then removes the record; the view stays, closed).
  */
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import * as btc from "@scure/btc-signer";
 import { addressScript } from "@/lib/api/electrum";
@@ -15,7 +15,7 @@ import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import { fmtN } from "@/lib/format";
 import { setHash } from "@/lib/hash-nav";
 import { useNetwork } from "@/context/NetworkContext";
-import { isReceiveClosed, usePayjoinSessions, type ReceiveView } from "@/hooks/usePayjoinSessions";
+import { hasReceiveWallet, isReceiveClosed, receiveWalletsChanged, usePayjoinSessions, type ReceiveView } from "@/hooks/usePayjoinSessions";
 import { claimFromSession, fromB64, outs, prevoutsOfPsbt, RAW_OPTS } from "@/lib/payjoin/psbt";
 import { isReceiveOutcome } from "@/lib/payjoin/receive/machine";
 import type { FallbackWhy, ReceiveLock, ReceiveRecord } from "@/lib/payjoin/store";
@@ -43,8 +43,13 @@ export function receivedSummary({ lock, progress }: ReceiveRecord): ReceivedSumm
   }
 }
 
-/** The one-line status of a session (receive screen, wallet banner). */
-export function receiveStatus(t: TFunction, v: ReceiveView): string {
+/** Whether the session's wallet view is open (its checks and signature need the wallet), re-read as views come and go. */
+const useWalletOpen = (walletId: string) =>
+  useSyncExternalStore(receiveWalletsChanged.subscribe, () => hasReceiveWallet(walletId), () => false);
+
+/** The one-line status of a session (receive screen, wallet banner); `walletOpen`: false while checks wait for the wallet. */
+export function receiveStatus(t: TFunction, v: ReceiveView, walletOpen = true): string {
+  if (!walletOpen && v.lock.state === "checking") return t("wallet.payjoin.receive.statusOpenWallet", { defaultValue: "Payment arriving. Open this wallet so it can be checked." });
   switch (v.screen) {
     case "connecting": return t("wallet.payjoin.receive.connecting", { defaultValue: "Connecting to a Payjoin server..." });
     case "open": return t("wallet.payjoin.receive.statusOpen", { defaultValue: "Payjoin on. Waiting for the sender." });
@@ -98,6 +103,7 @@ export function ReceiveOutcome({ id }: { id: string }) {
   const { receives, receiveRecord, markReceiveSeen } = usePayjoinSessions();
   const v = receives.find((r) => r.lock.id === id);
   const terminal = v !== undefined && isReceiveOutcome(v.screen);
+  const walletOpen = useWalletOpen(v?.lock.walletId ?? "");
   const [summary, setSummary] = useState<ReceivedSummary | null>(null);
 
   useEffect(() => {
@@ -116,7 +122,7 @@ export function ReceiveOutcome({ id }: { id: string }) {
   if (!v) return null;
   const { lock, screen } = v;
   if (!terminal) {
-    return <p role="status" data-testid="pj-receive-status" className="text-[13px] text-foreground leading-relaxed">{receiveStatus(t, v)}</p>;
+    return <p role="status" data-testid="pj-receive-status" className="text-[13px] text-foreground leading-relaxed">{receiveStatus(t, v, walletOpen)}</p>;
   }
 
   const sats = t("common.sats", { defaultValue: "sats" });
@@ -194,6 +200,7 @@ export function ReceiveBanners({ walletId, network, onOpen }: { walletId: string
   const { receives, stopReceive } = usePayjoinSessions();
   const [now, setNow] = useState(() => Date.now());
   const [failed, setFailed] = useState<string | null>(null);
+  const walletOpen = useWalletOpen(walletId);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(timer);
@@ -217,7 +224,7 @@ export function ReceiveBanners({ walletId, network, onOpen }: { walletId: string
               </p>
               {!terminal && v.screen !== "open" && (sign
                 ? <SignLeft deadline={lock.signDeadline} />
-                : <p className="text-muted">{receiveStatus(t, v)}</p>)}
+                : <p className="text-muted">{receiveStatus(t, v, walletOpen)}</p>)}
               {failed === lock.id && <p role="alert" className="text-severity-high">{t("wallet.payjoin.actFailed", { defaultValue: "This change could not be saved on this device. Try again." })}</p>}
             </div>
             <div className="flex gap-2 shrink-0">

@@ -44,6 +44,9 @@ vi.mock("@/hooks/usePayjoinSessions", async () => {
     }),
     showingReceive: (id: string) => { pj.shown.push(id); return () => {}; },
     isReceiveClosed: () => false,
+    // The wallet view is open (the status line reads it)
+    hasReceiveWallet: () => true,
+    receiveWalletsChanged: { get: () => 0, subscribe: () => () => {} },
   };
 });
 // receiveWalletRefresh's backend: phase 1 and the coin check, counted

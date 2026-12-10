@@ -38,6 +38,7 @@ vi.mock("@/hooks/usePayjoinSessions", async (orig) => {
 });
 
 import { ReceiveBanners, ReceiveOutcome, receivedSummary } from "../payjoin/receive/ReceiveOutcome";
+import { registerReceiveWallet } from "@/hooks/usePayjoinSessions";
 
 const NET = btc.TEST_NETWORK;
 const M = HDKey.fromMasterSeed(new Uint8Array(32).fill(5));
@@ -180,6 +181,20 @@ describe("ReceiveOutcome", () => {
     expect(screen.getByTestId("pj-receive-status").textContent).toBe("Broadcasting the sender's normal payment...");
     await new Promise((r) => setTimeout(r, 10));
     expect(pj.calls).toEqual([]);
+  });
+
+  it("Review Focus 2: checks waiting for a wallet that is not open say so; once it opens, the usual line", () => {
+    const checking = view(lock({ state: "checking", originalTx, originalAt: T0, signDeadline: T0 + 900_000 }));
+    pj.receives = [checking];
+    render(<ReceiveOutcome id="r1" />);
+    expect(screen.getByTestId("pj-receive-status").textContent).toBe("Payment arriving. Open this wallet so it can be checked.");
+    let off = () => {};
+    act(() => { off = registerReceiveWallet("w1", async () => null); });
+    expect(screen.getByTestId("pj-receive-status").textContent).toBe("Payment arriving. Preparing the Payjoin...");
+    act(() => off());
+    cleanup();
+    render(<ReceiveBanners walletId="w1" network="signet" onOpen={() => {}} />);
+    expect(screen.getByTestId("pj-receive-banner").textContent).toContain("Open this wallet so it can be checked.");
   });
 
   it("receivedSummary reads amounts from the record alone; null when the record cannot tell", () => {

@@ -4,11 +4,17 @@ import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } fro
 import { useTranslation } from "react-i18next";
 import { usePathname, useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeftRight } from "lucide-react";
-import { isClosed, isReceiveClosed, openPayjoinSession, payjoinHandoff, payjoinOpenRequest, receiveOpenRequest, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
+import { hasReceiveWallet, isClosed, isReceiveClosed, openPayjoinSession, payjoinHandoff, payjoinOpenRequest, receiveOpenRequest, receiveWalletsChanged, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { fmtN } from "@/lib/format";
 import { confirmDialog } from "@/lib/platform";
 
 const PayjoinDialog = lazy(() => import("./PayjoinDialog").then(m => ({ default: m.PayjoinDialog })));
+
+/** m:ss of a time left, never below zero */
+const mmss = (ms: number) => {
+  const s = Math.ceil(Math.max(0, ms) / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
 
 const PILL = "inline-flex items-center gap-1.5 h-7 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-bitcoin focus-visible:outline-offset-2";
@@ -16,8 +22,10 @@ const FOCUS = "focus-visible:outline-2 focus-visible:outline-bitcoin focus-visib
 /**
  * Open Payjoin sessions in the header (web and native shell), like the Tor pill:
  * "Payjoin in progress (n)" counts paying and receiving and opens the session (a list
- * first when there are several); amber while a receive waits for a signature. A store
- * that cannot be read and unreadable records get their own pill.
+ * first when there are several); amber while a receive waits for a signature. A receive
+ * whose wallet is not open is listed with what it needs ("Open this wallet to sign" and the
+ * countdown): its checks and signature need the wallet, and the request waits for the wallet
+ * view to open it. A store that cannot be read and unreadable records get their own pill.
  */
 export function PayjoinPill() {
   const { t } = useTranslation();
@@ -32,10 +40,23 @@ export function PayjoinPill() {
   const label = signNeeded ? `${count}. ${signText}` : count;
   const openOne = () => {
     if (open.length === 1 && openRx.length === 0) openPayjoinSession(open[0]!.lock.id, open[0]!.lock.outpoints);
-    else if (open.length === 0 && openRx.length === 1) receiveOpenRequest.set(openRx[0]!.lock.id);
-    else setMenu(m => (m === "sessions" ? null : "sessions"));
+    else if (open.length === 0 && openRx.length === 1 && walletOpen(openRx[0]!)) receiveOpenRequest.set(openRx[0]!.lock.id);
+    else {
+      // A wallet not open: the request waits for its view, the list says what is needed
+      if (open.length === 0 && openRx.length === 1) receiveOpenRequest.set(openRx[0]!.lock.id);
+      setMenu(m => (m === "sessions" ? null : "sessions"));
+    }
   };
   const several = open.length + openRx.length > 1;
+  // Re-read on every wallet view that registers or leaves
+  useSyncExternalStore(receiveWalletsChanged.subscribe, receiveWalletsChanged.get, () => 0);
+  const walletOpen = (r: (typeof openRx)[number]) => hasReceiveWallet(r.lock.walletId);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (menu !== "sessions") return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [menu]);
 
   useEffect(() => {
     if (!menu) return;
@@ -101,16 +122,23 @@ export function PayjoinPill() {
           ))}
           {openRx.map(r => (
             <li key={r.lock.id}>
-              <button type="button" data-testid="pj-pill-receive" onClick={() => { setMenu(null); receiveOpenRequest.set(r.lock.id); }}
+              <button type="button" data-testid="pj-pill-receive" onClick={() => { if (walletOpen(r)) setMenu(null); receiveOpenRequest.set(r.lock.id); }}
                 className={`w-full rounded-lg px-3 min-h-[44px] text-left text-[13px] hover:bg-surface-inset cursor-pointer ${FOCUS}`}>
                 <span className="block num text-foreground">
                   {r.lock.amount !== undefined
                     ? t("wallet.payjoin.pillReceiving", { amount: fmtN(r.lock.amount), defaultValue: "Receiving {{amount}} sats" })
                     : t("wallet.payjoin.pillReceivingAny", { defaultValue: "Receiving" })}
                 </span>
-                {r.screen === "sign"
-                  ? <span className="block text-[11px] font-medium text-severity-medium">{signText}</span>
-                  : <span className="block font-mono text-[11px] text-muted truncate">{r.lock.address}</span>}
+                {!walletOpen(r) && r.screen === "sign"
+                  ? <span className="block text-[11px] font-medium text-severity-medium">
+                      {t("wallet.payjoin.receive.openWallet", { defaultValue: "Open this wallet to sign" })}
+                      {r.lock.signDeadline !== undefined && <span className="block num">{t("wallet.psbt.signWithin", { time: mmss(r.lock.signDeadline - now), defaultValue: "Sign within {{time}}" })}</span>}
+                    </span>
+                  : !walletOpen(r) && r.lock.state === "checking"
+                    ? <span className="block text-[11px] font-medium text-severity-medium">{t("wallet.payjoin.receive.statusOpenWallet", { defaultValue: "Payment arriving. Open this wallet so it can be checked." })}</span>
+                    : r.screen === "sign"
+                      ? <span className="block text-[11px] font-medium text-severity-medium">{signText}</span>
+                      : <span className="block font-mono text-[11px] text-muted truncate">{r.lock.address}</span>}
               </button>
             </li>
           ))}
