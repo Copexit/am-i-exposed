@@ -10,7 +10,7 @@ am-i.exposed is a capable watch-only wallet (import an xpub, descriptor or hardw
 
 - This track: positioning and copy around the wallet.
 - Not this track (see `connect-wallet` brief): the guided "Connect a wallet" sheet, the header Wallets icon, the landing outline button under the scan field, `/#connect` deep links, the NativeHome first-launch card, the wallet bar, the connection "who sees what" table. Copy below links to that sheet once it exists, never re-implements it.
-- Naming (shared with the connect-wallet track): feature name "watch-only wallet"; button "Connect a wallet". Locales: es "cartera de solo lectura (watch-only)" / "Conectar cartera", pt "carteira somente leitura (watch-only)", de "Watch-only-Wallet", fr "portefeuille en lecture seule (watch-only)", pl "portfel tylko do podglądu (watch-only)".
+- Naming (shared with the connect-wallet track): feature name "watch-only wallet"; button "Connect a wallet". Locales: es "billetera de solo lectura (watch-only)" / "Conectar billetera" (owner decision: "billetera", the existing UI word), pt "carteira somente leitura (watch-only)", de "Watch-only-Wallet", fr "portefeuille en lecture seule (watch-only)", pl "portfel tylko do podglądu (watch-only)".
 - Receive is not built: no copy may claim it.
 
 ## Accuracy rules for every wallet claim
@@ -29,7 +29,7 @@ Status: **Done** = implemented in this branch; **Owner** = needs the owner's pic
 ### 1. Landing hero (`src/components/home/Home.tsx`)
 
 - Headline "Am I exposed?": unchanged (by instruction).
-- Tagline `page.tagline`, today "The Bitcoin privacy scanner you were afraid to run." **Owner** pick one:
+- Tagline `page.tagline`: **Done**, owner picked A, "The Bitcoin privacy scanner you were afraid to run. Now a watch-only wallet too." (all locales). Options offered:
   - A. "The Bitcoin privacy scanner you were afraid to run. Now a watch-only wallet too." (keeps the brand line, adds the wallet as a second sentence; safest)
   - B. "Bitcoin privacy scanner and watch-only wallet. Keys stay on your device." (plain, SEO-aligned with the new metadata)
   - C. "Scan any transaction. Watch your wallet. Spend without leaking." (three verbs, scanner first; the most "product", the least brand)
@@ -65,8 +65,8 @@ Today: "Run am-i.exposed on your own node" / "Now in the official Umbrel & Start
 
 ### 7. About page (`/about`)
 
-- `about.cap_5_title` "Wallet Audit" -> **Proposed** "Watch-only Wallet".
-- `about.cap_5_desc` -> **Proposed** "Import an xpub, descriptor or hardware wallet export (Coldcard, Sparrow, BC-UR or BBQr QR). Balance, coins, BIP329 labels and a privacy audit of the whole wallet; choose coins, create a PSBT, sign it on your hardware wallet by QR, file or USB (desktop app), pay Payjoin, broadcast through your own node. Keys never enter the app."
+- `about.cap_5_title` "Wallet Audit" -> "Watch-only Wallet". **Done**.
+- `about.cap_5_desc` -> **Done**: "Import an xpub, descriptor or hardware wallet export (Coldcard, Sparrow, BC-UR or BBQr QR). Balance, coins, BIP329 labels and a privacy audit of the whole wallet; choose coins, create a PSBT, sign it on your hardware wallet by QR, file or USB (desktop app), pay Payjoin, broadcast through your own node. Keys never enter the app."
 - `about.subtitle` and the story: keep (the OXT/KYCP story is the scanner's origin).
 - Metadata `about/layout.tsx` description: **Proposed** append "Now also a watch-only wallet for hardware wallet users."
 
@@ -78,16 +78,16 @@ Four entries added, in all six locales and in the FAQPage JSON-LD (`src/app/faq/
 - `hw-wallets`: "Which hardware wallets work with the watch-only wallet?" (import and sign paths, USB list for the desktop app).
 - `spend-safety`: "Is it safe to spend from the website?" (verify on device, tampered page risk, hosted site vs app/self-host).
 
-Found while auditing, not changed: the FAQ JSON-LD copy of "Does am-i.exposed store my data?" still says "No data is sent to any server beyond the mempool.space API", the wording the copy-claims test bans in the locales (the page itself uses the newer text). **Proposed**: sync the JSON-LD answers with the English locale values (or generate them from `DEFAULTS`).
+FAQ JSON-LD: **Done**. Items and defaults live in `src/data/faq.ts`; `src/app/faq/layout.tsx` builds the FAQPage JSON-LD at build time from the en locale for every item the page shows, so the old "No data is sent to any server" answer is gone and the two cannot drift. `copy-claims.test.ts` checks the JSON-LD text and that the defaults equal the en locale.
 
 ### 9. Guide (`/guide`)
 
 - `guide.subtitle`: keep.
-- **Proposed** a short topic page "Spend privately from a watch-only wallet" (`/guide/watch-only/`): import from your device, label coins by origin (link to the labeling topic), choose coins (link to spending), sign and verify on the device, Payjoin when the recipient supports it, and where to run it (app or own node). Follows the existing `guide/spending` and `guide/labeling` pattern (layout with Article JSON-LD and sitemap lastmod). Separate PR.
+- **Later** (owner): a short topic page "Spend privately from a watch-only wallet" (`/guide/watch-only/`): import from your device, label coins by origin (link to the labeling topic), choose coins (link to spending), sign and verify on the device, Payjoin when the recipient supports it, and where to run it (app or own node). Follows the existing `guide/spending` and `guide/labeling` pattern (layout with Article JSON-LD and sitemap lastmod). Separate PR.
 
 ### 10. Glossary (`/glossary`)
 
-"Watch-only Wallet" entry added (`glossary.term_watch_only` / `glossary.def_watch_only`), in all locales and in the DefinedTermSet JSON-LD. **Done**. **Proposed** follow-ups: "xpub (extended public key)", "PSBT", "Output descriptor", "Master fingerprint" entries; each is referenced by wallet copy and none exists yet.
+"Watch-only Wallet" entry added (`glossary.term_watch_only` / `glossary.def_watch_only`), in all locales and in the DefinedTermSet JSON-LD. **Done**. Also **Done**: "xpub (Extended Public Key)", "PSBT", "Output Descriptor", "Master Fingerprint".
 
 ### 11. Metadata, OpenGraph, JSON-LD
 
@@ -97,13 +97,13 @@ Found while auditing, not changed: the FAQ JSON-LD copy of "Does am-i.exposed st
 - `public/manifest.json` description adds xpub and the watch-only wallet.
 - Install and FAQ descriptions.
 
-**Owner**: titles are unchanged ("am-i.exposed - Bitcoin Privacy Scanner"). Option: "am-i.exposed - Bitcoin Privacy Scanner and Watch-only Wallet" (58 chars, still under the ~60 char SERP limit). Pick together with the tagline.
+Site title (root metadata, OpenGraph, Twitter): **Done**, "am-i.exposed - Bitcoin Privacy Scanner and Watch-only Wallet". Other page titles unchanged.
 
-**Proposed** (low priority): the OpenGraph/Twitter images (`src/app/opengraph-image.tsx`, `twitter-image.tsx`) say "33 heuristics"; change the second line to "Bitcoin privacy scanner and watch-only wallet." when the tagline is picked. `welcome/` (campaign landing) stays scanner-only.
+**Later** (owner): the OpenGraph/Twitter images (`src/app/opengraph-image.tsx`, `twitter-image.tsx`) say "33 heuristics"; change the second line to "Bitcoin privacy scanner and watch-only wallet." when the tagline is picked. `welcome/` (campaign landing) stays scanner-only.
 
 ### 12. Install page (`/install`)
 
-Metadata description: **Done**. **Proposed** page lead: under each platform card, one line on what the platform adds for the wallet: Desktop "USB signing (Ledger, Coldcard, Trezor, KeepKey, BitBox02, Specter-DIY) and Electrum backends"; Android "Camera QR import and signing, Electrum backends"; Umbrel/StartOS "Wallet lookups stay on your node". Verify each against `docs/desktop.md` before applying.
+Metadata description: **Done**. **Later** (owner) page lead: under each platform card, one line on what the platform adds for the wallet: Desktop "USB signing (Ledger, Coldcard, Trezor, KeepKey, BitBox02, Specter-DIY) and Electrum backends"; Android "Camera QR import and signing, Electrum backends"; Umbrel/StartOS "Wallet lookups stay on your node". Verify each against `docs/desktop.md` before applying.
 
 ### 13. NativeHome (native apps)
 
@@ -114,7 +114,7 @@ Metadata description: **Done**. **Proposed** page lead: under each platform card
 
 Intro paragraph and a "Watch-only wallet" section (import, see, labels, choose coins, create a PSBT, sign, Payjoin, broadcast, saved wallets, what leaves the device, not built yet). Each claim was checked in code (`src/lib/input/wallet-json.ts`, `src/lib/input/ur/registry.ts`, `src/lib/wallet/psbt-builder.ts`, `src/components/wallet/sign/build.tsx`, `src/lib/hw/index.ts`, `src/lib/api/broadcast.ts`, `src/lib/api/electrum.ts`). **Done**. **Proposed**: the bold tagline at the top follows the hero tagline pick.
 
-### 15. Umbrel store (`copexit-umbrel-app-store/copexit-am-i-exposed/umbrel-app.yml`, text only, not edited)
+### 15. Umbrel store (`copexit-umbrel-app-store/copexit-am-i-exposed/umbrel-app.yml`, text only, not edited; **Later**, with a release)
 
 - `tagline` (today "Bitcoin privacy scanner - see what the blockchain reveals about you"): **Proposed** "Bitcoin privacy scanner and watch-only wallet" (Umbrel taglines are short; the old second half moves into the description).
 - `description`, **Proposed** (replaces the first paragraph, keeps the rest):
@@ -137,13 +137,17 @@ No StartOS manifest lives in this repo (only links in `src/lib/install.ts`). **P
 
 1. Input placeholders and file/QR labels (`AddressInput`, `NativeHome`, `InputExtras` with a `wallet` prop on the scan fields).
 2. How it works wallet sentence.
-3. Four FAQ entries (+ JSON-LD) and the glossary entry.
-4. Metadata, JSON-LD, manifest, install and FAQ descriptions.
-5. README intro and Watch-only wallet section, CHANGELOG.
+3. Four FAQ entries; FAQ JSON-LD derived from the en locale (`src/data/faq.ts`).
+4. Glossary: Watch-only Wallet, xpub, PSBT, Output Descriptor, Master Fingerprint.
+5. Metadata, JSON-LD, manifest, install and FAQ descriptions; site title.
+6. Landing tagline (option A).
+7. About card "Watch-only Wallet".
+8. Spanish wallet word "billetera" everywhere (93 strings: 12 from this branch, 81 pre-existing "cartera"/"monedero").
+9. README intro and Watch-only wallet section, CHANGELOG.
 
-## Left for the owner
+## Left for later (owner)
 
-- Hero tagline (section 1, options A to C) and whether the site title adds "and Watch-only Wallet" (section 11).
-- Trust row fourth item (section 3).
-- Spanish term: the existing UI mostly says "billetera" (about 270 strings) while the connect-wallet brief picked "cartera" (Castilian). New strings here use "cartera"; a sweep of "billetera" to "cartera" is a separate decision.
-- Umbrel store text (section 15): apply in the app store repo with the next release.
+- Trust row fourth item (section 3), Lens line (5), self-host row line (6), About metadata (7).
+- Guide topic page (9), install page lines (12), OG/Twitter images (11), Umbrel and StartOS store text (15, 16), docs/README links (17).
+- NativeHome subtitle (13), with the connect-wallet track.
+- README top tagline line to match the new hero tagline (14).
