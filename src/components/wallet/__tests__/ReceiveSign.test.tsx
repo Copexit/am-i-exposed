@@ -230,7 +230,7 @@ describe("ReceiveSign", () => {
     expect(api.asked).toEqual([]);
     // Stop (the machine moves sign to fallback and broadcasts the Original), once
     expect(pj.stop).toHaveBeenCalledTimes(1);
-    expect(pj.stop).toHaveBeenCalledWith("r1");
+    expect(pj.stop).toHaveBeenCalledWith("r1", "refused");
     // The session moved on: the reason stays, the sign controls go
     setReceives([lock(s, { state: "fallback", sent: "original", endKind: "stopped" })]);
     expect(screen.getByTestId("pj-receive-refused")).toBeTruthy();
@@ -281,6 +281,7 @@ describe("ReceiveSign", () => {
     expect(screen.queryByTestId("pj-receive-sign-retry")).toBeNull();
     // No retry can help: the session ends once, the message stays
     expect(pj.stop).toHaveBeenCalledTimes(1);
+    expect(pj.stop).toHaveBeenCalledWith("r1", "other");
     setReceives([lock(s, { state: "fallback", sent: "original", endKind: "stopped" })]);
     expect(screen.getByTestId("pj-receive-sign-error")).toBeTruthy();
     expect(pj.stop).toHaveBeenCalledTimes(1);

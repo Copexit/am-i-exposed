@@ -140,7 +140,7 @@ export function ReceiveSign({ id }: { id: string }) {
       .then((p) => {
         if (endsSession(p) && !stopped.current) {
           stopped.current = true;
-          stopReceive(id).catch(() => setStopFailed(true));
+          stopReceive(id, p.status === "refused" ? "refused" : "other").catch(() => setStopFailed(true));
         }
         if (live) setPrep(p);
       });

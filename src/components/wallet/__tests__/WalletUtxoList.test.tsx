@@ -236,6 +236,21 @@ describe("WalletUtxoList: the coin a Payjoin receive reserved", () => {
     await waitFor(() => expect(pj.stop).toHaveBeenCalledWith("r1"));
   });
 
+  it("manual coin control may still tick the reserved coin: the checkbox stays enabled and the warning shows once ticked", () => {
+    pj.receives = [rx()];
+    function Harness() {
+      const control = useCoinControl(null, buildCoinInputs(coins));
+      return <WalletUtxoList addressInfos={coins} onScan={() => {}} control={control} />;
+    }
+    render(<Harness />);
+    const box = within(row("50,000")).getByRole("checkbox") as HTMLInputElement;
+    expect(box.disabled).toBe(false);
+    expect(screen.queryByTestId("utxo-payjoin-spend-warning")).toBeNull();
+    fireEvent.click(box);
+    expect((within(row("50,000")).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+    expect(within(row("50,000")).getByTestId("utxo-payjoin-spend-warning").textContent).toBe("Spending this coin ends the Payjoin. The sender's normal payment can still arrive.");
+  });
+
   it("no chip once the coin is released (an outcome, or Stop after the Original went out)", () => {
     pj.receives = [rx({ state: "received-plain" }), rx({ id: "r2", state: "fallback", sent: "original", endKind: "stopped", reservedOutpoint: `${TXID("b")}:0` })];
     render(<WalletUtxoList addressInfos={coins} onScan={() => {}} />);

@@ -74,6 +74,11 @@ export interface PayjoinProgress {      // protocol state, no xpub
 }
 
 // Spec section 7, verbatim, plus openedAt and keySource
+/** Causes of a move to fallback (the sender's Original is broadcast). */
+export type FallbackWhy =
+  | "stopped" | "refused" | "no-coin" | "coin-spent" | "refresh-failed" | "script-type"
+  | "sign-window" | "proposal-window" | "post-failed" | "unreachable" | "expired" | "other";
+
 export interface ReceiveLock {           // no xpub, derivations or labels
   role: "receive"; id: string; network: BitcoinNetwork;
   walletId: string;               // psbt-builder reservation id, to find the wallet and its signer answer
@@ -90,6 +95,8 @@ export interface ReceiveLock {           // no xpub, derivations or labels
   watching?: string;              // while confirming: the Payjoin or Original txid the address history shows last
   paidBy?: string;                // the txid that confirmed first (Payjoin or Original)
   endKind?: "stopped" | "check-failed" | "unreachable" | "key-rejected";
+  /** Why the session moved to fallback (the outcome screen's reason line); absent on records older than the field */
+  fallbackWhy?: FallbackWhy;
   createdAt: number; expiresAt: number; updatedAt: number; seenAt?: number;
   /** When the session first answered (directory reachable, QR shown) */
   openedAt?: number;

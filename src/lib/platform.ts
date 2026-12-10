@@ -748,7 +748,7 @@ export function _resetStoreForTest(entries?: [string, string][]): void {
 
 // ---------- Wallet watch: notifications, tray, autostart (roadmap 6.7, 4.13, 4.14, 4.19) ----------
 
-/** Apps: notification permission, asked only when the user turns a wallet watch on. */
+/** Apps: notification permission, asked only when the user turns a wallet watch on or starts a Payjoin receive. */
 export async function requestNotificationPermission(): Promise<boolean> {
   if (!IS_NATIVE) return false;
   try {

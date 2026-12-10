@@ -18,7 +18,7 @@ import { useNetwork } from "@/context/NetworkContext";
 import { isReceiveClosed, usePayjoinSessions, type ReceiveView } from "@/hooks/usePayjoinSessions";
 import { claimFromSession, fromB64, outs, prevoutsOfPsbt, RAW_OPTS } from "@/lib/payjoin/psbt";
 import { isReceiveOutcome } from "@/lib/payjoin/receive/machine";
-import type { ReceiveLock, ReceiveRecord } from "@/lib/payjoin/store";
+import type { FallbackWhy, ReceiveLock, ReceiveRecord } from "@/lib/payjoin/store";
 import { formatPayjoinClaim } from "@/lib/view/payjoin-claim";
 
 type TFunction = ReturnType<typeof useTranslation>["t"];
@@ -63,14 +63,28 @@ export function receiveStatus(t: TFunction, v: ReceiveView): string {
   }
 }
 
-/** Why a payment arrived without Payjoin, in one line, from what the record holds. */
+/** The line per stored fallback cause (key, English) */
+const WHY: Record<FallbackWhy, [string, string]> = {
+  stopped: ["why.stopped", "Payjoin was stopped, so the sender's normal payment was broadcast."],
+  refused: ["why.refused", "The Payjoin did not match the payment that was checked, so it was not signed and the sender's normal payment was broadcast."],
+  "no-coin": ["noCoin", "No coin can join right now (it needs a confirmed coin that is not frozen). The payment was received without Payjoin."],
+  "coin-spent": ["why.coinSpent", "The coin that was to join was spent elsewhere, so the sender's normal payment was broadcast."],
+  "refresh-failed": ["why.refreshFailed", "This wallet's coins could not be refreshed in time, so the sender's normal payment was broadcast."],
+  "script-type": ["why.scriptType", "The sender pays from a different address type than this wallet uses, so no coin joined and the sender's normal payment was broadcast."],
+  "sign-window": ["windowOver", "The signature window passed. The sender's normal payment was broadcast."],
+  "proposal-window": ["why.proposalOver", "The sender did not complete the Payjoin in time, so their normal payment was broadcast."],
+  "post-failed": ["why.postFailed", "The signed Payjoin could not be handed to the sender, so their normal payment was broadcast."],
+  unreachable: ["why.unreachable", "Payjoin servers could not be reached, so the sender's normal payment was broadcast."],
+  expired: ["why.expired", "The request reached its 24 hours, so the sender's normal payment was broadcast."],
+  other: ["why.other", "The Payjoin could not be completed, so the sender's normal payment was broadcast."],
+};
+
+/** Why a payment arrived without Payjoin, in one line: the cause stored with the move to fallback (generic for older records). */
 function plainReason(t: TFunction, l: ReceiveLock): string {
   if (l.originalTx === undefined) return t("wallet.payjoin.receive.why.senderNormal", { defaultValue: "The sender sent a normal payment, without Payjoin." });
-  if (l.endKind === "stopped") return t("wallet.payjoin.receive.why.stopped", { defaultValue: "Payjoin was stopped, so the sender's normal payment was broadcast." });
   if (l.sent !== "original") return t("wallet.payjoin.receive.why.senderBroadcast", { defaultValue: "The sender broadcast their normal payment." });
-  if (l.reservedOutpoint === undefined) return t("wallet.payjoin.receive.noCoin", { defaultValue: "No coin can join right now (it needs a confirmed coin that is not frozen). The payment was received without Payjoin." });
-  if (l.postedAt === undefined) return t("wallet.payjoin.receive.windowOver", { defaultValue: "The signature window passed. The sender's normal payment was broadcast." });
-  return t("wallet.payjoin.receive.why.proposalOver", { defaultValue: "The sender did not complete the Payjoin in time, so their normal payment was broadcast." });
+  const [key, en] = WHY[l.fallbackWhy ?? "other"];
+  return t(`wallet.payjoin.receive.${key}`, { defaultValue: en });
 }
 
 const short = (s: string) => (s.length > 16 ? `${s.slice(0, 8)}...${s.slice(-6)}` : s);
@@ -89,7 +103,9 @@ export function ReceiveOutcome({ id }: { id: string }) {
     let live = true;
     // The amounts first: once seen, the record goes from the store
     void receiveRecord(id).catch(() => null).then((rec) => {
-      if (live && rec) setSummary(receivedSummary(rec));
+      // Unmounted before the read came back: not shown, so not seen
+      if (!live) return;
+      if (rec) setSummary(receivedSummary(rec));
       return markReceiveSeen(id);
     }).catch(() => {});
     return () => { live = false; };
@@ -153,6 +169,21 @@ export function ReceiveOutcome({ id }: { id: string }) {
   );
 }
 
+/** "Signature needed. Sign within m:ss" (receive spec section 9), ticking every second */
+function SignLeft({ deadline }: { deadline?: number }) {
+  const { t } = useTranslation();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const need = t("wallet.payjoin.receive.signNeeded", { defaultValue: "Signature needed." });
+  if (deadline === undefined) return <p className="text-severity-medium">{need}</p>;
+  const s = Math.ceil(Math.max(0, deadline - now) / 1000);
+  const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  return <p role="timer" className="text-severity-medium num">{need} {t("wallet.psbt.signWithin", { time, defaultValue: "Sign within {{time}}" })}</p>;
+}
+
 const BTN = "min-h-[44px] px-3 rounded-lg border border-card-border text-[13px] text-foreground transition-colors cursor-pointer";
 
 /** One banner per receive session of this wallet still needing the user: "Receiving with Payjoin, 23 h left. [Open] [Stop]". */
@@ -182,14 +213,17 @@ export function ReceiveBanners({ walletId, network, onOpen }: { walletId: string
                 {terminal ? receiveStatus(t, v) : t("wallet.payjoin.receive.bannerLeft", { hours, defaultValue: "Receiving with Payjoin, {{hours}} h left" })}
                 {lock.amount !== undefined && <span className="num text-muted"> ({fmtN(lock.amount)} {t("common.sats", { defaultValue: "sats" })})</span>}
               </p>
-              {!terminal && v.screen !== "open" && <p className={sign ? "text-severity-medium" : "text-muted"}>{receiveStatus(t, v)}</p>}
+              {!terminal && v.screen !== "open" && (sign
+                ? <SignLeft deadline={lock.signDeadline} />
+                : <p className="text-muted">{receiveStatus(t, v)}</p>)}
               {failed === lock.id && <p role="alert" className="text-severity-high">{t("wallet.payjoin.actFailed", { defaultValue: "This change could not be saved on this device. Try again." })}</p>}
             </div>
             <div className="flex gap-2 shrink-0">
               <button type="button" data-testid="pj-receive-banner-open" onClick={() => onOpen(lock)} className={`${BTN} hover:border-bitcoin/50 hover:text-bitcoin`}>
                 {t("wallet.payjoin.receive.open", { defaultValue: "Open" })}
               </button>
-              {!terminal && lock.endKind !== "stopped" && (
+              {/* Nothing to stop once stopped, or once a payment is confirming (Stop there only marks it) */}
+              {!terminal && lock.endKind !== "stopped" && lock.state !== "confirming" && (
                 <button type="button" data-testid="pj-receive-banner-stop" onClick={() => { setFailed(null); stopReceive(lock.id).catch(() => setFailed(lock.id)); }}
                   className={`${BTN} hover:border-severity-high/50 hover:text-severity-high`}>
                   {t("wallet.payjoin.receive.stopShort", { defaultValue: "Stop" })}

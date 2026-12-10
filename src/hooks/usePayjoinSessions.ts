@@ -55,8 +55,8 @@ export interface PayjoinSessionsValue {
   chainCheck(id: string): Promise<ChainCheck>;
   /** Opens a receive session (runner startReceive) and starts its runner; rejects with the runner's reason. */
   startReceive(p: { walletId: string; network: BitcoinNetwork; address: string; amount?: number; addressIndex?: number }): Promise<string>;
-  /** Stop from the UI: the machine decides, the runner (here or in the holder tab) acts at once. */
-  stopReceive(id: string): Promise<void>;
+  /** Stop from the UI: the machine decides, the runner (here or in the holder tab) acts at once. `why`: "refused" (the sign screen's checks refused the proposal) or "other" (it could not be signed here). */
+  stopReceive(id: string, why?: "refused" | "other"): Promise<void>;
   /** The checked signed copy for a receive in `sign` (runner submitSigned). */
   submitSigned(id: string, finalizedB64: string): Promise<void>;
   /** The sign screen's data for a receive in `sign`; null when it is gone or past `sign`. */
@@ -471,10 +471,10 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
       await load();
       return id;
     },
-    async stopReceive(id: string): Promise<void> {
+    async stopReceive(id: string, why?: "refused" | "other"): Promise<void> {
       const d = await getDeps();
       const m = await rxRunnerMod();
-      await m.stopReceive(id, { store: d.store, now: d.now, onChange: (rec) => rxChanged(d, rec) });
+      await m.stopReceive(id, { store: d.store, now: d.now, onChange: (rec) => rxChanged(d, rec) }, why);
       // The runner here was woken by stopReceive; one in another tab is told, and no holder anywhere: this tab takes it
       if (!runners.has(id)) {
         channel?.post({ type: "wake", id });
@@ -635,7 +635,7 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
   const discard = useCallback((id: string) => queue.call((c) => c.discard(id)), [queue]);
   const chainCheck = useCallback((id: string) => queue.call((c) => c.chainCheck(id)), [queue]);
   const startReceive = useCallback((p: Parameters<PayjoinSessionsValue["startReceive"]>[0]) => queue.call((c) => c.startReceive(p)), [queue]);
-  const stopReceive = useCallback((id: string) => queue.call((c) => c.stopReceive(id)), [queue]);
+  const stopReceive = useCallback((id: string, why?: "refused" | "other") => queue.call((c) => c.stopReceive(id, why)), [queue]);
   const submitSigned = useCallback((id: string, b64: string) => queue.call((c) => c.submitSigned(id, b64)), [queue]);
   const receiveSignInput = useCallback((id: string) => queue.call((c) => c.receiveSignInput(id)), [queue]);
   const markReceiveSeen = useCallback((id: string) => queue.call((c) => c.markReceiveSeen(id)), [queue]);

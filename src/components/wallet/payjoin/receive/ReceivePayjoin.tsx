@@ -218,8 +218,8 @@ function PayjoinOption({ walletId, network, address, addressIndex, amount, hideP
           </p>
         </div>
       )}
-      {/* The sign screen has its own way out (Receive without Payjoin); a stopped session has nothing left to stop */}
-      {live && running.screen !== "sign" && running.lock.endKind !== "stopped" && (
+      {/* The sign screen has its own way out (Receive without Payjoin); nothing to stop once stopped or confirming */}
+      {live && running.screen !== "sign" && running.lock.endKind !== "stopped" && running.lock.state !== "confirming" && (
         <div className="flex justify-end">
           <button type="button" data-testid="pj-receive-stop" onClick={toggle}
             className="min-h-[44px] px-4 rounded-lg border border-card-border text-[13px] text-foreground hover:border-severity-high/50 hover:text-severity-high transition-colors cursor-pointer">

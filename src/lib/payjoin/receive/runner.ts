@@ -234,9 +234,9 @@ export async function startReceive(
   throw new Error("no-ohttp-keys");
 }
 
-/** Stop from the UI: the machine decides (the Original goes out when one is held); the runner wakes to act on it. */
-export async function stopReceive(id: string, deps: Pick<ReceiveDeps, "store" | "onChange" | "now">): Promise<ReceiveRecord | null> {
-  const r = await commit(deps, id, null, { t: "stop" }, deps.now());
+/** Stop from the UI (`why`: the sign screen ended it, "refused" or "other"): the machine decides (the Original goes out when one is held); the runner wakes to act on it. */
+export async function stopReceive(id: string, deps: Pick<ReceiveDeps, "store" | "onChange" | "now">, why?: "refused" | "other"): Promise<ReceiveRecord | null> {
+  const r = await commit(deps, id, null, why ? { t: "stop", why } : { t: "stop" }, deps.now());
   // A long poll or post in flight is cut: nothing more leaves after a Stop
   cutReceive(id);
   return r === "seen" ? null : r;

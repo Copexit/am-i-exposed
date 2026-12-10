@@ -312,6 +312,9 @@ describe("Receive screen with the Payjoin slot", () => {
     await setReceives([view(lock({ openedAt: T0, state: "confirming", originalTx: "0200", sent: "original", reservedOutpoint: `${"c".repeat(64)}:0`, endKind: "stopped", watching: "e".repeat(64) }))]);
     expect(screen.getByTestId("pj-receive-status").textContent).toBe("Payment seen. Waiting for 1 confirmation.");
     expect(screen.queryAllByTestId("qr")).toEqual([]);
+    // Confirming without a Stop: still no Stop (it would only mark the session)
+    await setReceives([view(lock({ openedAt: T0, state: "confirming", originalTx: "0200", sent: "original", reservedOutpoint: `${"c".repeat(64)}:0`, watching: "e".repeat(64) }))]);
+    expect(screen.queryByTestId("pj-receive-stop")).toBeNull();
   });
 
   it("a new address starts its session with its external index (the signer derives it even past the scanned range)", async () => {

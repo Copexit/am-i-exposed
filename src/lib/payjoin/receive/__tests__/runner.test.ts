@@ -599,6 +599,7 @@ describe("start-up", () => {
     await runReceive("r1", h.deps, h.ctrl.signal);
     expect(h.calls.some((x) => x.startsWith("recvNextRequest"))).toBe(false);
     expect(broadcasts(h)).toHaveLength(1);
+    expect((await record()).lock.fallbackWhy).toBe("post-failed");
   });
 
   it("a reserved coin spent elsewhere releases the reservation (and the Payjoin it would sign ends in the Original)", async () => {
@@ -608,6 +609,8 @@ describe("start-up", () => {
     const r = await record();
     expect(r.lock.reservedOutpoint).toBeUndefined();
     expect(r.lock.state).toBe("confirming");
+    // The outcome screen says the coin was spent, not that none could join
+    expect(r.lock.fallbackWhy).toBe("coin-spent");
     expect(broadcasts(h)).toHaveLength(1);
   });
 

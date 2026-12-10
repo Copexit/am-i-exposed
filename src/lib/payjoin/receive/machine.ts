@@ -7,7 +7,7 @@
  * A re-step after a compare-and-set conflict can ask for the broadcast again:
  * the runner's broadcast of the same Original must be idempotent.
  */
-import type { ReceiveLock } from "../store";
+import type { FallbackWhy, ReceiveLock } from "../store";
 
 export const SIGN_WINDOW_MS = 900_000;
 export const PROPOSAL_WINDOW_MS = 900_000;
@@ -24,7 +24,8 @@ export type RxEvent =
   | { t: "posted" }
   | { t: "post-failed" }
   | { t: "tick" }
-  | { t: "stop" }
+  /** `why`: set when the sign screen ended it, not the user: "refused" (its checks refused the proposal), "other" (not signable here) */
+  | { t: "stop"; why?: "refused" | "other" }
   | { t: "key-rejected" }
   | { t: "unreachable" }
   | { t: "seen-tx"; txid: string; kind: "payjoin" | "fallback" | "unrecognized" | "plain"; confirmed: boolean }
@@ -69,6 +70,10 @@ export function coinsLockedReceive(lock: ReceiveLock): boolean {
 }
 
 const FALLBACK = { state: "fallback", sent: "original" } as const;
+/** No-payjoin reasons with their own line on the outcome screen; any other is "other" */
+const NO_PAYJOIN_WHY: readonly FallbackWhy[] = ["no-coin", "coin-spent", "refresh-failed", "script-type"];
+/** The move to fallback with its cause; the first cause stays (a dropped tx returns to fallback without a new one) */
+const fallback = (lock: ReceiveLock, why: FallbackWhy) => ({ ...FALLBACK, fallbackWhy: lock.fallbackWhy ?? why });
 
 function patchFor(lock: ReceiveLock, e: RxEvent, now: number): Partial<ReceiveLock> {
   const s = lock.state;
@@ -85,44 +90,49 @@ function patchFor(lock: ReceiveLock, e: RxEvent, now: number): Partial<ReceiveLo
     case "checked":
       if (s !== "checking") return {};
       // A Stop, failure or expiry that came during the checks: now the Original may go out
-      return lock.endKind !== undefined || now >= lock.expiresAt ? FALLBACK : { state: "contribute" };
+      if (lock.endKind === "stopped") return fallback(lock, "stopped");
+      if (lock.endKind !== undefined) return fallback(lock, "unreachable");
+      return now >= lock.expiresAt ? fallback(lock, "expired") : { state: "contribute" };
     case "check-failed":
       // A probing or replayed Original: never broadcast
       return s === "checking" ? { state: "ended", endKind: "check-failed" } : {};
     case "contributed":
       if (s !== "contribute") return {};
-      return signOver ? FALLBACK : { state: "sign", reservedOutpoint: e.outpoint, payjoinTxid: e.payjoinTxid };
+      return signOver ? fallback(lock, "sign-window") : { state: "sign", reservedOutpoint: e.outpoint, payjoinTxid: e.payjoinTxid };
     case "signed":
       // Review Focus 1: a signature after the window is refused
       if (s !== "sign") return {};
-      return signOver ? FALLBACK : { state: "posting" };
+      return signOver ? fallback(lock, "sign-window") : { state: "posting" };
     case "posted":
       return s === "posting" ? { state: "posted", postedAt: now, proposalDeadline: now + PROPOSAL_WINDOW_MS } : {};
     case "post-failed":
-      return s === "posting" ? FALLBACK : {};
+      return s === "posting" ? fallback(lock, "post-failed") : {};
     case "no-payjoin": case "unreachable": case "key-rejected":
       // The runner sends unreachable and key-rejected after sign only when fatal (retries exhausted)
-      if (holding) return FALLBACK;
+      if (holding) {
+        if (e.t !== "no-payjoin") return fallback(lock, "unreachable");
+        return fallback(lock, NO_PAYJOIN_WHY.includes(e.reason as FallbackWhy) ? (e.reason as FallbackWhy) : "other");
+      }
       if (s === "checking" && e.t !== "no-payjoin") return lock.endKind === undefined ? { endKind: e.t } : {};
       return s === "open" && e.t !== "no-payjoin" ? { state: "ended", endKind: e.t } : {};
     case "replay-failed":
       // Once posted, the address watch and the proposal window go on without the library.
       // In checking the checks cannot finish without the library: end, never broadcast.
       if (s === "open" || s === "checking") return { state: "ended" };
-      return holding && s !== "posted" ? FALLBACK : {};
+      return holding && s !== "posted" ? fallback(lock, "other") : {};
     case "stop":
       if (s === "open") return { state: "ended", endKind: "stopped" };
       if (s === "checking") return { endKind: "stopped" };
-      return holding ? { ...FALLBACK, endKind: "stopped" } : { endKind: "stopped" };
+      return holding ? { ...fallback(lock, e.why ?? "stopped"), endKind: "stopped" } : { endKind: "stopped" };
     case "tick":
       // Checks unfinished at the end of the sign window: end without broadcast
       if (s === "checking") return signOver ? { state: "ended" } : {};
       if (now >= lock.expiresAt) {
         if (s === "open") return { state: "expired" };
-        if (holding) return FALLBACK;
+        if (holding) return fallback(lock, "expired");
       }
-      if ((s === "contribute" || s === "sign") && signOver) return FALLBACK;
-      if (s === "posted" && lock.proposalDeadline !== undefined && now >= lock.proposalDeadline) return FALLBACK;
+      if ((s === "contribute" || s === "sign") && signOver) return fallback(lock, "sign-window");
+      if (s === "posted" && lock.proposalDeadline !== undefined && now >= lock.proposalDeadline) return fallback(lock, "proposal-window");
       return {};
     case "broadcast":
       return s === "fallback" && e.txid === lock.originalTxid ? { state: "confirming", watching: e.txid } : {};

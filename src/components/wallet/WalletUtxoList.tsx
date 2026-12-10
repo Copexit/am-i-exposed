@@ -263,14 +263,23 @@ export function WalletUtxoList({ addressInfos, onScan, accountPath, control, onC
             )}
             {inPayjoin && <HintChip hint={{ kind: "payjoin" }} />}
             {receiving.has(outpoint) && (
-              <span data-testid="utxo-in-payjoin" className="inline-flex items-center gap-1 text-[11px] leading-none whitespace-nowrap border border-bitcoin/30 text-bitcoin rounded px-1.5 py-1">
-                {t("wallet.payjoin.receive.inPayjoin", { defaultValue: "In Payjoin" })}
+              <>
+                <span data-testid="utxo-in-payjoin" className="text-[11px] leading-none whitespace-nowrap border border-bitcoin/30 text-bitcoin rounded px-1.5 py-1">
+                  {t("wallet.payjoin.receive.inPayjoin", { defaultValue: "In Payjoin" })}
+                </span>
+                {/* A real 44 px box (negative margins keep the row compact): it never covers the neighbouring controls */}
                 <button type="button" data-testid="utxo-payjoin-stop" onClick={() => void stopReceiving(outpoint, receiving.get(outpoint)!)}
                   aria-label={t("wallet.payjoin.receive.stopCoin", { n: r.n, defaultValue: "Stop the Payjoin of coin #{{n}}" })}
-                  className="relative underline underline-offset-2 hover:text-bitcoin-hover cursor-pointer after:absolute after:-inset-x-3 after:-inset-y-[17px] after:content-['']">
+                  className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] -my-3 px-1 text-[11px] text-bitcoin underline underline-offset-2 hover:text-bitcoin-hover cursor-pointer">
                   {t("wallet.payjoin.receive.stopShort", { defaultValue: "Stop" })}
                 </button>
-              </span>
+                {/* Manual coin control may still spend it (spec section 5): said, not blocked */}
+                {checked && (
+                  <span role="note" data-testid="utxo-payjoin-spend-warning" className="basis-full text-[12px] text-severity-medium leading-relaxed">
+                    {t("wallet.payjoin.receive.spendEnds", { defaultValue: "Spending this coin ends the Payjoin. The sender's normal payment can still arrive." })}
+                  </span>
+                )}
+              </>
             )}
             {stopFailed === outpoint && <span role="alert" className="text-[11px] text-severity-high">{t("wallet.payjoin.actFailed", { defaultValue: "This change could not be saved on this device. Try again." })}</span>}
             {r.hints.map(h => <HintChip key={h.kind} hint={h} />)}

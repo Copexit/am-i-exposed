@@ -22,12 +22,14 @@ const pj = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
   calls: [] as string[],
   record: null as ReceiveRecord | null,
+  /** Set by a test: the record read waits for it */
+  slow: null as Promise<ReceiveRecord | null> | null,
   stop: vi.fn<(id: string) => Promise<void>>(),
 }));
 vi.mock("@/hooks/usePayjoinSessions", async (orig) => {
   const { useSyncExternalStore } = await import("react");
   const subscribe = (l: () => void) => { pj.listeners.add(l); return () => { pj.listeners.delete(l); }; };
-  const receiveRecord = async (id: string) => { pj.calls.push(`record:${id}`); return pj.record; };
+  const receiveRecord = async (id: string) => { pj.calls.push(`record:${id}`); return pj.slow ? pj.slow : pj.record; };
   const markReceiveSeen = async (id: string) => { pj.calls.push(`seen:${id}`); };
   return {
     ...(await orig<typeof import("@/hooks/usePayjoinSessions")>()),
@@ -112,20 +114,45 @@ describe("ReceiveOutcome", () => {
 
   it.each([
     ["the sender ignored pj", {}, "The sender sent a normal payment, without Payjoin."],
-    ["Stop", { originalTx, sent: "original", reservedOutpoint: COIN_OP, endKind: "stopped" }, "Payjoin was stopped, so the sender's normal payment was broadcast."],
     ["the sender broadcast the Original", { originalTx }, "The sender broadcast their normal payment."],
-    ["no coin could join", { originalTx, sent: "original" }, "No coin can join right now (it needs a confirmed coin that is not frozen). The payment was received without Payjoin."],
-    ["the signature window passed", { originalTx, sent: "original", reservedOutpoint: COIN_OP }, "The signature window passed. The sender's normal payment was broadcast."],
-    ["the proposal window passed", { originalTx, sent: "original", reservedOutpoint: COIN_OP, postedAt: T0 }, "The sender did not complete the Payjoin in time, so their normal payment was broadcast."],
-  ] as const)("received without Payjoin says why in one line: %s", async (_name, over, why) => {
-    pj.receives = [view(lock({ state: "received-plain", paidBy: PAID_BY, ...over }))];
+    ["Stop", { fallbackWhy: "stopped", endKind: "stopped" }, "Payjoin was stopped, so the sender's normal payment was broadcast."],
+    ["the sign screen refused the proposal (not the user's Stop)", { fallbackWhy: "refused", endKind: "stopped" }, "The Payjoin did not match the payment that was checked, so it was not signed and the sender's normal payment was broadcast."],
+    ["no coin could join", { fallbackWhy: "no-coin", reservedOutpoint: undefined }, "No coin can join right now (it needs a confirmed coin that is not frozen). The payment was received without Payjoin."],
+    ["the coin was spent elsewhere", { fallbackWhy: "coin-spent", reservedOutpoint: undefined }, "The coin that was to join was spent elsewhere, so the sender's normal payment was broadcast."],
+    ["the wallet refresh failed", { fallbackWhy: "refresh-failed", reservedOutpoint: undefined }, "This wallet's coins could not be refreshed in time, so the sender's normal payment was broadcast."],
+    ["another address type", { fallbackWhy: "script-type", reservedOutpoint: undefined }, "The sender pays from a different address type than this wallet uses, so no coin joined and the sender's normal payment was broadcast."],
+    ["the signature window passed", { fallbackWhy: "sign-window" }, "The signature window passed. The sender's normal payment was broadcast."],
+    ["the proposal window passed", { fallbackWhy: "proposal-window", postedAt: T0 }, "The sender did not complete the Payjoin in time, so their normal payment was broadcast."],
+    ["the post failed", { fallbackWhy: "post-failed" }, "The signed Payjoin could not be handed to the sender, so their normal payment was broadcast."],
+    ["servers unreachable", { fallbackWhy: "unreachable" }, "Payjoin servers could not be reached, so the sender's normal payment was broadcast."],
+    ["the request expired holding the Original", { fallbackWhy: "expired" }, "The request reached its 24 hours, so the sender's normal payment was broadcast."],
+    ["a record older than the cause", {}, "The Payjoin could not be completed, so the sender's normal payment was broadcast."],
+  ] as const)("received without Payjoin says why in one line: %s", async (name, over, why) => {
+    // The Original went out from here (sent) with a reserved coin, unless the case says otherwise
+    const base = name.startsWith("the sender") ? {} : { originalTx, sent: "original" as const, reservedOutpoint: COIN_OP };
+    const l = lock({ state: "received-plain", paidBy: PAID_BY, ...base, ...over });
+    pj.receives = [view(l)];
     render(<ReceiveOutcome id="r1" />);
     expect(screen.getByText("Received without Payjoin.")).toBeTruthy();
     const line = screen.getByTestId("pj-receive-why").textContent!;
     expect(line).toContain(why);
-    // A coin was reserved: it is free again
-    expect(line.includes("Your coin that would have joined is free again.")).toBe("reservedOutpoint" in over);
+    // A coin still reserved is free again
+    expect(line.includes("Your coin that would have joined is free again.")).toBe(l.reservedOutpoint !== undefined);
     await waitFor(() => expect(pj.calls).toContain("seen:r1"));
+  });
+
+  it("unmounted before the record was read: not marked seen (it was never shown)", async () => {
+    let resolve: (r: ReceiveRecord | null) => void = () => {};
+    pj.record = null;
+    pj.receives = [view(paidPj)];
+    const slow = new Promise<ReceiveRecord | null>((r) => { resolve = r; });
+    pj.slow = slow;
+    const { unmount } = render(<ReceiveOutcome id="r1" />);
+    unmount();
+    resolve(null);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(pj.calls).toEqual(["record:r1"]);
+    pj.slow = null;
   });
 
   it("ended and expired: nothing received, the address still accepts payments", () => {
@@ -178,11 +205,19 @@ describe("ReceiveBanners", () => {
     expect(pj.stop).toHaveBeenCalledWith("r1");
   });
 
-  it("past open it adds the status line (amber for a signature); an outcome shows its line and no Stop; one already shown is gone", () => {
+  it("past open it adds the status line (sign: the countdown; confirming: no Stop); an outcome shows its line and no Stop; one already shown is gone", () => {
     vi.useFakeTimers({ now: T0 });
-    pj.receives = [view(lock({ openedAt: T0, state: "sign", originalTx: "00" }))];
+    pj.receives = [view(lock({ openedAt: T0, state: "sign", originalTx: "00", signDeadline: T0 + 754_000 }))];
     render(<ReceiveBanners walletId="w1" network="signet" onOpen={() => {}} />);
-    expect(screen.getByTestId("pj-receive-banner").textContent).toContain("Signature needed.");
+    expect(screen.getByTestId("pj-receive-banner").textContent).toContain("Signature needed. Sign within 12:34");
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(screen.getByTestId("pj-receive-banner").textContent).toContain("Sign within 12:33");
+    cleanup();
+    // Confirming: the status line, and no Stop (it would only mark the session)
+    pj.receives = [view(lock({ openedAt: T0, state: "confirming", originalTx: "00", sent: "original", watching: PAID_BY }))];
+    render(<ReceiveBanners walletId="w1" network="signet" onOpen={() => {}} />);
+    expect(screen.getByTestId("pj-receive-banner").textContent).toContain("Payment seen. Waiting for 1 confirmation.");
+    expect(screen.queryByTestId("pj-receive-banner-stop")).toBeNull();
     cleanup();
     pj.receives = [view(lock({ state: "received-plain", paidBy: PAID_BY }))];
     render(<ReceiveBanners walletId="w1" network="signet" onOpen={() => {}} />);

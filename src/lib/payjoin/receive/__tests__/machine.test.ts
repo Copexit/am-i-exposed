@@ -76,14 +76,14 @@ describe("receive machine", () => {
 
   it("contributed after the sign window: fallback", () => {
     const r = apply(held("contribute", { reservedOutpoint: undefined }), { t: "contributed", outpoint: COIN, payjoinTxid: PJ }, T0 + SIGN_WINDOW_MS);
-    expect(r.patch).toEqual({ state: "fallback", sent: "original" });
+    expect(r.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "sign-window" });
     expect(r.broadcast).toBe(true);
   });
 
   it("no-payjoin in contribute, sign or posting: fallback with broadcast (post-sign too-large included)", () => {
     for (const s of ["contribute", "sign", "posting"] as const) {
       const r = apply(held(s), { t: "no-payjoin", reason: "too-large" });
-      expect(r.patch).toEqual({ state: "fallback", sent: "original" });
+      expect(r.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "other" });
       expect(r.screen).toBe("waiting");
       expect(r.broadcast).toBe(true);
     }
@@ -98,7 +98,7 @@ describe("receive machine", () => {
 
   it("Review Focus 1: signed after the window is refused, only the move to fallback", () => {
     const r = apply(held("sign"), { t: "signed" }, T0 + SIGN_WINDOW_MS + 1);
-    expect(r.patch).toEqual({ state: "fallback", sent: "original" });
+    expect(r.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "sign-window" });
     expect(r.broadcast).toBe(true);
   });
 
@@ -110,14 +110,14 @@ describe("receive machine", () => {
 
   it("post-failed: fallback with broadcast", () => {
     const r = apply(held("posting"), { t: "post-failed" });
-    expect(r.patch).toEqual({ state: "fallback", sent: "original" });
+    expect(r.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "post-failed" });
     expect(r.broadcast).toBe(true);
   });
 
   it("timer: sign window over gives fallback", () => {
     expect(apply(held("sign"), { t: "tick" }, T0 + SIGN_WINDOW_MS - 1).patch).toEqual({});
     const r = apply(held("sign"), { t: "tick" }, T0 + SIGN_WINDOW_MS);
-    expect(r.patch).toEqual({ state: "fallback", sent: "original" });
+    expect(r.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "sign-window" });
     expect(r.broadcast).toBe(true);
   });
 
@@ -125,7 +125,7 @@ describe("receive machine", () => {
     const l = held("posted", { postedAt: T0 + 5000, proposalDeadline: T0 + 5000 + PROPOSAL_WINDOW_MS });
     expect(apply(l, { t: "tick" }, T0 + 5000 + PROPOSAL_WINDOW_MS - 1).patch).toEqual({});
     const r = apply(l, { t: "tick" }, T0 + 5000 + PROPOSAL_WINDOW_MS);
-    expect(r.patch).toEqual({ state: "fallback", sent: "original" });
+    expect(r.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "proposal-window" });
     expect(r.broadcast).toBe(true);
   });
 
@@ -137,13 +137,13 @@ describe("receive machine", () => {
     expect(r.screen).toBe("expired");
     expect(r.broadcast).toBe(false);
     const h = apply(held("sign", { signDeadline: end + SIGN_WINDOW_MS }), { t: "tick" }, end);
-    expect(h.patch).toEqual({ state: "fallback", sent: "original" });
+    expect(h.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "expired" });
     expect(h.broadcast).toBe(true);
     // In checking, expiry waits for the check result
     const c = apply(held("checking", { signDeadline: end + SIGN_WINDOW_MS }), { t: "tick" }, end);
     expect(c.patch).toEqual({});
     const ok = apply(c.lock, { t: "checked" }, end + 1);
-    expect(ok.patch).toEqual({ state: "fallback", sent: "original" });
+    expect(ok.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "expired" });
     expect(ok.broadcast).toBe(true);
   });
 
@@ -156,18 +156,18 @@ describe("receive machine", () => {
   it("stop with the Original held: fallback with broadcast", () => {
     for (const s of ["contribute", "sign", "posting", "posted"] as const) {
       const r = apply(held(s), { t: "stop" });
-      expect(r.patch).toEqual({ state: "fallback", sent: "original", endKind: "stopped" });
+      expect(r.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "stopped", endKind: "stopped" });
       expect(r.broadcast).toBe(true);
     }
   });
 
   it("give-up in checking waits for the checks: checked broadcasts, check-failed never does", () => {
-    for (const [t, endKind] of [["stop", "stopped"], ["unreachable", "unreachable"], ["key-rejected", "key-rejected"]] as const) {
+    for (const [t, endKind, why] of [["stop", "stopped", "stopped"], ["unreachable", "unreachable", "unreachable"], ["key-rejected", "key-rejected", "unreachable"]] as const) {
       const r = apply(held("checking"), { t });
       expect(r.patch).toEqual({ endKind });
       expect(r.broadcast).toBe(false);
       const ok = apply(r.lock, { t: "checked" });
-      expect(ok.patch).toEqual({ state: "fallback", sent: "original" });
+      expect(ok.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: why });
       expect(ok.broadcast).toBe(true);
     }
     const stopped = apply(held("checking"), { t: "stop" }).lock;
@@ -257,16 +257,29 @@ describe("receive machine", () => {
     expect(apply(lock(), { t: "key-rejected" }).patch).toEqual({ state: "ended", endKind: "key-rejected" });
     expect(apply(lock(), { t: "unreachable" }).patch).toEqual({ state: "ended", endKind: "unreachable" });
     const r = apply(held("posting"), { t: "unreachable" });
-    expect(r.patch).toEqual({ state: "fallback", sent: "original" });
+    expect(r.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "unreachable" });
     expect(r.broadcast).toBe(true);
   });
 
   it("replay-failed: ended without an Original, fallback before the post, nothing once posted", () => {
     expect(apply(lock(), { t: "replay-failed" }).patch).toEqual({ state: "ended" });
     const r = apply(held("sign"), { t: "replay-failed" });
-    expect(r.patch).toEqual({ state: "fallback", sent: "original" });
+    expect(r.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "other" });
     expect(r.broadcast).toBe(true);
     expect(apply(held("posted", { proposalDeadline: T0 + PROPOSAL_WINDOW_MS }), { t: "replay-failed" }).patch).toEqual({});
+  });
+
+  it("the cause of the move to fallback is stored: the sign screen's refusal, each no-payjoin reason; the first cause stays", () => {
+    const refused = apply(held("sign"), { t: "stop", why: "refused" });
+    expect(refused.patch).toEqual({ state: "fallback", sent: "original", fallbackWhy: "refused", endKind: "stopped" });
+    expect(apply(held("sign"), { t: "stop", why: "other" }).patch.fallbackWhy).toBe("other");
+    for (const reason of ["no-coin", "coin-spent", "refresh-failed", "script-type"] as const) {
+      expect(apply(held("contribute"), { t: "no-payjoin", reason }).patch.fallbackWhy).toBe(reason);
+    }
+    // Dropped back to fallback: the cause is not rewritten
+    const back = apply(held("confirming", { sent: "original", fallbackWhy: "post-failed", watching: ORIG }), { t: "dropped" });
+    expect(back.lock.fallbackWhy).toBe("post-failed");
+    expect(apply(held("posted", { fallbackWhy: "post-failed" }), { t: "stop" }).patch.fallbackWhy).toBeUndefined();
   });
 
   it("fallback -> confirming on the Original's broadcast", () => {
