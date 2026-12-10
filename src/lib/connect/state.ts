@@ -27,6 +27,8 @@ export type ConnectAction =
   | { type: "fileError"; error: "file-too-large" | "file-unreadable" }
   /** fingerprint null = skipped (watch only) */
   | { type: "confirm"; fingerprint: string | null; accountPath: string | null }
+  /** Continue on the connection step: counts as the xpub privacy acknowledgment */
+  | { type: "connectionOk" }
   | { type: "back" };
 
 export const initialConnect: ConnectState = {
@@ -66,7 +68,10 @@ export function connectReducer(s: ConnectState, a: ConnectAction): ConnectState 
       return { ...s, error: a.error };
     case "confirm":
       return s.step === 3 ? { ...s, step: 4, fingerprint: a.fingerprint, accountPath: a.accountPath } : s;
+    case "connectionOk":
+      return s.step === 4 ? { ...s, step: 5, connectionAck: true } : s;
     case "back":
+      if (s.step === 4) return { ...s, step: 3 };
       if (s.step === 3) return { ...s, step: 2, payload: null, parsed: null, network: null, error: null };
       return s.step === 2 ? { ...s, step: 1, payload: null, parsed: null, error: null } : s;
   }

@@ -16,6 +16,12 @@ vi.mock("react-i18next", async () => {
   };
 });
 
+// Tor detection settled on clearnet: the connection step grades hosted + mempool.space
+vi.mock("@/context/NetworkContext", async (orig) => {
+  const m = await orig<typeof import("@/context/NetworkContext")>();
+  return { ...m, useNetwork: () => ({ ...m.useNetwork(), torStatus: "clearnet" }) };
+});
+
 import { ConnectWalletSheet } from "../ConnectWalletSheet";
 import { firstAvailable } from "../ImportStep";
 import { getSigner } from "@/lib/payjoin/signer";
@@ -38,6 +44,10 @@ function open(initialDevice: string | null = null) {
   const onPayload = vi.fn();
   render(<ConnectWalletSheet initialDevice={initialDevice} onClose={onClose} onPayload={onPayload} />);
   return { onClose, onPayload };
+}
+
+async function continueAnyway() {
+  fireEvent.click(await screen.findByRole("button", { name: "Continue anyway" }));
 }
 
 function paste(text: string) {
@@ -82,21 +92,35 @@ describe("ConnectWalletSheet", () => {
     expect(screen.getByRole("textbox")).toBeTruthy();
   });
 
-  it("pasting a zpub lands on the confirm step; Yes, continue calls onPayload once with it", async () => {
+  it("pasting a zpub lands on the confirm step, then the connection step; Continue anyway calls onPayload once with it", async () => {
     const { onPayload, onClose } = open("xpub");
     expect(screen.getByRole("heading", { name: "Paste an xpub or descriptor" })).toBeTruthy();
     paste(ZPUB);
     expect(await screen.findByRole("heading", { name: "Check the wallet" })).toBeTruthy();
     expect(screen.getByText("Step 3 of 7")).toBeTruthy();
-    expect(onPayload).not.toHaveBeenCalled();
     fireEvent.change(screen.getByRole("textbox", { name: "Master fingerprint" }), { target: { value: "deadbeef" } });
-    const yes = screen.getByRole("button", { name: "Yes, continue" });
-    fireEvent.click(yes);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, continue" }));
+    expect(await screen.findByRole("heading", { name: "Who sees this wallet" })).toBeTruthy();
+    expect(screen.getByText("Step 4 of 7")).toBeTruthy();
+    expect(screen.getByText("Exposed")).toBeTruthy();
+    expect(onPayload).not.toHaveBeenCalled();
+    const anyway = screen.getByRole("button", { name: "Continue anyway" });
+    fireEvent.click(anyway);
     // A second click while the sheet closes: the hand-off guard keeps it to one onPayload
-    fireEvent.click(yes);
+    fireEvent.click(anyway);
     expect(onPayload).toHaveBeenCalledTimes(1);
     expect(onPayload).toHaveBeenCalledWith(ZPUB);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("back from step 4 returns to the confirm card without handing over", async () => {
+    const { onPayload } = open("xpub");
+    paste(ZPUB);
+    fireEvent.click(await screen.findByRole("button", { name: "Skip: watch only. Create transaction will ask for it later." }));
+    expect(await screen.findByText("Step 4 of 7")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("heading", { name: "Check the wallet" })).toBeTruthy();
+    expect(onPayload).not.toHaveBeenCalled();
   });
 
   it("pasting a multisig descriptor shows the multisig message and stays on step 2", () => {
@@ -120,6 +144,7 @@ describe("ConnectWalletSheet", () => {
     const file = new File([JSON.stringify(coldcardJson().json)], "coldcard-export.json", { type: "application/json" });
     fireEvent.change(screen.getByTestId("connect-file"), { target: { files: [file] } });
     fireEvent.click(await screen.findByRole("button", { name: "Yes, continue" }));
+    await continueAnyway();
     expect(onPayload).toHaveBeenCalledTimes(1);
     expect(onPayload.mock.calls[0]![0]).toMatch(/^wpkh\(\[[0-9a-f]{8}\/84h\/0h\/0h\]xpub\w+\/<0;1>\/\*\)/);
   });
@@ -165,6 +190,8 @@ describe("ConnectWalletSheet", () => {
     paste(ZPUB);
     fireEvent.change(await screen.findByRole("textbox", { name: "Master fingerprint" }), { target: { value: "deadbeef" } });
     fireEvent.click(screen.getByRole("button", { name: "Yes, continue" }));
+    expect(getSigner(walletId(walletKey(ZPUB, "p2wpkh")))).toBeNull();
+    await continueAnyway();
     expect(getSigner(walletId(walletKey(ZPUB, "p2wpkh")))).toBe("trezor");
   });
 
@@ -173,6 +200,7 @@ describe("ConnectWalletSheet", () => {
     paste(ZPUB);
     fireEvent.change(await screen.findByRole("textbox", { name: "Master fingerprint" }), { target: { value: "DEADBEEF" } });
     fireEvent.click(screen.getByRole("button", { name: "Yes, continue" }));
+    await continueAnyway();
     expect(rememberedFingerprint(ZPUB)).toBe("deadbeef");
   });
 
@@ -180,6 +208,7 @@ describe("ConnectWalletSheet", () => {
     const { onPayload } = open("xpub");
     paste(ZPUB);
     fireEvent.click(await screen.findByRole("button", { name: "Skip: watch only. Create transaction will ask for it later." }));
+    await continueAnyway();
     expect(onPayload).toHaveBeenCalledTimes(1);
     expect(rememberedFingerprint(ZPUB)).toBeNull();
     expect(getSigner(walletId(walletKey(ZPUB, "p2wpkh")))).toBeNull();

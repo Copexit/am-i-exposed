@@ -14,6 +14,7 @@ import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
 import { rememberFingerprint } from "@/components/wallet/sign/build";
 import type { WalletPayloadResult } from "@/lib/connect/payload";
 import { ConfirmStep } from "./ConfirmStep";
+import { ConnectionStep } from "./ConnectionStep";
 import { DeviceGrid, deviceName } from "./DeviceGrid";
 import { ImportStep } from "./ImportStep";
 
@@ -50,7 +51,9 @@ export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: Connec
   useModal(ref, true, close);
 
   const spec = s.step === 2 ? deviceById(s.deviceId) : null;
-  const title = s.step === 3
+  const title = s.step === 4
+    ? t("connect.connection.title", { defaultValue: "Who sees this wallet" })
+    : s.step === 3
     ? t("connect.confirm.title", { defaultValue: "Check the wallet" })
     : !spec
     ? t("connect.title", { defaultValue: "Connect a wallet" })
@@ -60,16 +63,18 @@ export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: Connec
 
   const imported = (result: WalletPayloadResult) => dispatch({ type: "imported", result });
 
-  // Phase 2: confirming ends the sheet (no connection step yet), handed over once
-  const confirm = (fingerprint: string | null, accountPath: string | null) => {
+  const confirm = (fingerprint: string | null, accountPath: string | null) => dispatch({ type: "confirm", fingerprint, accountPath });
+
+  // Phase 3: Continue on the connection step ends the sheet (no storage step yet), handed over once
+  const connectionOk = () => {
     if (handedOver.current || !s.payload) return;
     handedOver.current = true;
-    dispatch({ type: "confirm", fingerprint, accountPath });
-    commitConnectChoices({ ...s, fingerprint }, deviceById(s.deviceId));
+    dispatch({ type: "connectionOk" });
+    commitConnectChoices(s, deviceById(s.deviceId));
     onPayload(s.payload);
     close();
   };
-  const canGoBack = s.step === 2 || s.step === 3;
+  const canGoBack = s.step >= 2 && s.step <= 4;
 
   const iconBtn = "shrink-0 h-11 w-11 flex items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none";
 
@@ -118,7 +123,9 @@ export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: Connec
               exit={{ opacity: 0, x: -12 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
             >
-              {s.step === 3 ? (
+              {s.step === 4 ? (
+                <ConnectionStep onContinue={connectionOk} />
+              ) : s.step === 3 ? (
                 <ConfirmStep state={s} appNetwork={network} onConfirm={confirm} onBack={() => dispatch({ type: "back" })} />
               ) : s.step > 3 ? null : spec ? (
                 <ImportStep

@@ -84,4 +84,11 @@ describe("connectionGrade", () => {
     expect(v("app-tor")).toEqual(["torHidden", "mempool!", "installedApp"]);
     expect(v("app-own")).toEqual(["yourServer", "yourServerOnly", "installedApp"]);
   });
+  it("reads the host as the URL parser does: userinfo, case and a trailing dot do not hide mempool.space", () => {
+    for (const url of ["https://user@mempool.space/api", "https://mempool.space./api", "https://MEMPOOL.space/api", "https://user:pw@a.mempool.space./api"]) {
+      expect(connectionGrade(app({ server: "mempool", url })).row, url).toBe("app-public");
+    }
+    expect(connectionGrade(app({ server: "mempool", url: "https://mempool.space.evil.example/api" })).row).toBe("app-own");
+    expect(connectionGrade(app({ server: "mempool", url: "https://notmempool.space/api" })).row).toBe("app-own");
+  });
 });

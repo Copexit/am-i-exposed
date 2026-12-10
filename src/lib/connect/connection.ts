@@ -1,5 +1,5 @@
 import { backendClass, isPublicOnion } from "@/lib/api/backend-class";
-import { hostOf, type Setup } from "@/lib/native-backend";
+import type { Setup } from "@/lib/native-backend";
 
 export type ConnectionRow = "hosted-public" | "tor-public" | "hosted-own" | "self-hosted" | "app-public" | "app-tor" | "app-own";
 
@@ -17,8 +17,13 @@ const SEVERITY: Record<ConnectionRow, "high" | "medium" | "good"> = {
   "hosted-own": "good", "self-hosted": "good", "app-own": "good",
 };
 
+/** The host as the URL parser reads it: no userinfo, lowercased, no trailing dot. */
+function urlHost(url: string): string {
+  try { return new URL(url).hostname.toLowerCase().replace(/\.$/, ""); } catch { return ""; }
+}
+
 function isMempoolSpace(url: string): boolean {
-  const h = hostOf(url);
+  const h = urlHost(url);
   return h === "mempool.space" || h.endsWith(".mempool.space");
 }
 

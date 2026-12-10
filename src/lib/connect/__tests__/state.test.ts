@@ -71,4 +71,15 @@ describe("connectReducer", () => {
     const at3 = connectReducer(at2, { type: "imported", result: wallet });
     expect(connectReducer(at3, { type: "back" })).toMatchObject({ step: 2, deviceId: dev.id, payload: null, parsed: null, network: null, error: null });
   });
+  it("connectionOk moves 4 -> 5 and sets connectionAck", () => {
+    const at4 = connectReducer(connectReducer(at2, { type: "imported", result: wallet }), { type: "confirm", fingerprint: null, accountPath: null });
+    expect(connectReducer(at4, { type: "connectionOk" })).toMatchObject({ step: 5, connectionAck: true, payload: "p" });
+  });
+  it("connectionOk outside step 4 is a no-op", () => {
+    expect(connectReducer(at2, { type: "connectionOk" })).toBe(at2);
+  });
+  it("back from 4 returns to step 3 and keeps the payload", () => {
+    const at4 = connectReducer(connectReducer(at2, { type: "imported", result: wallet }), { type: "confirm", fingerprint: "deadbeef", accountPath: null });
+    expect(connectReducer(at4, { type: "back" })).toMatchObject({ step: 3, payload: "p", parsed });
+  });
 });
