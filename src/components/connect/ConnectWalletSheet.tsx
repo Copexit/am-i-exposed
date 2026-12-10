@@ -30,7 +30,7 @@ import { SyncStep } from "./SyncStep";
 const TOTAL_STEPS = 7;
 
 /** The page's wallet scan, as the sheet reads it: its phase list, and what the bookmark is written from at completion */
-export type ConnectWallet = Pick<ReturnType<typeof useWalletAnalysis>, "phase" | "result" | "descriptor" | "saved" | "snapshotKey" | "progress" | "traceProgress" | "gapLimit">;
+export type ConnectWallet = Pick<ReturnType<typeof useWalletAnalysis>, "phase" | "result" | "descriptor" | "saved" | "snapshotKey" | "progress" | "traceProgress" | "gapLimit" | "savedBefore">;
 
 export interface ConnectWalletSheetProps {
   /** From the hash: device to open at, or null for the grid */
@@ -88,13 +88,16 @@ export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onCancelS
   /** The bookmark save at completion did not go through: the sheet stays open to unlock or retry */
   const [saveProblem, setSaveProblem] = useState<"locked" | "failed" | null>(null);
   const titleId = useId();
+  /** The bookmark write started (and was not refused): the bookmark may point at the snapshot, which then stays */
+  const bookmarking = useRef(false);
   // The snapshot is written at the scan's end, before the bookmark: a scan stopped from then on
   // (its write in flight, or the bookmark save refused) leaves none behind. Read before the stop
-  // resets the scan's state. A wallet saved before keeps its snapshot (a quick refresh: "refreshing" or later).
+  // resets the scan's state. Only a snapshot this scan created goes: a wallet saved before keeps
+  // its snapshot and labels, and so does one whose bookmark write has started.
   const dropSnapshot = () => {
     const key = wallet.snapshotKey;
     const end = wallet.phase === "analyzing" || wallet.phase === "complete";
-    if (key && end && s.storage?.kind === "remember" && (!wallet.saved || wallet.saved.status === "saved")) void forgetWallet(key);
+    if (key && end && s.storage?.kind === "remember" && !wallet.savedBefore && !bookmarking.current) void forgetWallet(key);
   };
   // A dismissal at step 6 (X, Escape, backdrop, drag) cancels the scan, as Cancel does
   const cancelScan = () => {
@@ -163,12 +166,22 @@ export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onCancelS
     });
   };
   const saved = (r: "ok" | "locked" | "failed") => {
+    if (r !== "ok") bookmarking.current = false;
     if (cancelled.current) return;
     if (r !== "ok") return setSaveProblem(r);
     commitConnectChoices(s, deviceById(s.deviceId), "remember");
     finish();
   };
-  const retrySave = () => { setSaveProblem(null); void saveBookmark().then(saved); };
+  // Dismissed while the write was in flight and then refused: no bookmark points at the snapshot, it goes
+  const writeBookmark = () => {
+    bookmarking.current = true;
+    const drop = !wallet.savedBefore ? wallet.snapshotKey : null;
+    void saveBookmark().then((r) => {
+      if (r !== "ok" && cancelled.current && drop) void forgetWallet(drop);
+      saved(r);
+    });
+  };
+  const retrySave = () => { setSaveProblem(null); writeBookmark(); };
 
   // The end of the scan: complete writes the bookmark (remember) or primes memory (session), then
   // the sheet closes over the results. An error writes nothing and closes (the page shows it).
@@ -179,7 +192,7 @@ export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onCancelS
     ended.current = true;
     if (wallet.phase === "error" || !s.payload || !wallet.result || !wallet.descriptor) { finish(); return; }
     if (s.storage.kind === "session") { commitConnectChoices(s, deviceById(s.deviceId), "session"); finish(); return; }
-    void saveBookmark().then(saved);
+    writeBookmark();
   });
   const canGoBack = s.step >= 2 && s.step <= 5;
 

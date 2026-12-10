@@ -23,7 +23,7 @@ import type { ConnectWallet } from "../ConnectWalletSheet";
 
 const FETCHING: ConnectWallet = {
   phase: "fetching", result: null, descriptor: null, saved: null, snapshotKey: null,
-  progress: { fetched: 3, total: 0 }, traceProgress: null, gapLimit: 20,
+  progress: { fetched: 3, total: 0 }, traceProgress: null, gapLimit: 20, savedBefore: false,
 };
 const SLOW = "Using the public API - this may take several minutes. For faster scans, connect a personal mempool instance.";
 
@@ -44,6 +44,16 @@ describe("SyncStep", () => {
     Object.assign(net, { customApiUrl: "https://node.example.org/api", config: { mempoolBaseUrl: "https://node.example.org/api" } });
     render(<SyncStep wallet={{ ...FETCHING, progress: { fetched: 57, total: 0 } }} chains={2} />);
     expect(screen.getByText("Looking up 57 addresses on node.example.org")).toBeTruthy();
+  });
+
+  it("names what step 4 names: Umbrel with a custom server shows that server, mempool's onion shows mempool.space", () => {
+    Object.assign(net, { isUmbrel: true, customApiUrl: "https://node.example.org/api" });
+    const { rerender } = render(<SyncStep wallet={FETCHING} chains={2} />);
+    expect(screen.getByText("Looking up 40 addresses on node.example.org")).toBeTruthy();
+    Object.assign(net, { isUmbrel: false, customApiUrl: "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api" });
+    rerender(<SyncStep wallet={{ ...FETCHING }} chains={2} />);
+    expect(screen.getByText("Looking up 40 addresses on mempool.space")).toBeTruthy();
+    expect(screen.getByText(SLOW)).toBeTruthy();
   });
 
   it("shows the slow note on a public API only", () => {

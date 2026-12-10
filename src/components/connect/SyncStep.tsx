@@ -3,7 +3,7 @@
 import type { JSX } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useNetwork } from "@/context/NetworkContext";
-import { endpointHost, isPublicOnion } from "@/lib/api/backend-class";
+import { webHost } from "@/lib/connect/connection";
 import { PHASES, WalletPhaseList, type WalletPhase } from "@/components/flows/WalletLoading";
 import { fmtN } from "@/lib/format";
 import type { ConnectWallet } from "./ConnectWalletSheet";
@@ -15,11 +15,12 @@ import type { ConnectWallet } from "./ConnectWalletSheet";
  */
 export function SyncStep({ wallet, chains }: { wallet: ConnectWallet; chains: number }): JSX.Element {
   const { t } = useTranslation();
-  const { isUmbrel, customApiUrl, config } = useNetwork();
+  const { isUmbrel, customApiUrl } = useNetwork();
   // Complete (the bookmark save waiting on an unlock or a retry): the last stage
   const phase = wallet.phase === "complete" ? "analyzing" : PHASES.find((p): p is WalletPhase => p === wallet.phase) ?? "deriving";
-  const ownNode = !!customApiUrl && !isPublicOnion(customApiUrl);
-  const publicApi = !isUmbrel && !ownNode;
+  // As step 4 names it: an own server's host (mono), mempool.space, or "your node" (Umbrel)
+  const host = webHost(isUmbrel, customApiUrl);
+  const publicApi = host === "mempool.space";
   const count = wallet.gapLimit === null ? null : Math.max(wallet.gapLimit * chains, wallet.progress.fetched);
   return (
     <div className="space-y-4">
@@ -29,9 +30,9 @@ export function SyncStep({ wallet, chains }: { wallet: ConnectWallet; chains: nu
             i18nKey="connect.sync.lookingUp"
             values={{
               addresses: t("flows.addressesQueried", { count, value: fmtN(count), defaultValue: "{{value}} addresses" }),
-              host: isUmbrel ? t("connect.connection.yourNode", { defaultValue: "your node" }) : endpointHost(config.mempoolBaseUrl),
+              host: host ?? t("connect.connection.yourNode", { defaultValue: "your node" }),
             }}
-            components={{ mono: ownNode ? <span className="font-mono text-foreground break-all" /> : <span className="text-foreground" /> }}
+            components={{ mono: host && !publicApi ? <span className="font-mono text-foreground break-all" /> : <span className="text-foreground" /> }}
           />
         </p>
       )}

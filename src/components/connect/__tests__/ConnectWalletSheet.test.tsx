@@ -63,7 +63,7 @@ afterEach(() => {
   forgetWallet.mockClear();
 });
 
-const IDLE: ConnectWallet = { phase: "idle", result: null, descriptor: null, saved: null, snapshotKey: null, progress: { fetched: 0, total: 0 }, traceProgress: null, gapLimit: null };
+const IDLE: ConnectWallet = { phase: "idle", result: null, descriptor: null, saved: null, snapshotKey: null, progress: { fetched: 0, total: 0 }, traceProgress: null, gapLimit: null, savedBefore: false };
 const SNAP = "a".repeat(64);
 const COMPLETE: Partial<ConnectWallet> = {
   phase: "complete",
@@ -538,5 +538,57 @@ describe("ConnectWalletSheet", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
     setWallet({ ...COMPLETE, phase: "complete" });
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  it("Cancel at the scan's end forgets only a snapshot this scan created: a wallet saved before keeps its snapshot and labels", async () => {
+    const { onStartScan, setWallet, onCancelSync } = open("xpub");
+    paste(ZPUB);
+    await toStorage(null);
+    await rememberClear();
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledTimes(1));
+    // A full rescan of a saved wallet, stopped while its snapshot is written
+    setWallet({ phase: "analyzing", snapshotKey: SNAP, savedBefore: true });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancelSync).toHaveBeenCalledTimes(1);
+    expect(forgetWallet).not.toHaveBeenCalled();
+    // A fresh wallet, same moment: its snapshot goes
+    setWallet(IDLE);
+    await screen.findByRole("heading", { name: "Keep this wallet?" });
+    await rememberClear();
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledTimes(2));
+    setWallet({ phase: "analyzing", snapshotKey: SNAP });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(forgetWallet).toHaveBeenCalledWith(SNAP);
+  });
+
+  it("a saved wallet's quick refresh dismissed at the refused save keeps its snapshot", async () => {
+    const { onStartScan, setWallet, onCancelScan } = open("trezor");
+    paste(ZPUB);
+    await toStorage("deadbeef");
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse" } });
+    fireEvent.change(screen.getByLabelText("Repeat the password"), { target: { value: "correct horse" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and sync" }));
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledTimes(1), { timeout: 20_000 });
+    setWallet({ phase: "fetching" });
+    lockNow();
+    setWallet({ ...COMPLETE, saved: { scannedAt: 1, status: "refreshing", newTxs: 0 }, savedBefore: true });
+    await screen.findByText("The wallet lock was locked during the scan. Unlock it to save this wallet.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancelScan).toHaveBeenCalledTimes(1);
+    expect(forgetWallet).not.toHaveBeenCalled();
+  });
+
+  it("dismissed while the bookmark write is in flight: the bookmark lands and its snapshot stays", async () => {
+    const { onStartScan, setWallet, onClose, onFinish } = open("xpub");
+    paste(ZPUB);
+    await toStorage(null);
+    await rememberClear();
+    await scan(onStartScan, setWallet, COMPLETE);
+    // The bookmark write started in the effect above; the close comes before it resolves
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(bookmarkStore.getSnapshot()).toEqual([expect.objectContaining({ snapshotKey: SNAP })]));
+    expect(forgetWallet).not.toHaveBeenCalled();
+    expect(onFinish).not.toHaveBeenCalled();
   });
 });

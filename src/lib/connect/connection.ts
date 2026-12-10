@@ -47,6 +47,12 @@ export function connectionGrade(ctx: ConnectionCtx): ConnectionGrade {
   return { row, severity: SEVERITY[row], electrum: false };
 }
 
+/** The server the web build names: an own server's host, mempool.space for the public service (or its onion), null for the node serving this page (Umbrel). */
+export function webHost(isUmbrel: boolean, customApiUrl: string | null): string | null {
+  if (customApiUrl && !isPublicOnion(customApiUrl)) return endpointHost(customApiUrl);
+  return customApiUrl || !isUmbrel ? "mempool.space" : null;
+}
+
 /** The app's grade and the server it names: mempool.space for the public service (or its onion), else the saved server's host. */
 export function appConnection(setup: Setup): { grade: ConnectionGrade; host: string | null } {
   const grade = connectionGrade({ app: true, setup });

@@ -4,7 +4,7 @@ import "fake-indexeddb/auto";
 import { renderHook, act, cleanup, waitFor } from "@testing-library/react";
 import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
 import { saveAnalysisSettings, DEFAULT_ANALYSIS_SETTINGS } from "@/lib/analysis/settings";
-import { clearSavedWallets, loadSnapshot, saveSnapshot, walletKey, listSavedWallets } from "@/lib/wallet/saved-wallets";
+import { clearSavedWallets, loadSnapshot, saveSnapshot, walletKey, listSavedWallets, SavedWalletError } from "@/lib/wallet/saved-wallets";
 import { FakeChain, ZPUB, parsed, addr } from "@/lib/wallet/__tests__/fake-chain";
 
 const chain = vi.hoisted(() => ({ current: null as unknown as import("@/lib/wallet/__tests__/fake-chain").FakeChain }));
@@ -20,6 +20,31 @@ vi.mock("@/lib/api/client", () => ({ createApiClient, isLocalApi: () => true }))
 const detect = vi.hoisted(() => vi.fn(async () => "signet"));
 vi.mock("@/lib/api/detect-network", () => ({ detectAddressNetwork: detect }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
+// A snapshot write held open (or failed) until the test says so; unheld writes go through
+const hold = vi.hoisted(() => ({ gate: null as null | { started: () => void; result: Promise<"write" | Error> } }));
+vi.mock("@/lib/wallet/saved-wallets", async (orig) => {
+  const m = await orig<typeof import("@/lib/wallet/saved-wallets")>();
+  return {
+    ...m,
+    saveSnapshot: async (...args: Parameters<typeof m.saveSnapshot>) => {
+      const g = hold.gate;
+      if (g) {
+        g.started();
+        const r = await g.result;
+        if (r instanceof Error) throw r;
+      }
+      return m.saveSnapshot(...args);
+    },
+  };
+});
+/** Hold the next snapshot writes: `started` resolves when one begins, `finish` lets it write or fail */
+function holdSave() {
+  let started!: () => void;
+  let finish!: (r: "write" | Error) => void;
+  const begun = new Promise<void>((r) => { started = r; });
+  hold.gate = { started, result: new Promise((r) => { finish = r; }) };
+  return { begun, finish: (r: "write" | Error) => { hold.gate = null; finish(r); } };
+}
 
 import { resetWalletStoreForTests, useWalletAnalysis, walletScanPersists } from "../useWalletAnalysis";
 import { useHashRouting } from "../useHashRouting";
@@ -42,6 +67,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup(); resetWalletStoreForTests(); vi.unstubAllGlobals(); saveAnalysisSettings(DEFAULT_ANALYSIS_SETTINGS);
   vaultStore.remove(); bookmarkStore.remove(); lockNow(); localStorage.clear(); createApiClient.mockClear();
+  hold.gate = null;
 });
 
 async function scan(opts?: { fullRescan?: boolean; persist?: boolean }) {
@@ -100,6 +126,38 @@ describe("useWalletAnalysis saved wallets", () => {
     await act(async () => { await done; });
     expect(hook.result.current.phase).toBe("idle");
     expect(await loadSnapshot(KEY, ZPUB)).toBeNull();
+  });
+
+  it("reset while the full scan's snapshot is written: no complete state, no saved status", async () => {
+    const held = holdSave();
+    const hook = renderHook(() => useWalletAnalysis());
+    let done!: Promise<void>;
+    act(() => { done = hook.result.current.analyze(ZPUB, undefined, undefined, { persist: true }); });
+    await held.begun;
+    expect(hook.result.current.savedBefore).toBe(false);
+    act(() => { hook.result.current.reset(); });
+    held.finish("write");
+    await act(async () => { await done; });
+    expect(hook.result.current.phase).toBe("idle");
+    expect(hook.result.current.saved).toBeNull();
+    expect(hook.result.current.result).toBeNull();
+  });
+
+  it("reset while a quick refresh's write fails: its save error does not come back", async () => {
+    await scan();
+    chain.current.tx([{ address: addr(0, 1), value: 5_000 }], [], false);
+    const held = holdSave();
+    const hook = renderHook(() => useWalletAnalysis());
+    let done!: Promise<void>;
+    act(() => { done = hook.result.current.analyze(ZPUB); });
+    await held.begun;
+    // A saved scan of this wallet existed: not this scan's to drop
+    expect(hook.result.current.savedBefore).toBe(true);
+    act(() => { hook.result.current.reset(); });
+    held.finish(new SavedWalletError("quota"));
+    await act(async () => { await done; });
+    expect(hook.result.current.phase).toBe("idle");
+    expect(hook.result.current.saveError).toBeNull();
   });
 
   it("runs a full rescan automatically when the snapshot is older than 7 days", async () => {

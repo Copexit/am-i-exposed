@@ -6,8 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Globe, Laptop, Server, Smartphone, Zap } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
 import { NetworkSettings } from "@/components/settings/NetworkSettings";
-import { endpointHost, isPublicOnion } from "@/lib/api/backend-class";
-import { appConnection, connectionGrade, WHO_SEES, type Cell, type ConnectionGrade } from "@/lib/connect/connection";
+import { appConnection, connectionGrade, webHost, WHO_SEES, type Cell, type ConnectionGrade } from "@/lib/connect/connection";
 import { APP_INSTALL_PATH } from "@/lib/install";
 import { RouteLine, shortHost } from "./RouteLine";
 
@@ -51,7 +50,7 @@ function WebConnection({ render }: RenderResolved): JSX.Element {
   const tor = torStatus === "checking" ? "checking" : torStatus === "tor";
   const onionPage = typeof location !== "undefined" && location.hostname.endsWith(".onion");
   const grade = connectionGrade({ app: false, isUmbrel, customApiUrl, onionPage, tor });
-  const host = customApiUrl && !isPublicOnion(customApiUrl) ? endpointHost(customApiUrl) : customApiUrl || !isUmbrel ? "mempool.space" : null;
+  const host = webHost(isUmbrel, customApiUrl);
   return render({ grade, host });
 }
 

@@ -76,6 +76,8 @@ interface WalletAnalysisState {
   saved: SavedStatus | null;
   /** Hashed id of this wallet's saved scan (set whether or not one exists) */
   snapshotKey: string | null;
+  /** A saved scan of this wallet existed when this scan started (its snapshot and labels are not this scan's to drop) */
+  savedBefore: boolean;
   /** The scan could not be saved on this device */
   saveError: { code: SavedWalletError["code"]; size: number } | null;
 }
@@ -115,6 +117,7 @@ const INITIAL_STATE: WalletAnalysisState = {
   labels: [],
   saved: null,
   snapshotKey: null,
+  savedBefore: false,
   saveError: null,
 };
 
@@ -294,6 +297,7 @@ export function useWalletAnalysis() {
           },
           progress: { fetched: 0, total: 0 },
           snapshotKey: key,
+          savedBefore: found !== null,
           autoSwitchedNetwork: switchedTo,
           scriptTypeDetected: bareKey,
         }));
