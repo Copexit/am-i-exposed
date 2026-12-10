@@ -140,12 +140,12 @@ export function bookmarkFingerprint(input: string): string | null {
   return typeof fp === "string" && /^[0-9a-f]{8}$/.test(fp) ? fp : null;
 }
 
-/** Keeps a master fingerprint on the wallet bookmark of `input`; false when there is no such bookmark. */
 /** A removed wallet bookmark takes its remembered fingerprint's fallback entry with it. */
 export function forgetWalletFingerprints(removed: readonly Bookmark[]): void {
   for (const b of removed) if (b.type === "wallet") forgetFingerprint(b.input);
 }
 
+/** Keeps a master fingerprint on the wallet bookmark of `input`; false when there is no such bookmark. */
 export function setBookmarkFingerprint(input: string, fingerprint: string): boolean {
   const existing = store.getSnapshot();
   if (!existing.some((b) => b.type === "wallet" && matchesInput(b, input))) return false;
