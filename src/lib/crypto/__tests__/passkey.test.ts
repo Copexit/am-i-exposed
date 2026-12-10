@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { PasskeyError, createPasskeyWrap, passkeyPossible, unwrapWithPasskey } from "../passkey";
+import { isStoredVault, type VaultV2 } from "@/lib/backup/wallet-vault";
 
 const subtle = globalThis.crypto.subtle;
 const b64u = (b: Uint8Array) => Buffer.from(b).toString("base64url");
@@ -72,7 +73,7 @@ describe("passkey PRF wraps", () => {
     expect(opts.pubKeyCredParams.map((p) => p.alg)).toEqual([-7, -257]);
     expect(opts.authenticatorSelection).toEqual({ userVerification: "required", residentKey: "preferred" });
     expect(w).toMatchObject({ kind: "passkey", label: "Laptop" });
-    expect(Buffer.from(w.prfSalt, "base64url").length).toBe(32);
+    expect(Buffer.from(w.prfSalt, "base64").length).toBe(32);
     expect(await sameKey(await unwrapWithPasskey([w], "kid1"), r)).toBe(true);
   });
 
@@ -110,6 +111,26 @@ describe("passkey PRF wraps", () => {
     expect(Object.keys(p.extensions!.prf!.evalByCredential!).sort()).toEqual([a.credId, b.credId].sort());
     // A wrap under the wrong vault id fails its tag.
     await expect(unwrapWithPasskey([a, b], "kid2")).rejects.toMatchObject({ code: "bad-tag" });
+  });
+
+  it("created wraps pass the stored-vault validator", async () => {
+    install(fakeAuthenticator("create"));
+    const b64 = (n: number) => Buffer.alloc(n).toString("base64");
+    const pw = { kind: "password" as const, kdf: "PBKDF2-SHA256" as const, iterations: 600000, salt: b64(16), iv: b64(12), wrapped: b64(48) };
+    // 20 random 32-byte salts: base64url would put - or _ in almost all of them.
+    for (let i = 0; i < 20; i++) {
+      const w = await createPasskeyWrap(raw(), "kid1", "K");
+      const v: VaultV2 = { format: "am-i-exposed-vault", v: 2, kid: "kid1", wraps: [pw, w], body: { iv: b64(12), gzip: false, ct: "" } };
+      expect(isStoredVault(v)).toBe(true);
+    }
+  });
+
+  it("cancelled extra get at create signals and returns no wrap", async () => {
+    const auth = fakeAuthenticator("get");
+    install(auth);
+    auth.get.mockRejectedValueOnce(new DOMException("no", "NotAllowedError"));
+    await expect(createPasskeyWrap(raw(), "kid1", "X")).rejects.toMatchObject({ code: "cancelled" });
+    expect(signal).toHaveBeenCalledTimes(1);
   });
 
   it("cancelled -> PasskeyError(\"cancelled\")", async () => {

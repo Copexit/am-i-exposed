@@ -23,11 +23,13 @@ const pkc = () => (globalThis as { PublicKeyCredential?: PkcStatics }).PublicKey
 
 const random = (n: number) => globalThis.crypto.getRandomValues(new Uint8Array(n));
 
-function toB64u(b: Uint8Array): string {
+/** Standard padded base64, as the vault's validators expect. */
+function toB64(b: Uint8Array): string {
   let s = "";
   for (const x of b) s += String.fromCharCode(x);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(s);
 }
+/** Decodes base64url (credential ids) and standard base64 (salts) alike. */
 function fromB64u(s: string): Uint8Array<ArrayBuffer> {
   try {
     return Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -37,9 +39,14 @@ function fromB64u(s: string): Uint8Array<ArrayBuffer> {
 }
 
 export async function passkeyPossible(): Promise<boolean> {
-  if (!globalThis.isSecureContext || !pkc()) return false;
-  const caps = await pkc()?.getClientCapabilities?.().catch(() => undefined);
-  return caps?.["extension:prf"] !== false;
+  // Web only: the apps use their own store and app lock.
+  if (process.env.NEXT_PUBLIC_DESKTOP === "1" || !globalThis.isSecureContext || !pkc()) return false;
+  try {
+    const caps = await pkc()?.getClientCapabilities?.();
+    return caps?.["extension:prf"] !== false;
+  } catch {
+    return true; // capability unknown: offered, then verified on creation
+  }
 }
 
 /** Runs a credentials call, mapping a dismissed prompt to "cancelled" and other failures to "unavailable". */
@@ -93,7 +100,7 @@ export async function createPasskeyWrap(raw: Uint8Array, kid: string, label: str
       const got = await ask(() => navigator.credentials.get({
         publicKey: {
           challenge: random(32),
-          allowCredentials: [{ id: fromB64u(credId), type: "public-key" }],
+          allowCredentials: [{ id: cred.rawId, type: "public-key" }],
           userVerification: "required",
           extensions: { prf: { eval: { first: prfSalt } } },
         },
@@ -102,10 +109,14 @@ export async function createPasskeyWrap(raw: Uint8Array, kid: string, label: str
     }
     if (!first) throw new PasskeyError("no-prf");
     const w = await wrapDataKey(raw, await kekFrom(first, credId), wrapAad(kid, "passkey"));
-    return { kind: "passkey", credId, prfSalt: toB64u(prfSalt), label, createdAt: Date.now(), ...w };
+    return { kind: "passkey", credId, prfSalt: toB64(prfSalt), label, createdAt: Date.now(), ...w };
   } catch (e) {
     // The new credential is useless without a wrap: let its password manager drop it.
-    await pkc()?.signalUnknownCredential?.({ rpId: location.hostname, credentialId: credId }).catch(() => {});
+    try {
+      await pkc()?.signalUnknownCredential?.({ rpId: location.hostname, credentialId: credId });
+    } catch {
+      // best effort; the original error is what the caller needs
+    }
     throw e;
   }
 }
