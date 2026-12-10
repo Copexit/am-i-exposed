@@ -7,7 +7,7 @@ import { Globe, Laptop, Server, Smartphone, Zap } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
 import { NetworkSettings } from "@/components/settings/NetworkSettings";
 import { endpointHost, isPublicOnion } from "@/lib/api/backend-class";
-import { connectionGrade, WHO_SEES, type Cell, type ConnectionGrade } from "@/lib/connect/connection";
+import { appConnection, connectionGrade, WHO_SEES, type Cell, type ConnectionGrade } from "@/lib/connect/connection";
 import { APP_INSTALL_PATH } from "@/lib/install";
 import { RouteLine, shortHost } from "./RouteLine";
 
@@ -35,18 +35,16 @@ const SEVERITY_CHIP = {
 const NativeConnection = lazy(async () => {
   const m = await import("@/components/native/BackendSetup");
   function NativeConnection(props: ConnectionStepProps): JSX.Element {
-    const setup = m.useSavedSetup() ?? m.savedSetup();
-    const grade = connectionGrade({ app: true, setup });
-    const publicHost = setup.server === "public" || (grade.row !== "app-own" && isPublicOnion(setup.url));
-    return <ConnectionView {...props} grade={grade} host={publicHost ? "mempool.space" : endpointHost(setup.url)} onChangeServer={m.reopenBackendSetup} />;
+    const { grade, host } = appConnection(m.useSavedSetup() ?? m.savedSetup());
+    return <ConnectionView {...props} grade={grade} host={host} onChangeServer={m.reopenBackendSetup} />;
   }
   return { default: NativeConnection };
 });
 
 function WebConnection(props: ConnectionStepProps): JSX.Element {
   const { isUmbrel, customApiUrl, torStatus } = useNetwork();
-  // Tor detection is skipped while a custom URL is set and then stays "checking": nothing to wait for
-  const tor = torStatus === "tor" || (torStatus === "checking" && !customApiUrl ? "checking" : false);
+  // Only "checking" waits; unknown counts as clearnet (detection reports clearnet when skipped for a custom URL)
+  const tor = torStatus === "checking" ? "checking" : torStatus === "tor";
   const onionPage = typeof location !== "undefined" && location.hostname.endsWith(".onion");
   const grade = connectionGrade({ app: false, isUmbrel, customApiUrl, onionPage, tor });
   const host = customApiUrl && !isPublicOnion(customApiUrl) ? endpointHost(customApiUrl) : customApiUrl || !isUmbrel ? "mempool.space" : null;
@@ -113,10 +111,14 @@ function ConnectionView({
     "hosted-public": t("connect.connection.seesAll", { host: hostName, defaultValue: "{{host}} sees this IP with every address of this wallet." }),
     "app-public": t("connect.connection.seesAll", { host: hostName, defaultValue: "{{host}} sees this IP with every address of this wallet." }),
     "tor-public": t("connect.connection.torLinks", { host: hostName, defaultValue: "Tor hides the IP, not the lookups: {{host}} can still link these addresses as one wallet." }),
-    "hosted-own": t("connect.connection.ownNode", { defaultValue: "Lookups go only to your node." }),
+    "hosted-own": host
+      ? t("connect.connection.ownHost", { host, defaultValue: "Lookups go only to the server at {{host}}." })
+      : t("connect.connection.ownNode", { defaultValue: "Lookups go only to your node." }),
     "self-hosted": t("connect.connection.selfHosted", { defaultValue: "Lookups and the app stay on your node." }),
     "app-tor": t("native.setup.seesLookups", { defaultValue: "Tor hides the IP address, not the lookups: mempool.space still sees what is looked up and can link a session." }),
-    "app-own": t("native.setup.private", { defaultValue: "Lookups go only to your server." }),
+    "app-own": host
+      ? t("connect.connection.ownHost", { host, defaultValue: "Lookups go only to the server at {{host}}." })
+      : t("native.setup.private", { defaultValue: "Lookups go only to your server." }),
   }[row];
 
   // Own rows name the server, so a third-party instance is never just "your node"

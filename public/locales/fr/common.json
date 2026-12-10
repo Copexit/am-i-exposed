@@ -4513,6 +4513,7 @@
   "connect.connection.private": "Privé",
   "connect.connection.seesAll": "{{host}} voit cette IP avec chaque adresse de ce portefeuille.",
   "connect.connection.torLinks": "Tor masque l'IP, pas les consultations : {{host}} peut toujours relier ces adresses en un seul portefeuille.",
+  "connect.connection.ownHost": "Les consultations vont uniquement au serveur {{host}}.",
   "connect.connection.ownNode": "Les consultations vont uniquement à votre nœud.",
   "connect.connection.pageNote": "La page elle-même se charge toujours depuis am-i.exposed à chaque visite.",
   "connect.connection.selfHosted": "Les consultations et l'app restent sur votre nœud.",

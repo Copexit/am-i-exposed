@@ -113,13 +113,18 @@ describe("ConnectWalletSheet", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
-  it("back from step 4 returns to the confirm card without handing over", async () => {
+  it("back from step 4 returns to the confirm card with the typed fingerprint and path, without handing over", async () => {
     const { onPayload } = open("xpub");
     paste(ZPUB);
-    fireEvent.click(await screen.findByRole("button", { name: "Skip: watch only. Create transaction will ask for it later." }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Master fingerprint" }), { target: { value: "deadbeef" } });
+    const pathBox = screen.getAllByRole("textbox").find((el) => (el as HTMLInputElement).value.startsWith("m/")) as HTMLInputElement;
+    fireEvent.change(pathBox, { target: { value: "m/84'/0'/1'" } });
+    fireEvent.click(screen.getByRole("button", { name: "Yes, continue" }));
     expect(await screen.findByText("Step 4 of 7")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByRole("heading", { name: "Check the wallet" })).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Master fingerprint" }) as HTMLInputElement).value).toBe("deadbeef");
+    expect(screen.getAllByRole("textbox").some((el) => (el as HTMLInputElement).value === "m/84'/0'/1'")).toBe(true);
     expect(onPayload).not.toHaveBeenCalled();
   });
 

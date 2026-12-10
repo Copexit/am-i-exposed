@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import type { TorStatus } from "@/hooks/useTorDetection";
 
@@ -34,9 +34,9 @@ describe("ConnectionStep", () => {
     expect(screen.getByRole("link", { name: "Get the app" }).getAttribute("href")).toMatch(/^\/install\/?$/);
     fireEvent.click(screen.getByRole("button", { name: "Continue anyway" }));
     expect(onContinue).toHaveBeenCalledTimes(1);
-    // Who sees what: mempool.space twice, the page from am-i.exposed
-    expect(screen.getAllByText("mempool.space").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("am-i.exposed, every visit")).toBeTruthy();
+    // Who sees what: mempool.space gets the IP and the linked addresses, the page comes from am-i.exposed
+    const cells = within(screen.getByRole("table")).getAllByRole("cell").map((c) => c.textContent);
+    expect(cells).toEqual(["mempool.space", "mempool.space", "am-i.exposed, every visit"]);
   });
 
   it("Continue anyway is a text button with no severity-critical or severity-high classes", () => {
@@ -67,11 +67,13 @@ describe("ConnectionStep", () => {
     expect(screen.getByText("Exposed")).toBeTruthy();
   });
 
-  it("a public custom URL is named and never waits on Tor detection (skipped with a custom URL)", () => {
-    Object.assign(net, { customApiUrl: "https://mempool.example.org/api", torStatus: "checking" });
+  it("a public custom URL is named in the sentence and the table", () => {
+    // Tor detection reports clearnet when skipped for a custom URL
+    Object.assign(net, { customApiUrl: "https://mempool.example.org/api", torStatus: "clearnet" });
     render(<ConnectionStep onContinue={() => {}} />);
     expect(screen.getByText("mempool.example.org sees this IP with every address of this wallet.")).toBeTruthy();
     expect(screen.queryByText(/mempool\.space/)).toBeNull();
+    expect(within(screen.getByRole("table")).getAllByText("mempool.example.org")).toHaveLength(2);
   });
 
   it("Tor shows Partly private with the Tor sentence and a Continue text button", () => {
@@ -88,7 +90,8 @@ describe("ConnectionStep", () => {
     net.customApiUrl = "http://192.168.1.5:3006/api";
     render(<ConnectionStep onContinue={() => {}} />);
     expect(screen.getByText("Private")).toBeTruthy();
-    expect(screen.getByText("Lookups go only to your node.")).toBeTruthy();
+    expect(screen.getByText("Lookups go only to the server at 192.168.1.5.")).toBeTruthy();
+    expect(screen.queryByText("Lookups go only to your node.")).toBeNull();
     expect(screen.getByText("The page itself still loads from am-i.exposed on every visit.").className).toMatch(/text-severity-low/);
     expect(screen.getByText("the server at 192.168.1.5")).toBeTruthy();
     expect(screen.getByText("only the server at 192.168.1.5")).toBeTruthy();
@@ -101,6 +104,8 @@ describe("ConnectionStep", () => {
     render(<ConnectionStep onContinue={onContinue} />);
     expect(screen.getByText("Private")).toBeTruthy();
     expect(screen.getByText("Lookups and the app stay on your node.")).toBeTruthy();
+    // No host to name: the node serving this page
+    expect(within(screen.getByRole("table")).getAllByRole("cell").map((c) => c.textContent)).toEqual(["your node", "your node only", "your node"]);
     const btn = screen.getByRole("button", { name: "Continue" });
     expect(btn.className).toMatch(/bg-bitcoin/);
     expect(screen.queryByRole("button", { name: "Use my node" })).toBeNull();

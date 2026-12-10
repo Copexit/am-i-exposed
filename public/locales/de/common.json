@@ -4507,6 +4507,7 @@
   "connect.connection.private": "Privat",
   "connect.connection.seesAll": "{{host}} sieht diese IP zusammen mit jeder Adresse dieser Wallet.",
   "connect.connection.torLinks": "Tor verbirgt die IP, nicht die Abfragen: {{host}} kann diese Adressen weiterhin als eine Wallet verknüpfen.",
+  "connect.connection.ownHost": "Abfragen gehen nur an den Server unter {{host}}.",
   "connect.connection.ownNode": "Abfragen gehen nur an deinen Node.",
   "connect.connection.pageNote": "Die Seite selbst wird bei jedem Besuch weiterhin von am-i.exposed geladen.",
   "connect.connection.selfHosted": "Abfragen und die App bleiben auf deinem Node.",

@@ -4507,6 +4507,7 @@
   "connect.connection.private": "Private",
   "connect.connection.seesAll": "{{host}} sees this IP with every address of this wallet.",
   "connect.connection.torLinks": "Tor hides the IP, not the lookups: {{host}} can still link these addresses as one wallet.",
+  "connect.connection.ownHost": "Lookups go only to the server at {{host}}.",
   "connect.connection.ownNode": "Lookups go only to your node.",
   "connect.connection.pageNote": "The page itself still loads from am-i.exposed on every visit.",
   "connect.connection.selfHosted": "Lookups and the app stay on your node.",

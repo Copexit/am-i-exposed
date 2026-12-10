@@ -50,8 +50,9 @@ export function ConfirmStep({ state, appNetwork, onConfirm, onBack }: ConfirmSte
   const pathId = useId();
   const { parsed } = state;
   const info = useMemo(() => (parsed ? describeImport(parsed, appNetwork) : null), [parsed, appNetwork]);
-  const [fp, setFp] = useState("");
-  const [path, setPath] = useState(info?.accountPath ?? "");
+  // Back from step 4 keeps what was typed
+  const [fp, setFp] = useState(state.fingerprint ?? "");
+  const [path, setPath] = useState(state.accountPath ?? info?.accountPath ?? "");
   if (!parsed || !info) return null;
 
   const spec = deviceById(state.deviceId);

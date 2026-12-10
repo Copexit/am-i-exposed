@@ -1,4 +1,4 @@
-import { backendClass, isPublicOnion } from "@/lib/api/backend-class";
+import { backendClass, endpointHost, isPublicOnion } from "@/lib/api/backend-class";
 import type { Setup } from "@/lib/native-backend";
 
 export type ConnectionRow = "hosted-public" | "tor-public" | "hosted-own" | "self-hosted" | "app-public" | "app-tor" | "app-own";
@@ -45,6 +45,13 @@ export function connectionGrade(ctx: ConnectionCtx): ConnectionGrade {
   else if (ctx.tor === "checking") return { row: "checking", severity: null };
   else row = "hosted-public";
   return { row, severity: SEVERITY[row], electrum: false };
+}
+
+/** The app's grade and the server it names: mempool.space for the public service (or its onion), else the saved server's host. */
+export function appConnection(setup: Setup): { grade: ConnectionGrade; host: string | null } {
+  const grade = connectionGrade({ app: true, setup });
+  const publicHost = setup.server === "public" || (grade.row !== "app-own" && isPublicOnion(setup.url));
+  return { grade, host: publicHost ? "mempool.space" : endpointHost(setup.url) || null };
 }
 
 export interface Cell {

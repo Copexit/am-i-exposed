@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { connectionGrade, WHO_SEES, type ConnectionCtx, type ConnectionRow } from "../connection";
+import { appConnection, connectionGrade, WHO_SEES, type ConnectionCtx, type ConnectionRow } from "../connection";
 import type { Setup } from "@/lib/native-backend";
 
 const web = (o: Partial<Extract<ConnectionCtx, { app: false }>> = {}): ConnectionCtx => ({
@@ -90,5 +90,26 @@ describe("connectionGrade", () => {
     }
     expect(connectionGrade(app({ server: "mempool", url: "https://mempool.space.evil.example/api" })).row).toBe("app-own");
     expect(connectionGrade(app({ server: "mempool", url: "https://notmempool.space/api" })).row).toBe("app-own");
+  });
+});
+
+describe("appConnection", () => {
+  const ONION = "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api";
+  const setup = (o: Partial<Setup>): Setup => ({ server: "public", url: "", route: "direct", proxy: null, ...o });
+  it("public direct names mempool.space", () => {
+    expect(appConnection(setup({}))).toMatchObject({ grade: { row: "app-public" }, host: "mempool.space" });
+  });
+  it("public via Tor and mempool's onion name mempool.space", () => {
+    expect(appConnection(setup({ route: "builtin" }))).toMatchObject({ grade: { row: "app-tor" }, host: "mempool.space" });
+    expect(appConnection(setup({ server: "mempool", url: ONION, route: "builtin" }))).toMatchObject({ grade: { row: "app-tor" }, host: "mempool.space" });
+  });
+  it("own mempool names its host", () => {
+    expect(appConnection(setup({ server: "mempool", url: "http://umbrel.local:3006/api" }))).toMatchObject({ grade: { row: "app-own" }, host: "umbrel.local" });
+  });
+  it("own Electrum names its host and flags electrum", () => {
+    expect(appConnection(setup({ server: "electrum", url: "ssl://node.local:50002" }))).toMatchObject({ grade: { row: "app-own", electrum: true }, host: "node.local" });
+  });
+  it("an empty own url has no host", () => {
+    expect(appConnection(setup({ server: "mempool", url: "" })).host).toBeNull();
   });
 });

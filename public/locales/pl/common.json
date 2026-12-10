@@ -4775,6 +4775,7 @@
   "connect.connection.private": "Prywatny",
   "connect.connection.seesAll": "{{host}} widzi ten adres IP razem z każdym adresem tego portfela.",
   "connect.connection.torLinks": "Tor ukrywa IP, nie zapytania: {{host}} nadal może powiązać te adresy jako jeden portfel.",
+  "connect.connection.ownHost": "Zapytania trafiają tylko do serwera {{host}}.",
   "connect.connection.ownNode": "Zapytania trafiają tylko do Twojego węzła.",
   "connect.connection.pageNote": "Sama strona nadal ładuje się z am-i.exposed przy każdej wizycie.",
   "connect.connection.selfHosted": "Zapytania i aplikacja zostają na Twoim węźle.",
