@@ -215,6 +215,7 @@ export function CoinSelector({ utxos, control, history, spend }: {
           <label htmlFor={`${id}-to`} className="block text-[13px] text-muted">
             {t("wallet.coinSel.recipient", { defaultValue: "Recipient address (optional)" })}
           </label>
+          {/* Below sm the address takes the full width and the check button wraps under it. */}
           <div className="flex flex-col sm:flex-row gap-2">
             <input
               id={`${id}-to`}
@@ -226,7 +227,8 @@ export function CoinSelector({ utxos, control, history, spend }: {
               spellCheck={false}
               aria-invalid={recipient !== "" && !recipientOk}
               aria-describedby={`${id}-to-note`}
-              className={`${FIELD} font-mono text-[13px] min-w-0 flex-1`}
+              data-testid="recipient-input"
+              className={`${FIELD} font-mono text-[13px] min-w-0 sm:flex-1`}
             />
             {recipientOk && (
               <button
@@ -234,7 +236,7 @@ export function CoinSelector({ utxos, control, history, spend }: {
                 onClick={checkReuse}
                 disabled={!apiReady || reuseState === "loading"}
                 data-testid="reuse-check"
-                className="h-10 px-3.5 rounded-lg border border-card-border text-sm text-foreground hover:border-bitcoin/50 hover:text-bitcoin transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-default"
+                className="min-h-10 px-3.5 py-2 rounded-lg border border-card-border text-sm text-foreground hover:border-bitcoin/50 hover:text-bitcoin transition-colors cursor-pointer sm:whitespace-nowrap sm:shrink-0 disabled:opacity-50 disabled:cursor-default"
               >
                 {t("wallet.coinSel.reuseCheck", { defaultValue: "Check if this address was used before" })}
               </button>

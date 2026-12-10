@@ -44,6 +44,14 @@ describe("CoinSelector", () => {
     expect(form.className).toContain("items-end");
   });
 
+  it("gives the recipient address the full width below sm (it only shares a row from sm up)", () => {
+    render(<CoinSelector utxos={[]} />);
+    const input = screen.getByTestId("recipient-input");
+    expect(input.className.split(" ")).toEqual(expect.arrayContaining(["w-full", "sm:flex-1"]));
+    expect(input.className.split(" ")).not.toContain("flex-1");
+    expect(input.parentElement!.className).toContain("flex-col");
+  });
+
   it("shows the best single coin as a summary with one clean row", () => {
     run([coin(100_000, "aa", "bc1qa"), coin(40_000, "bb", "bc1qb")], "20000");
     const plan = screen.getByTestId("coin-plan-single-coin");
