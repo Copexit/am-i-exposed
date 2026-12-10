@@ -7,8 +7,11 @@ import { ArrowLeft, X } from "lucide-react";
 import { SheetPanel } from "@/components/native/SheetPanel";
 import { useModal } from "@/components/native/top-modal";
 import { useNetwork } from "@/context/NetworkContext";
-import { deviceById } from "@/lib/connect/devices";
-import { connectReducer, initialConnect } from "@/lib/connect/state";
+import { deviceById, type DeviceSpec } from "@/lib/connect/devices";
+import { connectReducer, initialConnect, type ConnectState } from "@/lib/connect/state";
+import { setSigner } from "@/lib/payjoin/signer";
+import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
+import { rememberFingerprint } from "@/components/wallet/sign/build";
 import type { WalletPayloadResult } from "@/lib/connect/payload";
 import { ConfirmStep } from "./ConfirmStep";
 import { DeviceGrid, deviceName } from "./DeviceGrid";
@@ -22,6 +25,16 @@ export interface ConnectWalletSheetProps {
   onClose: () => void;
   /** Phase 2: the confirmed single-sig payload; page.tsx passes handleSubmit */
   onPayload: (payload: string) => void;
+}
+
+/**
+ * Remember what the confirm card learned: a typed fingerprint for a bare xpub (descriptors carry
+ * their own) and the signer device answer, so Create transaction does not ask again.
+ */
+export function commitConnectChoices(s: ConnectState, spec: DeviceSpec | null): void {
+  if (!s.payload || !s.parsed) return;
+  if (s.fingerprint && !s.parsed.fingerprint) rememberFingerprint(s.payload, s.fingerprint);
+  if (spec?.signer) setSigner(walletId(walletKey(s.payload, s.parsed.scriptType)), spec.signer);
 }
 
 /** Guided watch-only import: pick a device, follow its export steps, hand over the payload. */
@@ -52,6 +65,7 @@ export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: Connec
     if (handedOver.current || !s.payload) return;
     handedOver.current = true;
     dispatch({ type: "confirm", fingerprint, accountPath });
+    commitConnectChoices({ ...s, fingerprint }, deviceById(s.deviceId));
     onPayload(s.payload);
     close();
   };

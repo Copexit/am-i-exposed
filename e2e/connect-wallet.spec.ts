@@ -1,7 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { mockMempoolApi } from "./helpers/mock-api";
-import { FP, MASTER } from "./helpers/test-wallet";
+import { FP, MASTER, XPUB, mockWallet } from "./helpers/test-wallet";
 
+const RECIPIENT = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const TXID = "0b6461de422c46a221db99608fcbe0326e4f2325ebf2a47c9faf660ed61ee6a4";
 
 test.beforeEach(async ({ page }) => {
@@ -73,4 +74,29 @@ test("Escape from the header menu sheet keeps the tx result, without a second an
   await expect(score).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`#tx=${TXID}$`));
   expect(txRequests.length).toBe(before);
+});
+
+test("bare xpub + fingerprint, then Create transaction does not ask for it", async ({ page }) => {
+  await mockWallet(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connect a wallet" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByTestId("connect-device-xpub").click();
+  // An origin-less taproot key: the mocked wallet is P2TR, and without a key origin the fingerprint is asked
+  await sheet.getByRole("textbox").fill(`tr(${XPUB}/<0;1>/*)`);
+  await sheet.getByRole("button", { name: "Continue" }).click();
+  await expect(sheet.getByRole("heading", { name: "Check the wallet" })).toBeVisible();
+  await sheet.getByRole("textbox", { name: "Master fingerprint" }).fill(FP);
+  await sheet.getByRole("button", { name: "Yes, continue" }).click();
+  await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
+
+  await page.getByRole("button", { name: /Coin Selection Advisor/ }).click();
+  const selector = page.getByTestId("coin-selector");
+  await selector.getByLabel("Amount (sats)").fill("80000");
+  await selector.getByLabel("Recipient address (optional)").fill(RECIPIENT);
+  await selector.getByRole("button", { name: "Suggest selection" }).click();
+  await selector.getByTestId("plan-create-tx").first().click();
+  const dialog = page.getByTestId("create-tx-dialog");
+  await expect(dialog.getByTestId("create-tx-recipient")).toHaveText(RECIPIENT);
+  await expect(dialog.locator('[data-testid="create-tx-fingerprint"]')).toHaveCount(0);
 });

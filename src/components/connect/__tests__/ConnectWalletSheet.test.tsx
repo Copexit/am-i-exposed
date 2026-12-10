@@ -18,6 +18,9 @@ vi.mock("react-i18next", async () => {
 
 import { ConnectWalletSheet } from "../ConnectWalletSheet";
 import { firstAvailable } from "../ImportStep";
+import { getSigner } from "@/lib/payjoin/signer";
+import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
+import { rememberedFingerprint } from "@/components/wallet/sign/build";
 
 const ZPUB = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
 const MULTISIG_TEXT = "Multisig wallets are not supported yet. Single-signature wallets only, for now.";
@@ -28,7 +31,7 @@ beforeAll(() => {
   // jsdom has no matchMedia: report a wide screen (centered dialog)
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear(); });
 
 function open(initialDevice: string | null = null) {
   const onClose = vi.fn();
@@ -155,5 +158,30 @@ describe("ConnectWalletSheet", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Back" }));
     expect(await screen.findByText("Step 2 of 7")).toBeTruthy();
     expect(onPayload).not.toHaveBeenCalled();
+  });
+
+  it("a Trezor import stores the signer answer under the wallet id", async () => {
+    open("trezor");
+    paste(ZPUB);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Master fingerprint" }), { target: { value: "deadbeef" } });
+    fireEvent.click(screen.getByRole("button", { name: "Yes, continue" }));
+    expect(getSigner(walletId(walletKey(ZPUB, "p2wpkh")))).toBe("trezor");
+  });
+
+  it("a typed fingerprint for a bare xpub is remembered", async () => {
+    open("xpub");
+    paste(ZPUB);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Master fingerprint" }), { target: { value: "DEADBEEF" } });
+    fireEvent.click(screen.getByRole("button", { name: "Yes, continue" }));
+    expect(rememberedFingerprint(ZPUB)).toBe("deadbeef");
+  });
+
+  it("Skip stores nothing", async () => {
+    const { onPayload } = open("xpub");
+    paste(ZPUB);
+    fireEvent.click(await screen.findByRole("button", { name: "Skip: watch only. Create transaction will ask for it later." }));
+    expect(onPayload).toHaveBeenCalledTimes(1);
+    expect(rememberedFingerprint(ZPUB)).toBeNull();
+    expect(getSigner(walletId(walletKey(ZPUB, "p2wpkh")))).toBeNull();
   });
 });
