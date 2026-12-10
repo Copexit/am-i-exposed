@@ -4595,6 +4595,7 @@
   "connect.storage.appLockOff": "Verrouillage de l'app : désactivé. Toute personne pouvant ouvrir cette app voit ce portefeuille.",
   "connect.storage.turnOnAppLock": "Activer le verrouillage de l'app",
   "connect.storage.cacheOff": "Les portefeuilles enregistrés ont besoin de 'Conserver le cache' pour se rouvrir instantanément ; ce réglage est désactivé, chaque ouverture refait donc un scan.",
+  "connect.storage.turnOnCache": "Activer 'Conserver le cache'",
   "connect.storage.session": "Cette session uniquement",
   "connect.storage.sessionNote": "Fermer ou recharger cet onglet oublie le portefeuille.",
   "connect.storage.safariNote": "Safari supprime les données stockées de ce site après 7 jours sans visite. Pour garder ce portefeuille plus longtemps, utilisez l'app ou ajoutez ce site à l'écran d'accueil.",

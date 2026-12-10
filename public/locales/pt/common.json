@@ -4595,6 +4595,7 @@
   "connect.storage.appLockOff": "Bloqueio do app: desativado. Qualquer pessoa que consiga abrir este app vê esta carteira.",
   "connect.storage.turnOnAppLock": "Ativar o bloqueio do app",
   "connect.storage.cacheOff": "Carteiras salvas precisam de 'Manter cache' para reabrir na hora; essa opção está desativada, então cada abertura escaneia de novo.",
+  "connect.storage.turnOnCache": "Ativar 'Manter cache'",
   "connect.storage.session": "Somente esta sessão",
   "connect.storage.sessionNote": "Fechar ou recarregar esta aba esquece a carteira.",
   "connect.storage.safariNote": "O Safari apaga os dados salvos deste site após 7 dias sem visita. Para manter esta carteira por mais tempo, use o app ou adicione este site à Tela de Início.",

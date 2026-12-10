@@ -4867,6 +4867,7 @@
   "connect.storage.appLockOff": "Blokada aplikacji: wyłączona. Każdy, kto może otworzyć tę aplikację, widzi ten portfel.",
   "connect.storage.turnOnAppLock": "Włącz blokadę aplikacji",
   "connect.storage.cacheOff": "Zapisane portfele potrzebują 'Utrzymuj pamięć podręczną', aby otwierać się od razu; ta opcja jest wyłączona, więc każde otwarcie skanuje od nowa.",
+  "connect.storage.turnOnCache": "Włącz 'Utrzymuj pamięć podręczną'",
   "connect.storage.session": "Tylko ta sesja",
   "connect.storage.sessionNote": "Zamknięcie lub ponowne załadowanie tej karty zapomina portfel.",
   "connect.storage.safariNote": "Safari usuwa zapisane dane tej strony po 7 dniach bez wizyty. Aby dłużej zachować ten portfel, użyj aplikacji lub dodaj tę stronę do ekranu początkowego.",

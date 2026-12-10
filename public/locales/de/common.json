@@ -4589,6 +4589,7 @@
   "connect.storage.appLockOff": "App-Sperre: aus. Jeder, der diese App öffnen kann, sieht diese Wallet.",
   "connect.storage.turnOnAppLock": "App-Sperre einschalten",
   "connect.storage.cacheOff": "Gespeicherte Wallets brauchen 'Cache beibehalten', um sofort wieder zu öffnen; die Einstellung ist aus, daher wird bei jedem Öffnen neu gescannt.",
+  "connect.storage.turnOnCache": "'Cache beibehalten' einschalten",
   "connect.storage.session": "Nur diese Sitzung",
   "connect.storage.sessionNote": "Beim Schließen oder Neuladen dieses Tabs wird die Wallet vergessen.",
   "connect.storage.safariNote": "Safari löscht die gespeicherten Daten dieser Seite nach 7 Tagen ohne Besuch. Um diese Wallet länger zu behalten, nutze die App oder füge diese Seite zum Home-Bildschirm hinzu.",

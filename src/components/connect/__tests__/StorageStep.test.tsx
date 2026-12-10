@@ -29,9 +29,16 @@ vi.mock("@/lib/crypto/passkey", async (orig) => ({
   passkeyPossible: async () => possible,
 }));
 const settings = { enableCache: true };
+const saveAnalysisSettings = vi.fn();
 vi.mock("@/lib/analysis/settings", async (orig) => ({
   ...(await orig<typeof import("@/lib/analysis/settings")>()),
   getAnalysisSettings: () => settings,
+  saveAnalysisSettings: (s: unknown) => saveAnalysisSettings(s),
+}));
+const idbClear = vi.fn(async () => {});
+vi.mock("@/lib/api/idb-cache", async (orig) => ({
+  ...(await orig<typeof import("@/lib/api/idb-cache")>()),
+  idbClear: () => idbClear(),
 }));
 
 import { StorageStep, isSafariBrowser } from "../StorageStep";
@@ -49,6 +56,8 @@ beforeEach(() => {
   Object.assign(lock, { on: false, unlocked: false });
   settings.enableCache = true;
   enableLock.mockClear();
+  idbClear.mockClear();
+  saveAnalysisSettings.mockClear();
   unlock.mockClear();
   addPasskey.mockClear();
   unlockWithPasskey.mockClear();
@@ -83,6 +92,38 @@ describe("StorageStep (web)", () => {
     fireEvent.click(save());
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ kind: "remember", encrypt: true, name: "Savings" }));
     expect(enableLock).toHaveBeenCalledWith("correct horse");
+  });
+
+  it("turning the lock on offers to clear the response cache (checked by default)", async () => {
+    const onSubmit = vi.fn();
+    render(<StorageStep onSubmit={onSubmit} />);
+    const box = screen.getByRole("checkbox", { name: "Also clear the response cache" }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    pw("Password", "correct horse");
+    pw("Repeat the password", "correct horse");
+    fireEvent.click(save());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(idbClear).toHaveBeenCalledTimes(1);
+    cleanup();
+    idbClear.mockClear();
+    render(<StorageStep onSubmit={onSubmit} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also clear the response cache" }));
+    pw("Password", "correct horse");
+    pw("Repeat the password", "correct horse");
+    fireEvent.click(save());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(idbClear).not.toHaveBeenCalled();
+  });
+
+  it("a cache that cannot be cleared says so and stays on the step (the lock is on)", async () => {
+    idbClear.mockRejectedValueOnce(new Error("blocked"));
+    const onSubmit = vi.fn();
+    render(<StorageStep onSubmit={onSubmit} />);
+    pw("Password", "correct horse");
+    pw("Repeat the password", "correct horse");
+    fireEvent.click(save());
+    expect((await screen.findByRole("alert")).textContent).toBe("The response cache could not be cleared. Clear it under API Cache in the settings.");
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it("a lock that cannot be turned on shows an error and does not start the scan", async () => {
@@ -216,6 +257,8 @@ describe("StorageStep (web)", () => {
     settings.enableCache = false;
     render(<StorageStep onSubmit={vi.fn()} />);
     expect(screen.getByText(CACHE_LINE)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Turn on Persist cache" }));
+    expect(saveAnalysisSettings).toHaveBeenCalledWith(expect.objectContaining({ enableCache: true }));
   });
 });
 

@@ -4595,6 +4595,7 @@
   "connect.storage.appLockOff": "Bloqueo de la app: desactivado. Cualquiera que pueda abrir esta app ve esta billetera.",
   "connect.storage.turnOnAppLock": "Activar el bloqueo de la app",
   "connect.storage.cacheOff": "Las billeteras guardadas necesitan 'Conservar la caché' para reabrirse al instante; está desactivada, así que cada apertura vuelve a escanear.",
+  "connect.storage.turnOnCache": "Activar 'Conservar la caché'",
   "connect.storage.session": "Solo esta sesión",
   "connect.storage.sessionNote": "Al cerrar o recargar esta pestaña se olvida la billetera.",
   "connect.storage.safariNote": "Safari borra los datos guardados de este sitio tras 7 días sin visitarlo. Para conservar esta billetera más tiempo, usa la app o añade este sitio a la pantalla de inicio.",

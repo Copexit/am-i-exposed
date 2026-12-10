@@ -8,7 +8,8 @@ import { PasskeyError, passkeyPossible } from "@/lib/crypto/passkey";
 import { noPrfMessage } from "@/components/history/UnlockWalletsPrompt";
 import { WrongPasswordError } from "@/lib/crypto/envelope";
 import { DamagedVaultError } from "@/lib/backup/wallet-vault";
-import { getAnalysisSettings } from "@/lib/analysis/settings";
+import { useAnalysisSettings } from "@/hooks/useAnalysisSettings";
+import { idbClear } from "@/lib/api/idb-cache";
 import { inputClass, MIN_PASSWORD_LENGTH } from "@/components/settings/BackupExportDialog";
 import { appLockStore } from "@/components/native/AppLock";
 import { OPEN_SETTINGS_EVENT } from "@/components/native/SupportCard";
@@ -41,16 +42,19 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
   const lock = useWalletLock();
   const appLock = useSyncExternalStore(appLockStore.subscribe, appLockStore.getSnapshot, () => false);
   const [safari] = useState(safariHere);
-  const [cacheOff] = useState(() => !getAnalysisSettings().enableCache);
+  const { settings, update } = useAnalysisSettings();
+  const cacheOff = !settings.enableCache;
   const [name, setName] = useState("");
   const [kind, setKind] = useState<StorageChoice["kind"]>("remember");
   const [encrypt, setEncrypt] = useState(true);
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"wrong" | "damaged" | "failed" | "passkey" | "passkey-add" | "no-prf" | null>(null);
+  const [error, setError] = useState<"wrong" | "damaged" | "failed" | "passkey" | "passkey-add" | "no-prf" | "cache" | null>(null);
   const [canPasskey, setCanPasskey] = useState(false);
   const [withPasskey, setWithPasskey] = useState(true);
+  /** Turning the lock on: lookups made before it leave the response cache too */
+  const [clearCache, setClearCache] = useState(true);
   const keys = usePasskeys();
   useEffect(() => { void passkeyPossible().then(setCanPasskey); }, []);
 
@@ -68,6 +72,7 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
     const label = remember ? name.trim() : "";
     try {
       if (newLock && !(await enableLock(pw))) throw new Error("enableLock");
+      const cacheFailed = newLock && clearCache && !(await idbClear().then(() => true, () => false));
       if (newLock && canPasskey && withPasskey) {
         // The lock is on with the password either way; a passkey that did not take stays here to say so (Save again continues)
         const r = await addPasskey(pw, t("walletLock.passkeyLabel", { defaultValue: "Passkey" }));
@@ -76,6 +81,12 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
           setBusy(false);
           return;
         }
+      }
+      if (cacheFailed) {
+        // The lock is on either way; Save again continues
+        setError("cache");
+        setBusy(false);
+        return;
       }
       if (askUnlock) await unlock(pw);
       onSubmit(remember ? { kind: "remember", encrypt: web && (lock.on || encrypt), name: label } : { kind: "session", name: label });
@@ -148,6 +159,10 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
                             ? t("backup.passwordMin", { min: MIN_PASSWORD_LENGTH, defaultValue: "At least {{min}} characters" })
                             : null}
                       </p>
+                      <label className="flex items-center gap-3 min-h-[44px] cursor-pointer text-sm text-foreground">
+                        <input type="checkbox" checked={clearCache} onChange={(e) => setClearCache(e.target.checked)} className="accent-bitcoin w-4 h-4" />
+                        {t("walletLock.clearCache", { defaultValue: "Also clear the response cache" })}
+                      </label>
                       {canPasskey && (
                         <label className="flex items-center gap-3 min-h-[44px] cursor-pointer text-sm text-foreground">
                           <input type="checkbox" checked={withPasskey} onChange={(e) => setWithPasskey(e.target.checked)} className="accent-bitcoin w-4 h-4" />
@@ -186,7 +201,15 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
                   )}
                 </>
               )}
-              {cacheOff && <p className={note}>{t("connect.storage.cacheOff", { defaultValue: "Saved wallets need 'Persist cache' for instant reopening; it is off, so each open rescans." })}</p>}
+              {cacheOff && (
+                <div className="space-y-1">
+                  <p className={note}>{t("connect.storage.cacheOff", { defaultValue: "Saved wallets need 'Persist cache' for instant reopening; it is off, so each open rescans." })}</p>
+                  <button type="button" onClick={() => update({ enableCache: true })}
+                    className="min-h-[44px] px-1 -mx-1 text-sm text-bitcoin hover:underline underline-offset-4 cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none rounded">
+                    {t("connect.storage.turnOnCache", { defaultValue: "Turn on Persist cache" })}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -217,9 +240,11 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
                 ? t("walletLock.passkeyFailed", { defaultValue: "Passkey unlock did not work. Use the password." })
                 : error === "no-prf"
                   ? noPrfMessage(t)
-                  : error === "passkey-add"
-                    ? t("walletLock.passkeyAddFailed", { defaultValue: "The passkey could not be added. The password still works." })
-                    : t("walletLock.failed", { defaultValue: "The wallet lock could not be updated. Browser storage may be full." })}
+                  : error === "cache"
+                    ? t("walletLock.clearCacheFailed", { defaultValue: "The response cache could not be cleared. Clear it under API Cache in the settings." })
+                    : error === "passkey-add"
+                      ? t("walletLock.passkeyAddFailed", { defaultValue: "The passkey could not be added. The password still works." })
+                      : t("walletLock.failed", { defaultValue: "The wallet lock could not be updated. Browser storage may be full." })}
         </p>
       )}
 

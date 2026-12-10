@@ -4589,6 +4589,7 @@
   "connect.storage.appLockOff": "App lock: off. Anyone who can open this app sees this wallet.",
   "connect.storage.turnOnAppLock": "Turn on app lock",
   "connect.storage.cacheOff": "Saved wallets need 'Persist cache' for instant reopening; it is off, so each open rescans.",
+  "connect.storage.turnOnCache": "Turn on Persist cache",
   "connect.storage.session": "Only this session",
   "connect.storage.sessionNote": "Closing or reloading this tab forgets the wallet.",
   "connect.storage.safariNote": "Safari deletes this site's stored data after 7 days without a visit. To keep this wallet longer, use the app or add this site to the Home Screen.",
