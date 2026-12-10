@@ -7,6 +7,11 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ## [Unreleased]
 
+### Added
+
+- **Receive screen.** A loaded single-signature wallet gets a Receive button: the next unused address that was not handed out before, its QR code, an optional amount and a local label saved with the wallet's labels (never part of the payment request). On the website, the desktop apps and Android.
+- **Payjoin receiving (Experimental, desktop and Android apps; try it on testnet4 or signet first).** Turn on Payjoin on the Receive screen to hand out a Payjoin (BIP77 v2) request: when the sender's wallet supports it, one coin from this wallet joins the payment, so the amounts on chain no longer show what was paid. The sender's payment is checked on this device, a confirmed coin is chosen, and your signing device signs within 15 minutes (USB in the desktop app, QR code or file); the receiver's share of the fee is capped. Whenever the Payjoin cannot happen (no answer, window over, no coin can join, a refused proposal), the sender's normal payment is broadcast through your backend, so the payment still arrives. Messages go through payjoin.org/mailroom servers and a relay run by another operator; the server keys may be refreshed from GitHub (raw.githubusercontent.com) when a request starts, and never at start-up. A sender coin is answered only once: a retry with the same coins on a new request is received as a normal payment. Trezor and BitBox02 cannot sign a Payjoin; a compatibility copy helps devices that refuse inputs from another wallet. The request, its session and the reserved coin survive restarts; up to 5 open requests per wallet, each valid for 24 hours.
+
 ## [0.46.0] - 2026-12-10
 
 ### Added

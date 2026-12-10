@@ -40,7 +40,9 @@ for (const route of ["/about/", "/faq/"]) {
 /**
  * Payjoin loads only when a v2 `pj` URI is entered in a loaded wallet, or at start-up when an
  * open session exists: the home page, a tx scan and a wallet scan without one load no worker,
- * no WASM and not the engine facade (`loadPayjoinEngine`).
+ * no WASM, not the engine facade (`loadPayjoinEngine`) and not the receive engine
+ * (`loadReceiveEngine`). The OHTTP key file is fetched from the repo only when a receive
+ * session starts: never a request to raw.githubusercontent.com here.
  */
 async function payjoinLoaded(page: Page, go: () => Promise<void>): Promise<string[]> {
   const offenders: string[] = [];
@@ -48,11 +50,14 @@ async function payjoinLoaded(page: Page, go: () => Promise<void>): Promise<strin
   page.on("request", (req) => {
     const p = new URL(req.url()).pathname;
     if (p === "/workers/payjoin.worker.js" || p.startsWith("/wasm/payjoin/")) offenders.push(p);
+    if (new URL(req.url()).host === "raw.githubusercontent.com") offenders.push(req.url());
   });
   page.on("response", (res) => {
     const p = new URL(res.url()).pathname;
     if (!p.startsWith("/_next/static/") || !p.endsWith(".js")) return;
-    pending.push(res.text().then((body) => { if (body.includes('"loadPayjoinEngine"')) offenders.push(`${p} (loadPayjoinEngine)`); }, () => {}));
+    pending.push(res.text().then((body) => {
+      for (const m of ['"loadPayjoinEngine"', '"loadReceiveEngine"']) if (body.includes(m)) offenders.push(`${p} (${m.slice(1, -1)})`);
+    }, () => {}));
   });
   await go();
   await page.waitForTimeout(1500);

@@ -4,6 +4,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { mockMempoolApi } from "../helpers/mock-api";
 import type { PayjoinEngine } from "../../src/lib/payjoin/engine";
+import type { ReceiveEngine } from "../../src/lib/payjoin/receive/engine";
 
 /**
  * Native app e2e (out-native/, built with NEXT_PUBLIC_DESKTOP=1) without the
@@ -106,6 +107,10 @@ export interface NativeMockOptions {
   electrumError?: string;
   /** Answers the payjoin_* commands (the Rust engine's JSON API) from this engine, e.g. createFakeEngine */
   payjoin?: PayjoinEngine;
+  /** Answers the payjoin_recv_* commands (the Rust receive engine's JSON API) from this engine, e.g. createFakeReceiveEngine */
+  payjoinReceive?: ReceiveEngine;
+  /** Answers payjoin_ohttp_keys (the relay CONNECT bootstrap) in Node: base64 key config; null or a throw is a failure */
+  ohttpKeys?: (relay: string, directory: string) => string | null;
   /** Answers the hw_* commands (USB hardware wallets) in Node; a thrown string is the error code */
   hw?: (cmd: string, args: Record<string, unknown>) => unknown;
 }
@@ -157,6 +162,19 @@ export async function mockTauri(page: Page, opts: NativeMockOptions = {}) {
       payjoinCommand(engine, cmd, a).then((ok) => JSON.stringify({ ok }), (err: unknown) => JSON.stringify({ error: { kind: "fake", message: String(err) } })));
   }
 
+  if (opts.payjoinReceive) {
+    const engine = opts.payjoinReceive;
+    await page.exposeFunction("__e2ePayjoinRecv", (cmd: string, a: Record<string, unknown>) =>
+      recvCommand(engine, cmd, a).then((ok) => JSON.stringify({ ok }), (err: unknown) => JSON.stringify({ error: { kind: "fake", message: String(err) } })));
+  }
+
+  if (opts.ohttpKeys) {
+    const keys = opts.ohttpKeys;
+    await page.exposeFunction("__e2eOhttpKeys", async (relay: string, directory: string) => {
+      try { return JSON.stringify({ ok: keys(relay, directory) }); } catch (e) { return JSON.stringify({ error: String(e) }); }
+    });
+  }
+
   if (opts.hw) {
     const hw = opts.hw;
     await page.exposeFunction("__e2eHw", async (cmd: string, a: Record<string, unknown>) => {
@@ -199,6 +217,63 @@ async function payjoinCommand(e: PayjoinEngine, cmd: string, a: Record<string, u
     }
     case "payjoin_resume": return e.resume(String(a.id), JSON.parse(String(a.events)) as string[]);
     case "payjoin_version": return e.version();
+    default: throw new Error(`unknown command ${cmd}`);
+  }
+}
+
+/** One payjoin_recv_* command (args as src/lib/payjoin/receive/engine.ts sends them) to `e`, its reply in the Rust engine's snake_case wire JSON. */
+async function recvCommand(e: ReceiveEngine, cmd: string, a: Record<string, unknown>): Promise<unknown> {
+  const id = String(a.id);
+  switch (cmd) {
+    case "payjoin_recv_create": {
+      const r = await e.recvCreate(id, {
+        address: String(a.address), directory: String(a.directory), ohttpKeysB64: String(a.ohttpKeysB64), expirySecs: Number(a.expirySecs),
+        ...(a.amountSat !== null && a.amountSat !== undefined ? { amountSat: Number(a.amountSat) } : {}),
+      });
+      return { events: r.events, uri: r.uri, expires_at: r.expiresAt, mailbox_hash: r.mailboxHash };
+    }
+    case "payjoin_recv_next_request": {
+      const r = await e.recvNextRequest(id, String(a.relay));
+      return { req_id: r.reqId, url: r.url, body_b64: r.bodyB64, content_type: r.contentType };
+    }
+    case "payjoin_recv_process_response": {
+      const r = await e.recvProcessResponse(id, String(a.reqId), Number(a.status), String(a.bodyB64));
+      return { events_appended: r.eventsAppended, outcome: r.outcome, relay_suspect: r.relaySuspect, error: r.error };
+    }
+    case "payjoin_recv_original": {
+      const o = await e.recvOriginal(id);
+      return {
+        original_psbt_b64: o.originalPsbtB64, fallback_tx_hex: o.fallbackTxHex, fee_rate_sat_vb: o.feeRateSatVb, version: o.version,
+        inputs: o.inputs.map((i) => ({ outpoint: i.outpoint, script_hex: i.scriptHex, value: i.value, script_type: i.scriptType })),
+        outputs: o.outputs.map((x) => ({ script_hex: x.scriptHex, value: x.value })),
+        params: {
+          min_fee_rate_sat_vb: o.params.minFeeRateSatVb, max_additional_fee_sat: o.params.maxAdditionalFeeSat,
+          fee_output_index: o.params.feeOutputIndex, output_substitution: o.params.outputSubstitution,
+        },
+      };
+    }
+    case "payjoin_recv_check": {
+      const w = JSON.parse(String(a.answers)) as { broadcast_ok: boolean; owned: boolean[]; seen: boolean[]; outputs: boolean[] };
+      const r = await e.recvCheck(id, { broadcastOk: w.broadcast_ok, owned: w.owned, seen: w.seen, outputs: w.outputs });
+      return { events_appended: r.eventsAppended, state: r.state, error: r.error };
+    }
+    case "payjoin_recv_contribute": {
+      const cands = JSON.parse(String(a.candidates)) as { outpoint: string; value: number; script_hex: string; kind: "p2wpkh" | "p2tr" | "p2sh-p2wpkh"; redeem_script_hex: string | null }[];
+      const r = await e.recvContribute(id, cands.map((c) => ({ outpoint: c.outpoint, value: c.value, scriptHex: c.script_hex, kind: c.kind, redeemScriptHex: c.redeem_script_hex })), Number(a.maxFeeRateSatVb));
+      return { events_appended: r.eventsAppended, to_sign_b64: r.toSignB64, chosen: r.chosen, receiver_fee_sat: r.receiverFeeSat, sender_fee_sat: r.senderFeeSat };
+    }
+    case "payjoin_recv_to_sign": return e.recvToSign(id);
+    case "payjoin_recv_finalize": return { events_appended: await e.recvFinalize(id, String(a.signedPsbtB64)) };
+    case "payjoin_recv_cancel": {
+      const r = await e.recvCancel(id);
+      return { events_appended: r.eventsAppended, fallback_tx_hex: r.fallbackTxHex };
+    }
+    case "payjoin_recv_classify": return e.recvClassify(id, String(a.txHex));
+    case "payjoin_recv_close": return { events_appended: await e.recvClose(id, String(a.txHex)) };
+    case "payjoin_recv_resume": {
+      const r = await e.recvResume(id, JSON.parse(String(a.events)) as string[]);
+      return { state: r.state, fallback_tx_hex: r.fallbackTxHex };
+    }
     default: throw new Error(`unknown command ${cmd}`);
   }
 }
@@ -334,6 +409,22 @@ function tauriShim({ local, lockPassphrase, tor, storeOpenError, electrumError }
         const f = (w as unknown as { __e2ePayjoin?: (c: string, a: Args) => Promise<string> }).__e2ePayjoin;
         if (!f) throw "payjoin engine unavailable";
         return f(cmd, args);
+      }
+      // Payjoin receive engine commands: answered in Node (mockTauri's payjoinReceive option)
+      case "payjoin_recv_create": case "payjoin_recv_next_request": case "payjoin_recv_process_response": case "payjoin_recv_original":
+      case "payjoin_recv_check": case "payjoin_recv_contribute": case "payjoin_recv_to_sign": case "payjoin_recv_finalize":
+      case "payjoin_recv_cancel": case "payjoin_recv_classify": case "payjoin_recv_close": case "payjoin_recv_resume": {
+        const f = (w as unknown as { __e2ePayjoinRecv?: (c: string, a: Args) => Promise<string> }).__e2ePayjoinRecv;
+        if (!f) throw "payjoin engine unavailable";
+        return f(cmd, args);
+      }
+      // The relay CONNECT bootstrap of OHTTP keys: answered in Node (mockTauri's ohttpKeys option)
+      case "payjoin_ohttp_keys": {
+        const f = (w as unknown as { __e2eOhttpKeys?: (relay: string, directory: string) => Promise<string> }).__e2eOhttpKeys;
+        if (!f) throw "relay unreachable";
+        const res = JSON.parse(await f(String(args.relay), String(args.directory))) as { ok?: string | null; error?: string };
+        if (res.error !== undefined || !res.ok) throw res.error ?? "relay unreachable";
+        return res.ok;
       }
       // USB hardware wallets: answered in Node (mockTauri's hw option); none means no device
       case "hw_list": case "hw_fingerprint": case "hw_xpub": case "hw_sign_psbt": case "hw_display_address": {
