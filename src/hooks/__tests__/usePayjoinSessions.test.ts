@@ -453,6 +453,51 @@ describe("usePayjoinSessions", () => {
       expect(got).toBeNull();
     });
 
+    it("a Stop written in another tab cuts the request this tab's runner has in flight", async () => {
+      await payjoinStore().createReceive(receiveRec("r6", { openedAt: T0 }));
+      let relaySignal: AbortSignal | undefined;
+      const engine = createFakeReceiveEngine({
+        recvResume: async () => ({ state: "polling", fallbackTxHex: null }),
+        recvNextRequest: async () => ({ reqId: "q1", url: "https://relay.invalid/", bodyB64: "", contentType: "message/ohttp-req" }),
+      });
+      const relayPost = vi.fn((_req: unknown, signal?: AbortSignal) => { relaySignal = signal; return new Promise<never>(() => {}); });
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ loadReceiveEngine: async () => engine, relayPost })) });
+      await waitFor(() => expect(relaySignal).toBeDefined());
+      expect(relaySignal!.aborted).toBe(false);
+      // The other tab: its own runner module (stopReceive there cuts only its own requests), the store write, then its message
+      const r = (await payjoinStore().openReceive()).records.find((x) => x.lock.id === "r6")!;
+      const res = await payjoinStore().transitionReceive("r6", r.lock.updatedAt, { state: "ended", endKind: "stopped" });
+      if (res.status !== "ok") throw new Error("write");
+      const tab = otherTab();
+      const lock: ReceiveLock = { ...r.lock, state: "ended", endKind: "stopped", updatedAt: res.updatedAt };
+      tab.post({ type: "rx-state", id: "r6", lock, screen: "ended" });
+      await waitFor(() => expect(relaySignal!.aborted).toBe(true));
+      await waitFor(() => expect(result.current.receives.find((x) => x.lock.id === "r6")?.screen).toBe("ended"));
+      expect(relayPost).toHaveBeenCalledTimes(1);
+      tab.close();
+    });
+
+    it("startReceive on a device that never used Payjoin opens the session, arms the provider and lists it", async () => {
+      const recvCreate = vi.fn(async () => ({ events: ["created"], uri: `bitcoin:${RX_ADDRESS}?pj=x`, expiresAt: Math.floor(T0 / 1000) + 86_400, mailboxHash: "cd".repeat(32) }));
+      const engine = createFakeReceiveEngine({ recvCreate, recvResume: async () => ({ state: "polling", fallbackTxHex: null }), recvNextRequest: () => new Promise(() => {}) });
+      const openReceive = vi.fn(() => payjoinStore().openReceive());
+      const store = { ...payjoinStore(), openReceive } as PayjoinStore;
+      const { result } = renderHook(() => usePayjoinSessions(), {
+        wrapper: wrap(deps({
+          store, loadReceiveEngine: async () => engine, engineVersion: async () => "1", random: () => 0,
+          keys: { order: ["bundled"], get: async () => "AAAA" },
+        })),
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(openReceive).not.toHaveBeenCalled();
+      let id = "";
+      await act(async () => { id = await result.current.startReceive({ walletId: "w1", network: "mainnet", address: RX_ADDRESS }); });
+      expect(recvCreate).toHaveBeenCalledTimes(1);
+      expect(openReceive).toHaveBeenCalled();
+      await waitFor(() => expect(result.current.receives.map((r) => [r.lock.id, r.screen])).toEqual([[id, "connecting"]]));
+      expect(result.current.openCount).toBe(1);
+    });
+
     it("a broadcast the node already has counts as accepted", () => {
       const rejected = (message: string) => ({ kind: "rejected" as const, code: -26, message, reason: "policy" as const });
       expect(receiveBroadcastResult({ kind: "sent", txid: "a", mismatch: false })).toBe("ok");

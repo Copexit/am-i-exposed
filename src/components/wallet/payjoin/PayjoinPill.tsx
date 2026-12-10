@@ -78,7 +78,7 @@ export function PayjoinPill() {
         </button>
       )}
       {openCount > 0 && (
-        <button type="button" data-testid="pj-pill" data-sign={signNeeded || undefined} aria-expanded={several ? menu === "sessions" : undefined}
+        <button type="button" data-testid="pj-pill" aria-expanded={several ? menu === "sessions" : undefined}
           onClick={openOne}
           aria-label={label} title={label}
           className={`${PILL} ${FOCUS} cursor-pointer ${signNeeded ? "border-severity-medium/40 bg-severity-medium/10 text-severity-medium" : "border-bitcoin/40 bg-bitcoin/10 text-bitcoin"}`}>

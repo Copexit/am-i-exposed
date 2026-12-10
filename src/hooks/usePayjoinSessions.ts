@@ -190,7 +190,10 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
       on.set(m.id, { lock: m.lock, screen: m.screen });
     } else if (m.type === "rx-state") {
       // Any tab may write a receive record (Stop, the signed copy): the newest updatedAt wins in the view
-      if (!TERMINAL.includes(m.lock.state)) rxKnown.add(m.id);
+      if (TERMINAL.includes(m.lock.state)) rxKnown.delete(m.id);
+      else rxKnown.add(m.id);
+      // A Stop written in another tab: the request this tab's runner has in flight is cut now, not after it returns
+      if (m.lock.endKind === "stopped" && runners.has(m.id)) void rxRunnerMod().then((r) => r.cutReceive(m.id));
       on.set(m.id, { lock: m.lock, screen: m.screen });
     } else {
       known.delete(m.id);

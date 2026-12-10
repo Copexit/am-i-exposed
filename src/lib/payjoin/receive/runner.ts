@@ -173,6 +173,12 @@ const inflight = new Map<string, AbortController>();
 /** Ends the running session's current sleep. */
 export const wakeReceive = (id: string) => wakers.get(id)?.();
 
+/** After a Stop (written here or in another tab): the request in flight is cut, then the runner wakes to read it. */
+export function cutReceive(id: string): void {
+  inflight.get(id)?.abort();
+  wakeReceive(id);
+}
+
 function nap(id: string, deps: ReceiveDeps, ms: number, signal: AbortSignal): Promise<void> {
   return new Promise<void>((resolve) => {
     const done = () => {
@@ -231,8 +237,7 @@ export async function startReceive(
 export async function stopReceive(id: string, deps: Pick<ReceiveDeps, "store" | "onChange" | "now">): Promise<ReceiveRecord | null> {
   const r = await commit(deps, id, null, { t: "stop" }, deps.now());
   // A long poll or post in flight is cut: nothing more leaves after a Stop
-  inflight.get(id)?.abort();
-  wakeReceive(id);
+  cutReceive(id);
   return r === "seen" ? null : r;
 }
 

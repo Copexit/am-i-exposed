@@ -4660,7 +4660,7 @@
   "wallet.payjoin.pill": "Payjoin w toku ({{n}})",
   "wallet.payjoin.pillPaying": "Płacisz {{amount}} sats",
   "wallet.payjoin.pillReceiving": "Odbierasz {{amount}} sats",
-  "wallet.payjoin.pillReceivingAny": "Odbieranie",
+  "wallet.payjoin.pillReceivingAny": "Odbierasz",
   "wallet.payjoin.pillSign": "Wymagany podpis",
   "wallet.payjoin.unreadableHelp": "Część zapisanej płatności Payjoin jest nieczytelna na tym urządzeniu.",
   "wallet.payjoin.discard": "Odrzuć ten zapis",
