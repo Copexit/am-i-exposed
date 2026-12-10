@@ -159,6 +159,16 @@ describe("Payjoin entry", () => {
     expect(screen.queryByText("This recipient accepts Payjoin.")).toBeNull();
   });
 
+  it("a scanned plain BIP21 URI fills the address and the amount, with no Payjoin banner", async () => {
+    const { field } = setup();
+    h.qrText = `bitcoin:${addr(9)}?amount=0.0007`;
+    fireEvent.click(screen.getByTestId("scan-qr"));
+    fireEvent.click(await screen.findByText("fake-scan"));
+    expect(field.value).toBe(addr(9));
+    expect((screen.getByLabelText("Amount (sats)") as HTMLInputElement).value).toBe("70000");
+    expect(screen.queryByText("This recipient accepts Payjoin.")).toBeNull();
+  });
+
   it.each([
     ["v1-only", () => { h.engine = createFakeEngine({ parseUri: async () => parsed({ version: "v1", expiresAt: null, mailboxIdHash: null }) }); }, "p2wpkh", "This Payjoin version is not supported; you can pay normally."],
     ["expired", () => { h.engine = createFakeEngine({ parseUri: async () => parsed({ expiresAt: Math.floor(Date.now() / 1000) - 10 }) }); }, "p2wpkh", "This Payjoin request has expired; you can pay normally."],
