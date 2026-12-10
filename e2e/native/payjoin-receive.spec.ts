@@ -173,7 +173,12 @@ async function setup(page: Page, f: ReturnType<typeof fakeReceiver>): Promise<Na
         return r.fulfill({ status: 200, contentType: "message/ohttp-res", body: Buffer.from("ohttp response") });
       });
       // Every request the "Rust side" gets, for the leak checks (registered last, so it runs first)
-      await p.route(() => true, (r) => { urls.push(`${r.request().url()} ${r.request().postData() ?? ""}`); return r.fallback(); });
+      // OHTTP bodies are encrypted bytes, where /pj=/ can match by chance: only text bodies are kept
+      await p.route(() => true, (r) => {
+        const q = r.request();
+        urls.push(`${q.url()} ${q.headers()["content-type"]?.startsWith("message/ohttp") ? "" : q.postData() ?? ""}`);
+        return r.fallback();
+      });
     },
   });
   return { get chain() { return chain!; }, urls, relayHosts, hwCalls, pageRequests };

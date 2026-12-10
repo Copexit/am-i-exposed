@@ -47,7 +47,8 @@ const test = base.extend<{ watch: Watch }>({
     const w: Watch = { requests: [], urls: [], started: null, quiet: null, chain: null };
     watchContext(context, w);
     await use(w);
-    const text = (r: Request) => `${r.url()} ${r.postData() ?? ""}`;
+    // OHTTP bodies are encrypted bytes, where /pj=/ can match by chance: only text bodies are searched
+    const text = (r: Request) => `${r.url()} ${r.headers()["content-type"]?.startsWith("message/ohttp") ? "" : r.postData() ?? ""}`;
     const host = (r: Request) => new URL(r.url()).host;
     // No request carries the xpub, a derivation path or the payment request
     expect(w.requests.filter((r) => { const s = text(r); return s.includes(XPUB) || /86['h]\/0['h]\/0['h]/.test(s) || /pj=/i.test(s); }).map((r) => r.url())).toEqual([]);
