@@ -12,6 +12,7 @@ const eslintConfig = defineConfig([
     "out/**",
     "out-videos/**",
     "out-native/**",
+    "out-payjoin/**",
     "build/**",
     "coverage/**",
     "next-env.d.ts",

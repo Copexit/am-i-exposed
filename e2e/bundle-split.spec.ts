@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mockMempoolApi } from "./helpers/mock-api";
+import { DESCRIPTOR, mockWallet } from "./helpers/test-wallet";
 
 // Export names Turbopack keeps in engine chunks (heuristics pipeline, entity/OFAC data).
 const ENGINE_MARKERS = ["applyCrossHeuristicRules", "analyzeAddress", "loadEntityFilter", "checkOfac"];
@@ -35,3 +36,58 @@ for (const route of ["/about/", "/faq/"]) {
     expect(await engineChunksLoaded(page, route)).toEqual([]);
   });
 }
+
+/**
+ * Payjoin loads only when a v2 `pj` URI is entered in a loaded wallet, or at start-up when an
+ * open session exists: the home page, a tx scan and a wallet scan without one load no worker,
+ * no WASM and not the engine facade (`loadPayjoinEngine`).
+ */
+async function payjoinLoaded(page: Page, go: () => Promise<void>): Promise<string[]> {
+  const offenders: string[] = [];
+  const pending: Promise<void>[] = [];
+  page.on("request", (req) => {
+    const p = new URL(req.url()).pathname;
+    if (p === "/workers/payjoin.worker.js" || p.startsWith("/wasm/payjoin/")) offenders.push(p);
+  });
+  page.on("response", (res) => {
+    const p = new URL(res.url()).pathname;
+    if (!p.startsWith("/_next/static/") || !p.endsWith(".js")) return;
+    pending.push(res.text().then((body) => { if (body.includes('"loadPayjoinEngine"')) offenders.push(`${p} (loadPayjoinEngine)`); }, () => {}));
+  });
+  await go();
+  await page.waitForTimeout(1500);
+  await Promise.all(pending);
+  return offenders;
+}
+
+test.describe("Payjoin stays out until it is needed", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem("xpub-privacy-ack", "1");
+      localStorage.setItem("analysis-settings", JSON.stringify({ walletGapLimit: 2 }));
+    });
+    await mockMempoolApi(page);
+  });
+
+  test("home page", async ({ page }) => {
+    expect(await payjoinLoaded(page, () => page.goto("/", { waitUntil: "networkidle" }).then(() => {}))).toEqual([]);
+  });
+
+  test("a tx scan", async ({ page }) => {
+    expect(await payjoinLoaded(page, async () => {
+      await page.goto("/#tx=0b6461de422c46a221db99608fcbe0326e4f2325ebf2a47c9faf660ed61ee6a4");
+      await expect(page.getByTestId("score-display")).toBeVisible({ timeout: 15_000 });
+    })).toEqual([]);
+  });
+
+  test("a wallet scan, with the Coin Selection Advisor open", async ({ page }) => {
+    await mockWallet(page);
+    expect(await payjoinLoaded(page, async () => {
+      await page.goto(`/#xpub=${encodeURIComponent(DESCRIPTOR)}`);
+      await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
+      await page.getByRole("button", { name: /Coin Selection Advisor/ }).click();
+      await page.getByTestId("coin-selector").getByLabel("Amount (sats)").fill("50000");
+      await page.getByTestId("coin-selector").getByRole("button", { name: "Suggest selection" }).click();
+    })).toEqual([]);
+  });
+});

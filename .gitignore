@@ -19,6 +19,7 @@
 /out/
 /out-videos/
 /out-native/
+/out-payjoin/
 
 # production
 /build

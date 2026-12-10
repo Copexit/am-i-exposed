@@ -9,7 +9,9 @@
 //!
 //! Control API on 127.0.0.1:3510:
 //!   POST /mode      body `answer` | `delay:<s>` | `never` | `substitute`
-//!   GET  /uri       a fresh mailbox (BIP21 URI) per call
+//!   GET  /uri       a fresh mailbox (BIP21 URI) per call; `/uri?expiry=<secs>`
+//!                   overrides --expiry for that mailbox; in `substitute` mode
+//!                   the URI has no `pjos=0` (set the mode first)
 //!   GET  /original  the last received Original as raw tx hex (404 before one)
 //!   GET  /utxo      the receiver UTXO as mempool.space prevout JSON
 //!
@@ -392,7 +394,12 @@ fn main() {
                     reply_http(&mut stream, 400, "text/plain", "bad mode");
                 }
             }
-            ("GET", "/uri") => {
+            ("GET", p) if p == "/uri" || p.starts_with("/uri?expiry=") => {
+                let expiry = p
+                    .strip_prefix("/uri?expiry=")
+                    .and_then(|s| s.parse().ok())
+                    .map(Duration::from_secs)
+                    .unwrap_or(expiry);
                 let uri = serve_session(
                     directory.clone(),
                     relay.clone(),
@@ -400,6 +407,12 @@ fn main() {
                     expiry,
                     shared.clone(),
                 );
+                // The library writes pjos=0; substitution needs a URI that allows it
+                let uri = if shared.lock().expect("lock").mode == "substitute" {
+                    uri.replace("pjos=0&", "").replace("&pjos=0", "")
+                } else {
+                    uri
+                };
                 reply_http(&mut stream, 200, "text/plain", &uri);
             }
             ("GET", "/original") => match &shared.lock().expect("lock").original {

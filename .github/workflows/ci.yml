@@ -259,12 +259,35 @@ jobs:
 
       - run: npx playwright install --with-deps chromium
 
+      # Payjoin e2e: a local BIP77 stack (payjoin-mailroom at the pinned rev + the
+      # pj-test-receiver bot), both cached in payjoin-send-rs/target
+      - run: sudo apt-get update && sudo apt-get install -y clang
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: payjoin-send-rs
+          key: payjoin-e2e
+
+      - run: bash scripts/payjoin-test-stack.sh check
+        env:
+          BITCOIND_SKIP_DOWNLOAD: "1"
+
+      # A test build relays through the local stack (out-payjoin/, served on 3334)
+      - run: NEXT_PUBLIC_PAYJOIN_TEST=1 pnpm build && mv out out-payjoin
+
       - uses: actions/download-artifact@v4
         with:
           name: build-output
           path: out/
 
       - run: pnpm test:e2e
+
+      - run: pnpm exec playwright test e2e/payjoin-send.spec.ts e2e/bundle-split.spec.ts
+        env:
+          PAYJOIN_E2E: "1"
+          BITCOIND_SKIP_DOWNLOAD: "1"
 
       - uses: actions/upload-artifact@v4
         if: failure()
