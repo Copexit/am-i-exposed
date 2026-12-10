@@ -66,6 +66,10 @@ for port in 3501 3503; do
   wait_port "$port"
 done
 
+# The directory's OHTTP keys (fresh per run) for test builds, in place of the bundled
+# src/lib/payjoin/ohttp-keys.json; gitignored, the e2e serves it as the repo key file
+node "$ROOT/scripts/update-ohttp-keys.mjs" --directory http://localhost:3501 --out "$ROOT/src/lib/payjoin/__tests__/ohttp-keys.local.json" >&2
+
 # Counting proxy: 3502 -> 3503, CORS for the app's origin, GET /__count = relay POSTs so far
 node -e '
 const http = require("http");
