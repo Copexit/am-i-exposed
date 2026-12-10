@@ -170,6 +170,15 @@ const wakers = new Map<string, () => void>();
 /** The relay request in flight per session: a Stop aborts it. */
 const inflight = new Map<string, AbortController>();
 
+/**
+ * Sessions this process moved to posting (submitSigned) and those whose proposal it may have
+ * sent. A posting found at start-up is kept only when this process stored it and sent nothing
+ * yet (a runner restarted after the app was hidden, the signed copy landing first); one from
+ * an earlier process, or after a send, is never re-sent.
+ */
+const signedHere = new Set<string>();
+const proposalSent = new Set<string>();
+
 /** Ends the running session's current sleep. */
 export const wakeReceive = (id: string) => wakers.get(id)?.();
 
@@ -264,6 +273,7 @@ export async function submitSigned(id: string, finalizedB64: string, deps: Recei
     }
   }
   const r = await commit(deps, id, rec, { t: "signed" }, deps.now(), (x) => ({ progress: withEvents(x, evs) }));
+  if (r && r !== "seen" && r.lock.state === "posting") signedHere.add(id);
   wakeReceive(id);
   return r === "seen" ? null : r;
 }
@@ -385,7 +395,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
   /** Before the first cycle: a request is never re-sent after a restart, and a coin spent meanwhile is released. */
   async function startUp(rec: ReceiveRecord): Promise<void> {
     let r: ReceiveRecord | "seen" | null = rec;
-    if (rec.lock.state === "posting") r = await save(rec, { t: "post-failed" });
+    if (rec.lock.state === "posting" && (!signedHere.has(id) || proposalSent.has(id))) r = await save(rec, { t: "post-failed" });
     if (!r || r === "seen") return;
     const reserved = r.lock.reservedOutpoint;
     if (reserved === undefined || TERMINAL.includes(r.lock.state)) return;
@@ -591,6 +601,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     if (ev) { await save(rec, ev); return; }
     const relay = pickReceiveRelay(rec.lock.directory, exclude, deps.random);
     let x: Awaited<ReturnType<typeof exchange>>;
+    proposalSent.add(id);
     try {
       x = await exchange(relay);
     } catch (e) {

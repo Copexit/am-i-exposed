@@ -848,4 +848,33 @@ describe("final review fixes", () => {
     expect((await record()).lock.state).toBe("posted");
     expect(broadcasts(h)).toEqual([]);
   });
+
+  it("Android picker race: a posting this process just stored, nothing sent yet, is posted by the restarted runner", async () => {
+    const id = "rA";
+    const base = receive({ id, state: "sign", ...SIGNING }, { id, events: ["created", "contributed"] });
+    await store.createReceive(base);
+    const s = sim({});
+    const h = harness(() => s.engine, { budget: 6 });
+    // The signed copy lands while the runner is stopped (app hidden by the file picker)
+    expect((await submitSigned(id, "SIGNED", h.deps))!.lock.state).toBe("posting");
+    await runReceive(id, h.deps, h.ctrl.signal);
+    expect(h.posts.filter((u) => u.endsWith("/post"))).toHaveLength(1);
+    expect((await record(id)).lock.state).toBe("posted");
+    expect(broadcasts(h)).toEqual([]);
+  });
+
+  it("a posting whose proposal this process may have sent is never re-sent by the next runner", async () => {
+    const id = "rB";
+    await store.createReceive(receive({ id, state: "sign", ...SIGNING }, { id, events: ["created", "contributed"] }));
+    const s = sim({ posts: Array.from({ length: 20 }, () => ({ outcome: "transient" as const })) });
+    const first = harness(() => s.engine, { budget: 1 });
+    await submitSigned(id, "SIGNED", first.deps);
+    await runReceive(id, first.deps, first.ctrl.signal);
+    expect(first.posts.filter((u) => u.endsWith("/post")).length).toBeGreaterThan(0);
+    expect((await record(id)).lock.state).toBe("posting");
+    const second = harness(() => s.engine, { budget: 3 });
+    await runReceive(id, second.deps, second.ctrl.signal);
+    expect(second.posts.filter((u) => u.endsWith("/post"))).toEqual([]);
+    expect((await record(id)).lock.fallbackWhy).toBe("post-failed");
+  });
 });
