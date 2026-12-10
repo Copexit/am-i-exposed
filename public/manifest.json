@@ -1,7 +1,7 @@
 {
   "name": "am-i.exposed - Bitcoin Privacy Scanner",
   "short_name": "am-i.exposed",
-  "description": "The Bitcoin privacy scanner you were afraid to run. Paste a Bitcoin address or transaction ID. Get a privacy score.",
+  "description": "The Bitcoin privacy scanner you were afraid to run. Paste a Bitcoin address, transaction ID or xpub. Get a privacy score, or use it as a watch-only wallet.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

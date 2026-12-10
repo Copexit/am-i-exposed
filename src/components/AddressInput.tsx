@@ -138,7 +138,7 @@ export function AddressInput({ onSubmit, isLoading, inputRef: externalRef, place
     }
   };
 
-  const placeholder = placeholderOverride ?? t("home.placeholder", { defaultValue: "Address, txid, xpub, PSBT or raw tx" });
+  const placeholder = placeholderOverride ?? t("home.placeholder", { defaultValue: "Address, txid, xpub, descriptor, PSBT or raw tx" });
   const buttonLabel = t("input.buttonScan", { defaultValue: "Scan" });
 
   return (
@@ -224,7 +224,7 @@ export function AddressInput({ onSubmit, isLoading, inputRef: externalRef, place
           />
         </div>
         <div data-testid="input-actions" className="absolute right-3 top-1/2 -translate-y-1/2 z-10 flex items-center gap-1">
-          <InputExtras onPayload={submit} onError={setError} />
+          <InputExtras wallet onPayload={submit} onError={setError} />
           {isLoading ? (
             <Spinner />
           ) : (
