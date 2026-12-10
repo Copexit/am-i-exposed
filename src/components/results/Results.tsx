@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useMemo, useState, lazy, Suspense } from "react";
+import type { ScanOptions } from "@/lib/analysis/detect-input";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft } from "lucide-react";
@@ -56,7 +57,7 @@ export interface ResultsProps {
   addressUtxos?: MempoolUtxo[] | null;
   txBreakdown: TxAnalysisResult[] | null;
   preSendResult?: PreSendResult | null;
-  onScan: (input: string) => void;
+  onScan: (input: string, opts?: ScanOptions) => void;
   onBack: () => void;
   durationMs?: number | null;
   usdPrice?: number | null;
@@ -191,6 +192,7 @@ export function Results(props: ResultsProps) {
         <div className="grid gap-10 xl:grid-cols-[minmax(0,8fr)_minmax(0,4fr)] items-start">
           <div className="min-w-0 space-y-10">
             <EvidencePanel
+              key={txData?.txid ?? query}
               inputType={inputType}
               vm={vm}
               result={result}

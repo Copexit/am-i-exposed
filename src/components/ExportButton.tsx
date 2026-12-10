@@ -9,6 +9,7 @@ import { TX_BASE_SCORE, ADDRESS_BASE_SCORE } from "@/lib/scoring/score";
 import { ACTION_BTN_CLASS } from "@/lib/constants";
 import type { ScoringResult } from "@/lib/types";
 import { useNetwork } from "@/context/NetworkContext";
+import { withoutPj } from "@/lib/view/payjoin-claim";
 import { shareUrl as buildShareUrl } from "@/lib/share-url";
 
 interface ExportButtonProps {
@@ -31,7 +32,8 @@ export function ExportButton({ targetId, query, result, inputType }: ExportButto
 
   const handleExport = useCallback(async () => {
     try {
-      const url = publicOrigin() + window.location.pathname + window.location.search + window.location.hash;
+      const hash = withoutPj(window.location.hash.slice(1));
+      const url = publicOrigin() + window.location.pathname + window.location.search + (hash ? "#" + hash : "");
       const lines: string[] = [];
 
       lines.push("═══════════════════════════════════════");

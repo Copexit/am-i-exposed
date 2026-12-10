@@ -5,9 +5,9 @@ import { ArrowRight, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNetwork } from "@/context/NetworkContext";
 import { InputExtras, useFileDrop } from "@/components/InputExtras";
-import { detectInputType, cleanInput } from "@/lib/analysis/detect-input";
+import { detectInputType, cleanInput, payjoinOptsFor, type ScanOptions } from "@/lib/analysis/detect-input";
 
-export function InlineSearchBar({ onScan, initialValue }: { onScan: (input: string) => void; initialValue?: string }) {
+export function InlineSearchBar({ onScan, initialValue }: { onScan: (input: string, opts?: ScanOptions) => void; initialValue?: string }) {
   const { t } = useTranslation();
   const { network } = useNetwork();
   const [value, setValue] = useState(initialValue ?? "");
@@ -29,7 +29,7 @@ export function InlineSearchBar({ onScan, initialValue }: { onScan: (input: stri
       return false;
     }
     setError(null);
-    onScan(cleaned);
+    onScan(cleaned, payjoinOptsFor(raw, cleaned));
     return true;
   }, [network, onScan, t]);
 

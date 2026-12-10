@@ -50,3 +50,22 @@ describe("useScanner.handleBroadcastSuccess", () => {
     expect(m.analyze).toHaveBeenCalledWith(TXID, { awaitIndexing: true });
   });
 });
+
+describe("useScanner.handleSubmit payjoin claim", () => {
+  it("writes pj next to the txid", () => {
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.handleSubmit(TXID, { pj: "1:sr:rs" }); });
+    expect(m.setHash).toHaveBeenCalledWith(`tx=${TXID}&pj=1:sr:rs`);
+  });
+  it("percent-encodes anything that is not a plain claim", () => {
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.handleSubmit(TXID, { pj: "a&b=c" }); });
+    expect(m.setHash).toHaveBeenCalledWith(`tx=${TXID}&pj=a%26b%3Dc`);
+  });
+  it("a new scan without pj drops it", () => {
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.handleSubmit(TXID, { pj: "1:sr:rs" }); });
+    act(() => { result.current.handleSubmit("c".repeat(64)); });
+    expect(m.setHash).toHaveBeenLastCalledWith(`tx=${"c".repeat(64)}`);
+  });
+});

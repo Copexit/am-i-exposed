@@ -7,6 +7,10 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ## [Unreleased]
 
+### Added
+
+- **Payjoin view.** Open a Bull Bitcoin explorer link or a `#tx=..&pj=..` link to switch between the clear view and what everyone else sees. The ownership claim stays in the link's `#` part: it is never sent anywhere, never stored and never changes the score.
+
 ## [0.45.0] - 2026-12-09
 
 ### Added

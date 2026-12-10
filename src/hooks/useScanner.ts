@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useAnalysis } from "@/hooks/useAnalysis";
 import { useWalletAnalysis } from "@/hooks/useWalletAnalysis";
 import { isXpubOrDescriptor, parseAndDerive } from "@/lib/bitcoin/descriptor";
-import { detectInputType } from "@/lib/analysis/detect-input";
+import { detectInputType, type ScanOptions } from "@/lib/analysis/detect-input";
 import { useNetwork } from "@/context/NetworkContext";
 import { useRecentScans } from "@/hooks/useRecentScans";
 import { useBookmarks } from "@/hooks/useBookmarks";
@@ -155,7 +155,7 @@ export function useScanner() {
     if (window.location.hash.startsWith("#xpub=")) setHash("", { replace: true });
   }, []);
 
-  const handleSubmit = useCallback((submitted: string) => {
+  const handleSubmit = useCallback((submitted: string, opts?: ScanOptions) => {
     // A placeholder is never scanned or sent: its key comes from the vault, after the password if needed
     let input = submitted;
     if (isPlaceholder(submitted)) {
@@ -173,7 +173,9 @@ export function useScanner() {
     const kind = detectInputType(input, network);
     if (kind === "psbt" || kind === "rawtx") { wallet.reset(); void analyze(input); return; }
     const prefix = input.length === 64 ? "tx" : "addr";
-    const newHash = `${prefix}=${encodeURIComponent(input)}`;
+    let newHash = `${prefix}=${encodeURIComponent(input)}`;
+    // The claim is kept readable (1:sr:rs), anything else stays safe
+    if (prefix === "tx" && opts?.pj) newHash += `&pj=${encodeURIComponent(opts.pj).replace(/%3A/gi, ":")}`;
     const oldHash = window.location.hash.slice(1);
     setHash(newHash);
     // Fire-and-forget: the callee catches its own errors.

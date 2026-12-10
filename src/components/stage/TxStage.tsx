@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { animate, useReducedMotion, type AnimationPlaybackControls } from "motion/react";
 import { Eye, Link2, Maximize2, X } from "lucide-react";
 import { useFullscreen } from "@/hooks/useFullscreen";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
@@ -12,11 +13,13 @@ import { buildBoltzmannLookup, type BoltzmannLookup } from "@/components/viz/bui
 import type { MempoolTransaction, MempoolOutspend } from "@/lib/api/types";
 import type { BoltzmannWorkerResult } from "@/lib/analysis/boltzmann-pool";
 import type { ResultViewModel } from "@/lib/view/tx-view-model";
+import type { PayjoinClaim, PayjoinView } from "@/lib/view/payjoin-claim";
 import { buildStageRows, groupsTiers, type StageSide } from "./stage-layout";
 import { buildAnalystReadings, type TxReadings } from "./analyst";
 import { StageContext, type StageCtx } from "./StageContext";
 import { StageDiagram } from "./StageDiagram";
 import { AnalystSummary, LinkLegend } from "./StageNotes";
+import { PayjoinViewSwitch } from "./PayjoinViewSwitch";
 
 export interface TxStageProps {
   tx: MempoolTransaction;
@@ -30,6 +33,11 @@ export interface TxStageProps {
   onTxClick?: (txid: string) => void;
   highlightFindingId?: string | null;
   reveal?: { isRevealed: (findingId: string) => boolean; playing: boolean };
+  /**
+   * A Payjoin ownership claim from the link: it replaces the Analyst view toggle.
+   * "clear" draws the party overlay, "outsider" the Analyst view.
+   */
+  payjoin?: { claim: PayjoinClaim; view: PayjoinView; onViewChange: (v: PayjoinView) => void } | null;
 }
 
 /** Rows per side before the rest collapses into a "more" row. */
@@ -43,7 +51,7 @@ const STACK_BELOW = 640;
  * Spend status comes from vm.io, or from `outspends` when the view model was
  * built before they arrived.
  */
-export function TxStage({ tx, vm, outspends, usdPrice, boltzmannResult, onAddressClick, onFindingClick, onTxClick, highlightFindingId = null, reveal }: TxStageProps) {
+export function TxStage({ tx, vm, outspends, usdPrice, boltzmannResult, onAddressClick, onFindingClick, onTxClick, highlightFindingId = null, reveal, payjoin = null }: TxStageProps) {
   const { t } = useTranslation();
   const [linkMode, setLinkMode] = useState(false);
   const [analyst, setAnalyst] = useState(false);
@@ -55,7 +63,9 @@ export function TxStage({ tx, vm, outspends, usdPrice, boltzmannResult, onAddres
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
 
   const lookup = useMemo(() => buildBoltzmannLookup(boltzmannResult, true, tx), [boltzmannResult, tx]);
-  const readings = useMemo(() => (analyst ? buildAnalystReadings(vm) : null), [analyst, vm]);
+  const analystOn = payjoin ? payjoin.view === "outsider" : analyst;
+  const parties = payjoin?.view === "clear" ? payjoin.claim : null;
+  const readings = useMemo(() => (analystOn ? buildAnalystReadings(vm) : null), [analystOn, vm]);
   const byId = useMemo(() => new Map(vm.all.map((f) => [f.id as string, f])), [vm.all]);
   const isRevealed = reveal?.isRevealed;
 
@@ -83,16 +93,18 @@ export function TxStage({ tx, vm, outspends, usdPrice, boltzmannResult, onAddres
           {t("stage.linkability", { defaultValue: "Linkability" })}
         </Toggle>
       )}
-      <Toggle pressed={analyst} onClick={() => setAnalyst((v) => !v)} icon={<Eye size={13} aria-hidden="true" />}>
-        {t("stage.analystView", { defaultValue: "Analyst view" })}
-      </Toggle>
+      {!payjoin && (
+        <Toggle pressed={analyst} onClick={() => setAnalyst((v) => !v)} icon={<Eye size={13} aria-hidden="true" />}>
+          {t("stage.analystView", { defaultValue: "Analyst view" })}
+        </Toggle>
+      )}
     </div>
   );
 
   if (!vm.io) return null;
   const body = (forceAll: boolean) => (
     <StageBody
-      tx={tx} vm={vm} outspends={outspends} usdPrice={usdPrice} lookup={lookup} linkMode={linkMode} readings={readings}
+      tx={tx} vm={vm} outspends={outspends} usdPrice={usdPrice} lookup={lookup} linkMode={linkMode} readings={readings} parties={parties}
       open={forceAll ? { input: true, output: true } : open} setOpen={setOpen} scroll={!forceAll}
       individual={individual} setIndividual={setIndividual}
       onAddressClick={onAddressClick}
@@ -121,7 +133,11 @@ export function TxStage({ tx, vm, outspends, usdPrice, boltzmannResult, onAddres
       </section>
 
       {full && (
-        <FullscreenStage title={title} toggles={toggles} onClose={collapse}>
+        <FullscreenStage
+          title={title}
+          toggles={payjoin ? <><PayjoinViewSwitch view={payjoin.view} onChange={payjoin.onViewChange} />{toggles}</> : toggles}
+          onClose={collapse}
+        >
           {body(true)}
         </FullscreenStage>
       )}
@@ -163,6 +179,8 @@ interface StageBodyProps {
   lookup: BoltzmannLookup | null;
   linkMode: boolean;
   readings: TxReadings | null;
+  /** Claimed owners, drawn only in the Payjoin clear view. */
+  parties: PayjoinClaim | null;
   open: Record<StageSide, boolean>;
   setOpen: React.Dispatch<React.SetStateAction<Record<StageSide, boolean>>>;
   /** Equal CoinJoin outputs listed one by one instead of as tiers. */
@@ -173,7 +191,7 @@ interface StageBodyProps {
   onAddressClick?: (address: string) => void;
 }
 
-function StageBody({ tx, vm, outspends, usdPrice, lookup, linkMode, readings, open, setOpen, individual, setIndividual, scroll, onAddressClick }: StageBodyProps) {
+function StageBody({ tx, vm, outspends, usdPrice, lookup, linkMode, readings, parties, open, setOpen, individual, setIndividual, scroll, onAddressClick }: StageBodyProps) {
   const { t, i18n } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -198,37 +216,102 @@ function StageBody({ tx, vm, outspends, usdPrice, lookup, linkMode, readings, op
   const onShowMore = useCallback((side: StageSide) => setOpen((o) => ({ ...o, [side]: true })), [setOpen]);
   const tall = scroll && Math.max(inRows.length, outRows.length) > 14;
   const lang = i18n.language;
+  const { scope, inner } = useViewHeight(`${!!readings}|${!!parties}`);
 
   return (
     <div ref={ref} className="px-1 pb-3 sm:px-2">
-      {readings && <AnalystSummary readings={readings} hasLookup={!!lookup} />}
-      {linkMode && lookup && <LinkLegend timedOut={lookup.timedOut} />}
-      {width > 0 && (
-        <div className={tall ? "max-h-[72vh] overflow-y-auto overscroll-contain" : ""}>
-          <StageDiagram
-            tx={tx} inRows={inRows} outRows={outRows} stacked={width < STACK_BELOW} usdPrice={usdPrice}
-            lookup={lookup} linkMode={linkMode} readings={readings} onAddressClick={onAddressClick} onShowMore={onShowMore}
-          />
+      <div ref={scope}>
+        <div ref={inner} className="flow-root">
+          {readings && <AnalystSummary readings={readings} hasLookup={!!lookup} />}
+          {linkMode && lookup && <LinkLegend timedOut={lookup.timedOut} />}
+          {width > 0 && (
+            <div className={tall ? "max-h-[72vh] overflow-y-auto overscroll-contain" : ""}>
+              <StageDiagram
+                tx={tx} inRows={inRows} outRows={outRows} stacked={width < STACK_BELOW} usdPrice={usdPrice}
+                lookup={lookup} linkMode={linkMode} readings={readings} parties={parties} onAddressClick={onAddressClick} onShowMore={onShowMore}
+              />
+            </div>
+          )}
+          <footer className="mt-3 mx-3 pt-3 border-t border-hairline flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-muted">
+            <span className="num">{t("stage.fee", { amount: formatSats(tx.fee, lang), defaultValue: "fee {{amount}}" })}</span>
+            <span className="num">{t("stage.feeRate", { rate: calcFeeRate(tx), defaultValue: "{{rate}} sat/vB" })}</span>
+            <span className="num">{t("stage.vsize", { vsize: calcVsize(tx.weight).toLocaleString(lang), defaultValue: "{{vsize}} vB" })}</span>
+            <span className="num">{t("stage.weight", { weight: tx.weight.toLocaleString(lang), defaultValue: "{{weight}} WU" })}</span>
+            <span className="flex-1" />
+            {grouped && outRows.some((r) => r.kind === "tier") && (
+              <FooterButton onClick={() => { setIndividual(true); onShowMore("output"); }}>{t("stage.showIndividual", { defaultValue: "Show individual outputs" })}</FooterButton>
+            )}
+            {vm.isCoinJoin && individual && !linkMode && (
+              <FooterButton onClick={() => setIndividual(false)}>{t("stage.showGrouped", { defaultValue: "Group equal outputs" })}</FooterButton>
+            )}
+            {scroll && (open.input || open.output) && (
+              <FooterButton onClick={() => { setOpen({ input: false, output: false }); setIndividual(false); }}>{t("stage.collapse", { defaultValue: "Collapse" })}</FooterButton>
+            )}
+          </footer>
         </div>
-      )}
-      <footer className="mt-3 mx-3 pt-3 border-t border-hairline flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-muted">
-        <span className="num">{t("stage.fee", { amount: formatSats(tx.fee, lang), defaultValue: "fee {{amount}}" })}</span>
-        <span className="num">{t("stage.feeRate", { rate: calcFeeRate(tx), defaultValue: "{{rate}} sat/vB" })}</span>
-        <span className="num">{t("stage.vsize", { vsize: calcVsize(tx.weight).toLocaleString(lang), defaultValue: "{{vsize}} vB" })}</span>
-        <span className="num">{t("stage.weight", { weight: tx.weight.toLocaleString(lang), defaultValue: "{{weight}} WU" })}</span>
-        <span className="flex-1" />
-        {grouped && outRows.some((r) => r.kind === "tier") && (
-          <FooterButton onClick={() => { setIndividual(true); onShowMore("output"); }}>{t("stage.showIndividual", { defaultValue: "Show individual outputs" })}</FooterButton>
-        )}
-        {vm.isCoinJoin && individual && !linkMode && (
-          <FooterButton onClick={() => setIndividual(false)}>{t("stage.showGrouped", { defaultValue: "Group equal outputs" })}</FooterButton>
-        )}
-        {scroll && (open.input || open.output) && (
-          <FooterButton onClick={() => { setOpen({ input: false, output: false }); setIndividual(false); }}>{t("stage.collapse", { defaultValue: "Collapse" })}</FooterButton>
-        )}
-      </footer>
+      </div>
     </div>
   );
+}
+
+/**
+ * Eases the stage's height when the view changes (Analyst, Payjoin parties).
+ * The content inside renders at its final size at once, so port and ribbon measurement
+ * sees one change; only the outer clip height animates. Height is auto at rest and
+ * overflow hidden only while animating; first render and resizes are not animated.
+ */
+function useViewHeight(viewKey: string) {
+  const scope = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const reduce = useReducedMotion();
+  const lastH = useRef(0);
+  const running = useRef<AnimationPlaybackControls | null>(null);
+  const first = useRef(true);
+
+  const run = useCallback((to: number) => {
+    const outer = scope.current;
+    if (!outer) return;
+    // Mid-animation the outer box holds an inline height: start from where it is now.
+    const from = outer.style.height ? outer.getBoundingClientRect().height : lastH.current;
+    running.current?.stop();
+    lastH.current = to;
+    if (Math.abs(from - to) < 1) { outer.style.height = ""; outer.style.overflow = ""; running.current = null; return; }
+    outer.style.height = `${from}px`;
+    outer.style.overflow = "hidden";
+    const a = animate(outer, { height: to }, { duration: 0.45, ease: [0.22, 1, 0.36, 1] });
+    running.current = a;
+    void a.then(() => {
+      if (running.current !== a) return;
+      running.current = null;
+      outer.style.height = "";
+      outer.style.overflow = "";
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const h = el.getBoundingClientRect().height;
+      // A late size change while easing (fonts, lazy rows) retargets; otherwise just record it.
+      if (!running.current) lastH.current = h;
+      else if (Math.abs(h - lastH.current) >= 1) run(h);
+    });
+    ro.observe(el);
+    lastH.current = el.getBoundingClientRect().height;
+    return () => { ro.disconnect(); running.current?.stop(); };
+  }, [run]);
+
+  useLayoutEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const el = inner.current;
+    if (!el) return;
+    const to = el.getBoundingClientRect().height;
+    if (reduce) { lastH.current = to; return; }
+    run(to);
+  }, [viewKey, reduce, run]);
+
+  return { scope, inner };
 }
 
 function FooterButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {

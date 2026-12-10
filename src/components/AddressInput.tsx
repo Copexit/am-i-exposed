@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { motion, useMotionValue, useSpring } from "motion/react";
 import { ArrowRight } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
-import { detectInputType, cleanInput } from "@/lib/analysis/detect-input";
+import { detectInputType, cleanInput, payjoinOptsFor, type ScanOptions } from "@/lib/analysis/detect-input";
 import { useAddressAutocomplete } from "@/hooks/useAddressAutocomplete";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import { useTheme } from "@/hooks/useTheme";
@@ -38,7 +38,7 @@ function InputTypeHint({ value, network }: { value: string; network: BitcoinNetw
 }
 
 interface AddressInputProps {
-  onSubmit: (input: string) => void;
+  onSubmit: (input: string, opts?: ScanOptions) => void;
   isLoading: boolean;
   inputRef?: React.RefObject<HTMLInputElement | null>;
   /** Placeholder override (e.g. a shorter one that fits a phone). */
@@ -86,8 +86,13 @@ export function AddressInput({ onSubmit, isLoading, inputRef: externalRef, place
     magnetY.set(0);
   }, [magnetX, magnetY]);
 
+  // One-shot claim from a pasted link; the paste timer submits the cleaned txid, not the link
+  const pendingPj = useRef<ScanOptions | undefined>(undefined);
+
   const submit = useCallback(
     (raw: string) => {
+      const opts = pendingPj.current ?? payjoinOptsFor(raw, cleanInput(raw));
+      pendingPj.current = undefined;
       const cleaned = cleanInput(raw);
       if (!cleaned) return;
       const type = detectInputType(cleaned, network);
@@ -99,7 +104,7 @@ export function AddressInput({ onSubmit, isLoading, inputRef: externalRef, place
       }
       setError(null);
       setValue(cleaned);
-      onSubmit(cleaned);
+      onSubmit(cleaned, opts);
     },
     [onSubmit, network, t],
   );
@@ -116,9 +121,11 @@ export function AddressInput({ onSubmit, isLoading, inputRef: externalRef, place
     if (pasted) {
       const cleaned = cleanInput(pasted.trim());
       if (!cleaned) return;
+      const claim = payjoinOptsFor(pasted, cleaned);
       const type = detectInputType(cleaned, network);
       if (type !== "invalid") {
         e.preventDefault();
+        pendingPj.current = claim;
         setValue(cleaned);
         closeSuggestions();
         setPasteSuccess(true);
@@ -173,6 +180,7 @@ export function AddressInput({ onSubmit, isLoading, inputRef: externalRef, place
             onChange={(e) => {
               const v = e.target.value;
               setValue(v);
+              pendingPj.current = undefined;
               setError(null);
               fetchSuggestions(v);
               // Cancel any pending paste-to-submit timer if user edits the input

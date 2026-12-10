@@ -46,6 +46,8 @@ export const DARK_COLORS = {
   bitcoinText: "#f7931a",
   bitcoinDisplay: "#f7931a",
   surfaceFloat: "#17171b",
+  partyA: "#d68af0",
+  partyB: "#34cfd9",
 } as const;
 
 /** Light theme overrides (`html[data-theme="light"]`), applied over DARK_COLORS. */
@@ -72,6 +74,8 @@ export const LIGHT_COLORS = {
   severityMedium: "#8f5606",
   severityLow: "#1d56d8",
   severityGood: "#12703a",
+  partyA: "#9b30c8",
+  partyB: "#0b7a87",
   fillCritical: "#ef4444",
   fillHigh: "#ea580c",
   fillMedium: "#b07b00",

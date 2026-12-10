@@ -3,7 +3,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { probColor } from "@/components/viz/shared/linkabilityColors";
 import type { BoltzmannLookup } from "@/components/viz/buildFlowGraph";
+import type { Party } from "@/lib/view/payjoin-claim";
 import { layoutVerticalFlow, type StageRow as Row } from "./stage-layout";
+import { PARTY_EASE, PARTY_VAR } from "./PayjoinViewSwitch";
 
 const H = 132;
 const BAR = 5;
@@ -12,6 +14,10 @@ interface VerticalFlowBandProps {
   inRows: Row[];
   outRows: Row[];
   tones: Map<string, { color: string; toned: boolean }>;
+  /** Claimed owner per row key (kept after leaving the clear view so it can fade out). */
+  parties: Map<string, Party | null> | null;
+  /** Payjoin clear view: party colors drawn over the tones. */
+  partyOn: boolean;
   /** Linkability mode with real Boltzmann probabilities. */
   lookup: BoltzmannLookup | null;
   linkMode: boolean;
@@ -26,7 +32,7 @@ interface VerticalFlowBandProps {
  * value ribbons meeting in the middle, or Boltzmann links in linkability mode.
  * Tapping a segment highlights its row and flow.
  */
-export function VerticalFlowBand({ inRows, outRows, tones, lookup, linkMode, activeKey, hotKeys, onActivate }: VerticalFlowBandProps) {
+export function VerticalFlowBand({ inRows, outRows, tones, parties, partyOn, lookup, linkMode, activeKey, hotKeys, onActivate }: VerticalFlowBandProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -69,8 +75,24 @@ export function VerticalFlowBand({ inRows, outRows, tones, lookup, linkMode, act
           <g transform={`translate(0 ${BAR})`}>
             {!linkMode && flow.ribbons.map((r) => {
               const tone = tones.get(r.key)!;
+              const party = parties?.get(r.key) ?? null;
               const op = dimAll ? (lit(r.key) ? 0.8 : 0.08) : tone.toned ? 0.45 : 0.26;
-              return <path key={r.key} d={r.d} style={{ fill: tone.color, fillOpacity: op, transition: "fill-opacity 150ms ease-out" }} />;
+              return (
+                <g key={r.key}>
+                  <path
+                    d={r.d}
+                    className={partyOn && party ? "opacity-0 print:opacity-100" : ""}
+                    style={{ fill: tone.color, fillOpacity: op, transition: `fill-opacity 150ms ease-out, opacity ${PARTY_EASE}` }}
+                  />
+                  {party && (
+                    <path
+                      d={r.d}
+                      className="print:hidden"
+                      style={{ fill: PARTY_VAR[party], fillOpacity: dimAll ? (lit(r.key) ? 0.85 : 0.08) : 0.55, opacity: partyOn ? 1 : 0, transition: `fill-opacity 150ms ease-out, opacity ${PARTY_EASE}` }}
+                    />
+                  )}
+                </g>
+              );
             })}
             {!linkMode && (
               <rect x={flow.junction.x0} y={flow.junction.y - 2} width={flow.junction.x1 - flow.junction.x0} height={4} rx={2} style={{ fill: "var(--foreground)", fillOpacity: 0.55 }} />
@@ -91,18 +113,26 @@ export function VerticalFlowBand({ inRows, outRows, tones, lookup, linkMode, act
           </g>
           {flow.ribbons.map((r) => {
             const tone = tones.get(r.key)!;
+            const party = partyOn ? parties?.get(r.key) ?? null : null;
             const y = r.side === "input" ? 0 : H - BAR;
+            const bar = { x: r.bar[0], y, width: Math.max(1, r.bar[1] - r.bar[0]), height: BAR, rx: 1.5 };
+            const fillOpacity = dimAll && !lit(r.key) ? 0.25 : 0.9;
             return (
-              <rect
-                key={`bar-${r.key}`}
-                x={r.bar[0]}
-                y={y}
-                width={Math.max(1, r.bar[1] - r.bar[0])}
-                height={BAR}
-                rx={1.5}
-                onClick={() => onActivate(activeKey === r.key ? null : r.key)}
-                style={{ fill: tone.toned ? tone.color : "var(--muted)", fillOpacity: dimAll && !lit(r.key) ? 0.25 : 0.9, cursor: "pointer" }}
-              />
+              <g key={`bar-${r.key}`}>
+                <rect
+                  {...bar}
+                  onClick={() => onActivate(activeKey === r.key ? null : r.key)}
+                  className={party ? "opacity-0 print:opacity-100" : ""}
+                  style={{ fill: tone.toned ? tone.color : "var(--muted)", fillOpacity, cursor: "pointer", transition: `opacity ${PARTY_EASE}` }}
+                />
+                {parties && (
+                  <rect
+                    {...bar}
+                    className="print:hidden pointer-events-none"
+                    style={{ fill: party ? PARTY_VAR[party] : "transparent", fillOpacity: dimAll && !lit(r.key) ? 0.25 : 1, transition: `fill ${PARTY_EASE}` }}
+                  />
+                )}
+              </g>
             );
           })}
         </svg>
