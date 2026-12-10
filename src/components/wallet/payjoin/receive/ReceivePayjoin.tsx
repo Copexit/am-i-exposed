@@ -15,6 +15,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { SignerQuestion } from "../SignerQuestion";
 import { when } from "../ui";
 import { ReceiveConsent } from "./ReceiveConsent";
+import { ReceiveSign } from "./ReceiveSign";
 
 // Inlined per module: the bundler folds the env check (the website gets receiving in Phase 3)
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -34,7 +35,7 @@ export function ReceivePayjoin(props: ReceivePayjoinProps) {
   return IS_NATIVE ? <PayjoinOption {...props} /> : null;
 }
 
-type Problem = "cap" | "unreachable" | "blocked" | "stopFailed";
+type Problem = "cap" | "unreachable" | "addressGiven" | "blocked" | "stopFailed";
 
 function PayjoinOption({ walletId, network, address, amount, hidePlain }: ReceivePayjoinProps) {
   const { t, i18n } = useTranslation();
@@ -53,6 +54,8 @@ function PayjoinOption({ walletId, network, address, amount, hidePlain }: Receiv
   const active = live || (step === "starting" && !session);
   const sessionId = session?.lock.id;
 
+  // Starting ends once the session shows (a record removed later must not bring "Connecting..." back)
+  if (step === "starting" && session) setStep("off");
   useEffect(() => { hidePlain(active); }, [active, hidePlain]);
   // The session's screen is up: no OS notification for it
   useEffect(() => (live && sessionId ? showingReceive(sessionId) : undefined), [live, sessionId]);
@@ -80,9 +83,11 @@ function PayjoinOption({ walletId, network, address, amount, hidePlain }: Receiv
     setStep("starting");
     try {
       await startReceive({ walletId, network, address, ...(amount !== undefined ? { amount } : {}) });
+      setStep("off");
     } catch (e) {
       setStep("off");
-      setProblem(e instanceof Error && e.message === "too-many-sessions" ? "cap" : "unreachable");
+      const m = e instanceof Error ? e.message : "";
+      setProblem(m === "too-many-sessions" ? "cap" : m === "address-given" ? "addressGiven" : "unreachable");
     }
   };
   const withSigner = (d: SignerDevice | null) => {
@@ -105,13 +110,15 @@ function PayjoinOption({ walletId, network, address, amount, hidePlain }: Receiv
     ? t("wallet.payjoin.receive.cap", { max: MAX_OPEN_RECEIVE, defaultValue: "{{max}} Payjoin requests are already open for this wallet. Stop one or wait for a payment." })
     : problem === "unreachable" || ended === "unreachable"
       ? t("wallet.payjoin.receive.unreachable", { defaultValue: "Payjoin servers cannot be reached right now. This request works as a normal payment." })
-      : ended === "key-rejected"
-        ? t("wallet.payjoin.receive.keyChanged", { defaultValue: "The Payjoin server's key changed. Update the app or try again later. This request works as a normal payment." })
-        : problem === "blocked"
-          ? t("wallet.payjoin.reason.signer", { defaultValue: "This device cannot sign Payjoin transactions." })
-          : problem === "stopFailed"
-            ? t("wallet.payjoin.actFailed", { defaultValue: "This change could not be saved on this device. Try again." })
-            : null;
+      : problem === "addressGiven"
+        ? t("wallet.payjoin.receive.addressGiven", { defaultValue: "This address was already given out for a Payjoin request. Close Receive and open it again for a new address." })
+        : ended === "key-rejected"
+          ? t("wallet.payjoin.receive.keyChanged", { defaultValue: "The Payjoin server's key changed. Update the app or try again later. This request works as a normal payment." })
+          : problem === "blocked"
+            ? t("wallet.payjoin.reason.signer", { defaultValue: "This device cannot sign Payjoin transactions." })
+            : problem === "stopFailed"
+              ? t("wallet.payjoin.actFailed", { defaultValue: "This change could not be saved on this device. Try again." })
+              : null;
 
   return (
     <div data-testid="pj-receive" className="space-y-3 border-t border-hairline pt-4">
@@ -167,7 +174,8 @@ function PayjoinOption({ walletId, network, address, amount, hidePlain }: Receiv
           {t("wallet.payjoin.receive.connecting", { defaultValue: "Connecting to a Payjoin server..." })}
         </p>
       )}
-      {running && running.screen !== "connecting" && (
+      {running && running.screen === "sign" && <ReceiveSign id={running.lock.id} />}
+      {running && running.screen !== "connecting" && running.screen !== "sign" && (
         <div className="space-y-3">
           <div className="flex justify-center">
             <QRCodeSVG value={running.lock.uri} size={240} level="M" marginSize={2} bgColor="#ffffff" fgColor="#000000" className="w-[min(240px,70vw)] h-auto rounded-lg"
@@ -190,7 +198,8 @@ function PayjoinOption({ walletId, network, address, amount, hidePlain }: Receiv
           )}
         </div>
       )}
-      {live && (
+      {/* The sign screen has its own way out (Receive without Payjoin) */}
+      {live && running.screen !== "sign" && (
         <div className="flex justify-end">
           <button type="button" data-testid="pj-receive-stop" onClick={toggle}
             className="min-h-[44px] px-4 rounded-lg border border-card-border text-[13px] text-foreground hover:border-severity-high/50 hover:text-severity-high transition-colors cursor-pointer">

@@ -2,7 +2,7 @@
  * The loaded wallet's refresh for its receive sessions (registerReceiveWallet): a fresh
  * quickRefresh of its own addresses, then every saved coin phase 1 did not verify
  * (verifyCoins), so a coin spent since the scan is never offered to a sender. Plus the
- * wallet key and the frozen coins (BIP329 output records with spendable: false).
+ * wallet key (with a remembered fingerprint for a bare xpub) and the frozen coins (BIP329 output records with spendable: false).
  * Own addresses only, never a txid lookup; null on another network or any failure.
  */
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
@@ -14,6 +14,10 @@ import type { WalletKey } from "@/lib/wallet/psbt-builder";
 
 export type ReceiveWalletData = { utxos: MempoolUtxo[]; infos: WalletAddressInfo[]; key: WalletKey; frozen: ReadonlySet<string> };
 
+/** A bare xpub's key with the fingerprint remembered for it (as Create transaction remembers it): the signer needs one. */
+const withFingerprint = (key: WalletKey, remembered: () => string | null): WalletKey =>
+  key.fingerprint ? key : { ...key, fingerprint: remembered() };
+
 export function receiveWalletRefresh(o: {
   query: string; scriptType: ScriptType; network: BitcoinNetwork; config: NetworkConfig; gapLimit: number | null;
   /** The view's data as it is now (read at each refresh) */
@@ -23,9 +27,12 @@ export function receiveWalletRefresh(o: {
     // The wallet's data is for the view's network: a session of another network gets nothing
     if (network !== o.network) return null;
     try {
-      const [{ quickRefresh, verifyCoins, REFRESH_WINDOW }, { walletChains }, { parseXpub }, { createApiClient, isLocalApi }, { walletKey }, { lastUsedIndex, SNAPSHOT_VERSION }] = await Promise.all([
+      const [
+        { quickRefresh, verifyCoins, REFRESH_WINDOW }, { walletChains }, { parseXpub }, { createApiClient, isLocalApi }, { walletKey },
+        { lastUsedIndex, SNAPSHOT_VERSION }, { bookmarkFingerprint }, { storedFingerprint },
+      ] = await Promise.all([
         import("@/lib/wallet/refresh"), import("@/lib/wallet/scan"), import("@/lib/bitcoin/descriptor"), import("@/lib/api/client"),
-        import("@/lib/wallet/psbt-builder"), import("@/lib/wallet/saved-wallets"),
+        import("@/lib/wallet/psbt-builder"), import("@/lib/wallet/saved-wallets"), import("@/hooks/useBookmarks"), import("@/lib/wallet/fingerprint-memory"),
       ]);
       const { infos, labels } = o.current();
       const parsed = parseXpub(o.query, o.scriptType);
@@ -41,7 +48,7 @@ export function receiveWalletRefresh(o: {
       return {
         infos: fresh,
         utxos: fresh.flatMap((i) => i.utxos),
-        key: walletKey(o.query, o.scriptType),
+        key: withFingerprint(walletKey(o.query, o.scriptType), () => bookmarkFingerprint(o.query) ?? storedFingerprint(o.query)),
         frozen: new Set(labels.filter((l) => l.type === "output" && l.spendable === false).map((l) => l.ref)),
       };
     } catch {

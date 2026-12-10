@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
 import { Check, FileDown, Pause, Play, QrCode, Copy } from "lucide-react";
@@ -53,7 +53,34 @@ export function buildWarnings(t: ReturnType<typeof useTranslation>["t"], p: {
   ].filter((w): w is string => w !== null);
 }
 
-export function SignStep({ built, amount, network, onExported, onSigned, check: customCheck, deviceLines, payjoin }: {
+/** Below this, the countdown turns amber */
+const SIGN_WARN_MS = 120_000;
+
+/** Milliseconds left until `deadline` (epoch ms), ticking each second; null without a deadline. */
+export function useCountdown(deadline?: number): number | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (deadline === undefined) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [deadline]);
+  return deadline === undefined ? null : Math.max(0, deadline - now);
+}
+
+/** "Sign within m:ss": amber under 2 minutes, red at zero. */
+export function SignWithin({ left }: { left: number }) {
+  const { t } = useTranslation();
+  const s = Math.ceil(left / 1000);
+  const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  const tone = left <= 0 ? "text-severity-high" : left < SIGN_WARN_MS ? "text-severity-medium" : "text-foreground";
+  return (
+    <p role="timer" data-testid="sign-countdown" className={`text-[13px] font-medium num ${tone}`}>
+      {t("wallet.psbt.signWithin", { time, defaultValue: "Sign within {{time}}" })}
+    </p>
+  );
+}
+
+export function SignStep({ built, amount, network, onExported, onSigned, check: customCheck, deviceLines, payjoin, deadline, onDeadline }: {
   built: Built;
   amount: number;
   network: BitcoinNetwork;
@@ -65,8 +92,17 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
   deviceLines?: React.ReactNode;
   /** A Payjoin PSBT: the USB tab refuses devices that cannot sign one */
   payjoin?: boolean;
+  /** Epoch ms the signature must come back by: a countdown shows, and at zero the step disables */
+  deadline?: number;
+  /** Called once when the deadline is reached */
+  onDeadline?: () => void;
 }) {
   const { t } = useTranslation();
+  const left = useCountdown(deadline);
+  const over = left === 0;
+  const deadlineRef = useRef(onDeadline);
+  deadlineRef.current = onDeadline;
+  useEffect(() => { if (over) deadlineRef.current?.(); }, [over]);
   const [tab, setTab] = useState<ExportTab>(() => {
     try { const s = localStorage.getItem(EXPORT_KEY); if (s === "ur" || s === "bbqr" || s === "file" || s === "copy" || (s === "usb" && HW_AVAILABLE)) return s; } catch { /* storage unavailable */ }
     return HW_AVAILABLE ? "file" : "ur";
@@ -117,8 +153,9 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
     { k: "copy", label: t("wallet.psbt.tabCopy", { defaultValue: "Copy" }) },
   ];
 
-  return (
+  const body = (
     <>
+      {left !== null && <SignWithin left={left} />}
       <div role="tablist" aria-label={t("wallet.psbt.exportAs", { defaultValue: "Send to the signer as" })} className="flex flex-wrap gap-1 rounded-lg bg-surface-inset p-1">
         {tabs.map(({ k, label }) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`psbt-tab-${k}`} onClick={() => pick(k)}
@@ -129,8 +166,8 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
       </div>
 
       <div role="tabpanel" className="flex flex-col items-center gap-3">
-        {tab === "usb" && <UsbPanel psbt={built.psbt} network={network} payjoin={payjoin} onSending={onExported} onSigned={(p) => { setPaste(p); check(p); }} />}
-        {(tab === "ur" || tab === "bbqr") && <AnimatedQr key={tab} psbt={built.psbt} format={tab} />}
+        {over ? null : tab === "usb" && <UsbPanel psbt={built.psbt} network={network} payjoin={payjoin} onSending={onExported} onSigned={(p) => { setPaste(p); check(p); }} />}
+        {!over && (tab === "ur" || tab === "bbqr") && <AnimatedQr key={tab} psbt={built.psbt} format={tab} />}
         {tab === "file" && (
           <div className="w-full space-y-2 text-center py-2">
             <button type="button" data-testid="psbt-save" onClick={() => void saveFile()} className="inline-flex items-center gap-2 h-11 px-5 rounded-lg border border-hairline-strong text-foreground hover:border-bitcoin/50 cursor-pointer">
@@ -207,6 +244,8 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
       </section>
     </>
   );
+  // Only with a deadline: the send flow keeps its layout (the fieldset would break the parent's spacing)
+  return left === null ? body : <fieldset disabled={over} data-testid="sign-step" className="min-w-0 space-y-5">{body}</fieldset>;
 }
 
 export function describeMismatch(d: Mismatch, t: ReturnType<typeof useTranslation>["t"], sats: string): string {

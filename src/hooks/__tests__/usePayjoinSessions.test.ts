@@ -14,8 +14,11 @@ import type { ReceiveDeps } from "@/lib/payjoin/receive/runner";
 import { RELAYS } from "@/lib/payjoin/relays";
 import type { WalletKey } from "@/lib/wallet/psbt-builder";
 import {
-  PayjoinSessionsProvider, receiveBroadcastResult, registerReceiveWallet, showingReceive, usePayjoinSessions, type ProviderDeps,
+  hasReceiveWallet, PayjoinSessionsProvider, receiveBroadcastResult, receiveWalletsChanged, registerReceiveWallet, showingReceive, usePayjoinSessions,
+  type ProviderDeps,
 } from "../usePayjoinSessions";
+import { PayjoinEngineError } from "@/lib/payjoin/engine-error";
+import type { OriginalInfo } from "@/lib/payjoin/receive/types";
 
 /** Set by a test: replaces runReceive (the real one otherwise) to play the runner's writes. */
 const rx = vi.hoisted(() => ({ fake: null as null | ((id: string, deps: ReceiveDeps, signal: AbortSignal) => Promise<void>) }));
@@ -450,6 +453,39 @@ describe("usePayjoinSessions", () => {
       expect(refresh).toHaveBeenCalledWith("signet");
       off();
       await act(async () => { got = await result.current.receiveGap("w1", "signet"); });
+      expect(got).toBeNull();
+    });
+
+    it("receiveSignInput: to_sign, the engine's Original (resumed when this engine lost it), the wallet's refresh and the fee ceiling", async () => {
+      rx.fake = (_id, _d, signal) => untilAborted(signal);
+      const toSign = btoa(String.fromCharCode(...new btc.Transaction().toPSBT()));
+      await payjoinStore().createReceive({ ...receiveRec("r7", { state: "sign", address: "bc1qsign7" }), progress: { id: "r7", events: ["e1", "e2"], engineVersion: "1", toSign } });
+      const info = { originalPsbtB64: "orig" } as OriginalInfo;
+      let lost = true;
+      const recvResume = vi.fn(async () => ({ state: "sign" as const, fallbackTxHex: null }));
+      const engine = createFakeReceiveEngine({
+        recvResume,
+        recvOriginal: async () => { if (lost) { lost = false; throw new PayjoinEngineError("unknown-session", "gone"); } return info; },
+      });
+      const data = { utxos: [], infos: [], key: {} as WalletKey, frozen: new Set<string>() };
+      const changed = vi.fn();
+      const unsub = receiveWalletsChanged.subscribe(changed);
+      const off = registerReceiveWallet("w1", vi.fn(async () => data));
+      expect(hasReceiveWallet("w1")).toBe(true);
+      expect(changed).toHaveBeenCalledTimes(1);
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ loadReceiveEngine: async () => engine, fastest: async () => 30 })) });
+      let got: Awaited<ReturnType<typeof result.current.receiveSignInput>> = null;
+      await act(async () => { got = await result.current.receiveSignInput("r7"); });
+      expect(got).toEqual({ toSign, original: info, wallet: data, maxFeeRate: 30 });
+      expect(recvResume).toHaveBeenCalledWith("r7", ["e1", "e2"]);
+      off();
+      expect(hasReceiveWallet("w1")).toBe(false);
+      expect(changed).toHaveBeenCalledTimes(2);
+      unsub();
+      // Not loaded: no wallet data; not in sign: nothing
+      await act(async () => { got = await result.current.receiveSignInput("r7"); });
+      expect(got!.wallet).toBeNull();
+      await act(async () => { got = await result.current.receiveSignInput("missing"); });
       expect(got).toBeNull();
     });
 

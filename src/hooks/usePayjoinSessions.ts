@@ -18,6 +18,8 @@ import { acquireLease, LEASE_REFRESH_MS, openChannel, type ChannelMsg, type Leas
 import type { ReceiveLock, ReceiveRecord } from "@/lib/payjoin/store";
 import type { ReceiveDeps } from "@/lib/payjoin/receive/runner";
 import type { ReceiveEngine } from "@/lib/payjoin/receive/engine";
+import type { OriginalInfo } from "@/lib/payjoin/receive/types";
+import type { ReceiveWalletData } from "@/lib/payjoin/receive/wallet-refresh";
 import { isReceiveOutcome, receiveScreenOf, TERMINAL, type RxScreen } from "@/lib/payjoin/receive/machine";
 import type { BroadcastOutcome } from "@/lib/api/broadcast";
 import type { ScanPayjoin } from "@/lib/analysis/detect-input";
@@ -57,11 +59,24 @@ export interface PayjoinSessionsValue {
   stopReceive(id: string): Promise<void>;
   /** The checked signed copy for a receive in `sign` (runner submitSigned). */
   submitSigned(id: string, finalizedB64: string): Promise<void>;
+  /** The sign screen's data for a receive in `sign`; null when it is gone or past `sign`. */
+  receiveSignInput(id: string): Promise<ReceiveSignInput | null>;
   /** The receive screen was shown: an outcome shown goes from the store (the view stays, closed). */
   markReceiveSeen(id: string): Promise<void>;
   /** Unused given-out addresses in a row from a fresh wallet refresh; null when the refresh failed. */
   receiveGap(walletId: string, network: BitcoinNetwork): Promise<{ run: number; warn: boolean } | null>;
 }
+
+/** What the sign screen of a receive needs (receiveSignInput). */
+export type ReceiveSignInput = {
+  /** The engine's proposal, stripped (progress.toSign) */
+  toSign: string;
+  original: OriginalInfo;
+  /** A fresh refresh of the loaded wallet; null when it failed or the wallet is not loaded */
+  wallet: ReceiveWalletData | null;
+  /** The fee rate ceiling the coin was priced at (feeCeiling of today's fastest estimate) */
+  maxFeeRate: number;
+};
 
 export type ChainCheck = "original" | "payjoin" | "other" | "none" | "error";
 
@@ -96,8 +111,15 @@ type WalletRefresh = ReceiveDeps["refreshWallet"];
 const receiveWallets = new Map<string, (network: BitcoinNetwork) => ReturnType<WalletRefresh>>();
 export function registerReceiveWallet(walletId: string, refresh: (network: BitcoinNetwork) => ReturnType<WalletRefresh>): () => void {
   receiveWallets.set(walletId, refresh);
-  return () => { if (receiveWallets.get(walletId) === refresh) receiveWallets.delete(walletId); };
+  receiveWalletsChanged.set(receiveWalletsChanged.get() + 1);
+  return () => {
+    if (receiveWallets.get(walletId) !== refresh) return;
+    receiveWallets.delete(walletId);
+    receiveWalletsChanged.set(receiveWalletsChanged.get() + 1);
+  };
 }
+/** Whether the wallet view of this wallet is open (registered): the sign screen needs its key and coins. */
+export const hasReceiveWallet = (walletId: string) => receiveWallets.has(walletId);
 
 /** Receive sessions whose screen is up: no OS notification for them. */
 const receiveScreens = new Map<string, number>();
@@ -462,6 +484,28 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
       await m.submitSigned(id, finalizedB64, rxDeps(d, engine));
       if (!runners.has(id)) channel?.post({ type: "wake", id });
     },
+    async receiveSignInput(id: string): Promise<ReceiveSignInput | null> {
+      const d = await getDeps();
+      const [m, engine, { feeCeiling }, { PayjoinEngineError }] = await Promise.all([
+        rxRunnerMod(), d.loadReceiveEngine(), import("@/lib/payjoin/receive/coins"), import("@/lib/payjoin/engine-error"),
+      ]);
+      const rec = await m.loadReceive(d.store, id);
+      const progress = rec?.progress;
+      const toSign = progress?.toSign;
+      if (!rec || rec.lock.state !== "sign" || !progress || !toSign) return null;
+      let original: OriginalInfo;
+      try {
+        original = await engine.recvOriginal(id);
+      } catch (e) {
+        // The engine of this tab does not hold the session (restart, another tab runs it): resume from the stored events
+        if (!(e instanceof PayjoinEngineError && e.kind === "unknown-session")) throw e;
+        await engine.recvResume(id, progress.events);
+        original = await engine.recvOriginal(id);
+      }
+      const { walletId, network } = rec.lock;
+      const [wallet, fastest] = await Promise.all([d.refreshWallet(walletId, network).catch(() => null), d.fastest(network).catch(() => null)]);
+      return { toSign, original, wallet, maxFeeRate: feeCeiling(fastest) };
+    },
     async markReceiveSeen(id: string): Promise<void> {
       const d = await getDeps();
       const { loadReceive } = await rxRunnerMod();
@@ -585,6 +629,7 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
   const startReceive = useCallback((p: Parameters<PayjoinSessionsValue["startReceive"]>[0]) => queue.call((c) => c.startReceive(p)), [queue]);
   const stopReceive = useCallback((id: string) => queue.call((c) => c.stopReceive(id)), [queue]);
   const submitSigned = useCallback((id: string, b64: string) => queue.call((c) => c.submitSigned(id, b64)), [queue]);
+  const receiveSignInput = useCallback((id: string) => queue.call((c) => c.receiveSignInput(id)), [queue]);
   const markReceiveSeen = useCallback((id: string) => queue.call((c) => c.markReceiveSeen(id)), [queue]);
   const receiveGap = useCallback((walletId: string, network: BitcoinNetwork) => queue.call((c) => c.receiveGap(walletId, network)), [queue]);
 
@@ -595,9 +640,9 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
     return {
       sessions, receives,
       openCount: sessions.filter((s) => !isClosed(s)).length + receives.filter((r) => !isReceiveClosed(r)).length,
-      status, corrupt, register, act, markSeen, discard, chainCheck, startReceive, stopReceive, submitSigned, markReceiveSeen, receiveGap,
+      status, corrupt, register, act, markSeen, discard, chainCheck, startReceive, stopReceive, submitSigned, receiveSignInput, markReceiveSeen, receiveGap,
     };
-  }, [views, status, corrupt, register, act, markSeen, discard, chainCheck, startReceive, stopReceive, submitSigned, markReceiveSeen, receiveGap]);
+  }, [views, status, corrupt, register, act, markSeen, discard, chainCheck, startReceive, stopReceive, submitSigned, receiveSignInput, markReceiveSeen, receiveGap]);
 
   return createElement(Ctx.Provider, { value }, children);
 }
@@ -605,7 +650,7 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
 const EMPTY: PayjoinSessionsValue = {
   sessions: [], receives: [], openCount: 0, status: "ok", corrupt: [],
   register: () => {}, act: async () => null, markSeen: async () => {}, discard: async () => {}, chainCheck: async () => "error",
-  startReceive: () => Promise.reject(new Error("payjoin-provider-missing")), stopReceive: async () => {}, submitSigned: async () => {},
+  startReceive: () => Promise.reject(new Error("payjoin-provider-missing")), stopReceive: async () => {}, submitSigned: async () => {}, receiveSignInput: async () => null,
   markReceiveSeen: async () => {}, receiveGap: async () => null,
 };
 
@@ -629,6 +674,9 @@ export const payjoinOpenRequest = signal<string | null>(null);
 
 /** The receive session the pill asks to open (its screen hosts it); null: none. */
 export const receiveOpenRequest = signal<string | null>(null);
+
+/** Bumped when a wallet view registers or leaves (registerReceiveWallet): the sign screen re-reads hasReceiveWallet. */
+export const receiveWalletsChanged = signal(0);
 
 /** Loaded wallets that can show a session with their own data (Check and Sign 2 need it): the wallet workspace registers. */
 const walletTargets = new Set<{ outpoints: ReadonlySet<string>; open: (id: string) => void }>();

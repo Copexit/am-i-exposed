@@ -224,6 +224,37 @@ describe("ReceivePayjoin", () => {
     expect(hidePlain).toHaveBeenLastCalledWith(false);
   });
 
+  it("starting ends once the session showed or the start resolved: a record removed later never brings back \"Connecting...\"", async () => {
+    ready();
+    // Seen first (the start still pending)
+    pj.start.mockReturnValue(new Promise<string>(() => {}));
+    let { hidePlain } = await show();
+    toggle();
+    expect(screen.getByTestId("pj-receive-connecting")).toBeTruthy();
+    await setReceives([view(lock())]);
+    await setReceives([]);
+    expect(screen.queryByTestId("pj-receive-connecting")).toBeNull();
+    expect(screen.getByTestId("pj-receive-switch").getAttribute("aria-checked")).toBe("false");
+    expect(hidePlain).toHaveBeenLastCalledWith(false);
+    cleanup();
+    // Resolved first (the record already gone when the list updates)
+    pj.start.mockResolvedValue("r1");
+    ({ hidePlain } = await show());
+    toggle();
+    await waitFor(() => expect(screen.queryByTestId("pj-receive-connecting")).toBeNull());
+    expect(hidePlain).toHaveBeenLastCalledWith(false);
+  });
+
+  it("an address already given out gets its own copy (reopen Receive), not \"unreachable\"", async () => {
+    ready();
+    pj.start.mockRejectedValueOnce(new Error("address-given"));
+    await show();
+    toggle();
+    expect((await screen.findByTestId("pj-receive-notice")).textContent).toBe(
+      "This address was already given out for a Payjoin request. Close Receive and open it again for a new address.",
+    );
+  });
+
   it("the web build (before the website phase) shows no switch", async () => {
     const ReceivePayjoin = await load(false);
     const { container } = render(<ReceivePayjoin walletId="w1" network="signet" address={ADDR} hidePlain={() => {}} />);
@@ -294,6 +325,14 @@ describe("receiveWalletRefresh (the wallet view's registerReceiveWallet refresh)
     expect(r!.key.scriptType).toBe("p2wpkh");
     expect(r!.key.hdKey.publicExtendedKey).toBe(KEY.hdKey.publicExtendedKey);
     expect([...r!.frozen]).toEqual([`${"b".repeat(64)}:1`]);
+  });
+
+  it("a bare xpub's key carries the fingerprint remembered for it (the signer needs one)", async () => {
+    const { storeFingerprint } = await import("@/lib/wallet/fingerprint-memory");
+    rf.quick.mockResolvedValue({ infos: [info(0, [])], pending: [], tipHeight: null, coins: 0, frontier: [] });
+    expect((await refresh()("signet"))!.key.fingerprint).toBeNull();
+    storeFingerprint(TPUB, "0badf00d");
+    expect((await refresh()("signet"))!.key.fingerprint).toBe("0badf00d");
   });
 
   it("another network or a failed refresh gives null (the session then never answers its checks)", async () => {
