@@ -132,4 +132,28 @@ describe("ReceiveScreen", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  it("a label typed then closed by Escape or the backdrop is saved (no blur on unmount)", async () => {
+    for (const how of ["escape", "backdrop"] as const) {
+      const onLabel = vi.fn();
+      const { onClose } = show({ onLabel });
+      const a = await shownAddress();
+      const input = screen.getByTestId("receive-label");
+      input.focus();
+      fireEvent.change(input, { target: { value: "Rent" } });
+      if (how === "escape") fireEvent.keyDown(window, { key: "Escape" });
+      else fireEvent.click(screen.getByTestId("receive-screen").parentElement!);
+      expect(onLabel).toHaveBeenCalledExactlyOnceWith(a, "Rent");
+      expect(onClose).toHaveBeenCalledTimes(1);
+      cleanup();
+    }
+  });
+
+  it("a key of another network shows no address (mainnet xpub on a signet scan)", async () => {
+    const xpub = HDKey.fromMasterSeed(new Uint8Array(32).fill(3)).derive("m/84'/0'/0'").publicExtendedKey;
+    show({ walletKey: walletKey(`wpkh(${xpub}/<0;1>/*)`, "p2wpkh"), infos: [] });
+    expect((await screen.findByRole("alert")).textContent).toMatch(/not valid on this network/);
+    expect(screen.queryByTestId("receive-address")).toBeNull();
+    expect(screen.queryByTestId("qr")).toBeNull();
+  });
 });

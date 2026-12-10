@@ -10,13 +10,13 @@ import { useFocusTrap } from "@/hooks/useFocusTrap";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import type { WalletKey } from "@/lib/wallet/psbt-builder";
-import { nextReceiveAddress } from "@/lib/payjoin/receive/address";
+import { nextReceiveAddress, receiveAddressOnNetwork } from "@/lib/payjoin/receive/address";
 import { PAYJOIN_USED_KEY, storage } from "@/lib/platform";
 import { copyToClipboard } from "@/lib/clipboard";
 import { SATS_PER_BTC } from "@/lib/constants";
 
 const MAX_SATS = 21_000_000 * SATS_PER_BTC;
-const FIELD = "w-full h-10 bg-surface-inset border border-card-border rounded-lg px-3 text-sm text-foreground num placeholder:text-faint focus:border-bitcoin/50 focus-visible:outline-none transition-colors";
+const FIELD = "w-full h-11 bg-surface-inset border border-card-border rounded-lg px-3 text-sm text-foreground num placeholder:text-faint focus:border-bitcoin/50 focus-visible:outline-none transition-colors";
 
 /**
  * Addresses this screen showed in this page session, per wallet: two opens never show
@@ -67,7 +67,7 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
   const id = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [address, setAddress] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"records" | "network" | null>(null);
   const [amount, setAmount] = useState("");
   const [label, setLabel] = useState("");
   const [copied, setCopied] = useState(false);
@@ -76,11 +76,6 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
 
   useFocusTrap(dialogRef, true);
   useEffect(() => { dialogRef.current?.focus(); }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   useEffect(() => {
     let live = true;
@@ -88,11 +83,13 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
       if (!live) return;
       const mine = shown.get(walletId) ?? new Set<string>();
       const { address: a } = nextReceiveAddress(initial.current.walletKey, initial.current.infos, new Set([...given, ...mine]));
+      // A key of another network (mainnet xpub on a signet scan): its address cannot be paid here
+      if (!receiveAddressOnNetwork(a, network)) { setFailed("network"); return; }
       shown.set(walletId, mine.add(a));
       setAddress(a);
-    }, () => { if (live) setFailed(true); });
+    }, () => { if (live) setFailed("records"); });
     return () => { live = false; };
-  }, [walletId]);
+  }, [walletId, network]);
 
   useEffect(() => {
     if (!copied) return;
@@ -103,6 +100,21 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
   const sats = parseSats(amount);
   const uri = address ? `bitcoin:${address}${sats !== undefined ? `?amount=${btcAmount(sats)}` : ""}` : "";
   const trimmed = label.trim();
+  /** The label last handed to onLabel: blur and close save it once */
+  const savedLabel = useRef("");
+  const saveLabel = () => {
+    if (!address || !onLabel || !trimmed || trimmed === savedLabel.current) return;
+    savedLabel.current = trimmed;
+    onLabel(address, trimmed);
+  };
+  /** Every close path saves a typed label first (unmount fires no blur) */
+  const close = () => { saveLabel(); onClose(); };
+  // Re-registered every render, so Escape sees the label as typed
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   return createPortal(
     <motion.div
@@ -110,7 +122,7 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
       animate={{ opacity: 1 }}
       transition={{ duration: 0.15 }}
       className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onClick={(e) => { if (e.target === e.currentTarget) close(); }}
     >
       <motion.div
         ref={dialogRef}
@@ -127,13 +139,17 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
       >
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 sm:px-7 pt-[max(1rem,env(safe-area-inset-top))] pb-3 bg-surface-elevated border-b border-hairline">
           <h2 id={`${id}-title`} className="text-[17px] font-semibold text-foreground">{t("wallet.receive.title", { defaultValue: "Receive" })}</h2>
-          <button type="button" onClick={onClose} aria-label={t("common.close", { defaultValue: "Close" })} className="p-2 -mr-2 text-muted hover:text-foreground cursor-pointer">
+          <button type="button" onClick={close} aria-label={t("common.close", { defaultValue: "Close" })} className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-3 text-muted hover:text-foreground cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         <div className="px-5 sm:px-7 py-5 space-y-5 text-sm pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {failed ? (
+          {failed === "network" ? (
+            <p role="alert" className="text-[13px] text-severity-high leading-relaxed">
+              {t("wallet.receive.wrongNetwork", { defaultValue: "This wallet's addresses are not valid on this network, so no address is shown." })}
+            </p>
+          ) : failed ? (
             <p role="alert" className="text-[13px] text-severity-high leading-relaxed">
               {t("wallet.receive.unavailable", { defaultValue: "The Payjoin records cannot be read, so no address is shown: it could be one already handed out. Try again later." })}
             </p>
@@ -152,7 +168,7 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
                     type="button"
                     data-testid="receive-copy"
                     onClick={() => void copyToClipboard(address).then(ok => setCopied(ok))}
-                    className="inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border border-card-border text-[13px] text-foreground hover:border-bitcoin/50 hover:text-bitcoin transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg border border-card-border text-[13px] text-foreground hover:border-bitcoin/50 hover:text-bitcoin transition-colors cursor-pointer"
                   >
                     {copied ? <Check size={14} /> : <Copy size={14} />}
                     {copied ? t("wallet.receive.copied", { defaultValue: "Copied" }) : t("wallet.receive.copy", { defaultValue: "Copy address" })}
@@ -168,7 +184,7 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
                 <div className="space-y-1.5">
                   <label htmlFor={`${id}-label`} className="block text-[13px] text-muted">{t("wallet.receive.label", { defaultValue: "Label (optional)" })}</label>
                   <input id={`${id}-label`} data-testid="receive-label" type="text" autoComplete="off" spellCheck={false} aria-describedby={`${id}-label-note`}
-                    value={label} onChange={e => setLabel(e.target.value)} onBlur={() => { if (trimmed) onLabel(address, trimmed); }} className={FIELD} />
+                    value={label} onChange={e => setLabel(e.target.value)} onBlur={saveLabel} className={FIELD} />
                   <p id={`${id}-label-note`} className="text-[13px] text-muted leading-relaxed">
                     {t("wallet.receive.labelNote", { defaultValue: "Saved with this wallet's labels on this device. Never part of the payment request." })}
                   </p>

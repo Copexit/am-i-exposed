@@ -4184,6 +4184,7 @@
   "wallet.receive.title": "Receive",
   "wallet.receive.loading": "Choosing an address...",
   "wallet.receive.unavailable": "The Payjoin records cannot be read, so no address is shown: it could be one already handed out. Try again later.",
+  "wallet.receive.wrongNetwork": "This wallet's addresses are not valid on this network, so no address is shown.",
   "wallet.receive.qr": "QR code of the payment request",
   "wallet.receive.copy": "Copy address",
   "wallet.receive.copied": "Copied",

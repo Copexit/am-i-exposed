@@ -4190,6 +4190,7 @@
   "wallet.receive.title": "Receber",
   "wallet.receive.loading": "Escolhendo um endereço...",
   "wallet.receive.unavailable": "Os registros de Payjoin não podem ser lidos, então nenhum endereço é mostrado: poderia ser um já entregue. Tente novamente mais tarde.",
+  "wallet.receive.wrongNetwork": "Os endereços desta carteira não são válidos nesta rede, então nenhum endereço é mostrado.",
   "wallet.receive.qr": "Código QR da solicitação de pagamento",
   "wallet.receive.copy": "Copiar endereço",
   "wallet.receive.copied": "Copiado",

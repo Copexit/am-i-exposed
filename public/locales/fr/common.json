@@ -4190,6 +4190,7 @@
   "wallet.receive.title": "Recevoir",
   "wallet.receive.loading": "Choix d'une adresse...",
   "wallet.receive.unavailable": "Les enregistrements Payjoin sont illisibles, aucune adresse n'est donc affichée : elle pourrait avoir déjà été donnée. Réessayez plus tard.",
+  "wallet.receive.wrongNetwork": "Les adresses de ce portefeuille ne sont pas valides sur ce réseau, aucune adresse n'est donc affichée.",
   "wallet.receive.qr": "Code QR de la demande de paiement",
   "wallet.receive.copy": "Copier l'adresse",
   "wallet.receive.copied": "Copiée",

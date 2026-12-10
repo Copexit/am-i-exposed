@@ -152,7 +152,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
           )}
           {receiveKey && (
             <button type="button" onClick={() => setReceiving(true)} data-testid="receive-open"
-              className="inline-flex items-center gap-1.5 min-h-[36px] px-2 -mx-2 rounded-md text-[13px] text-muted hover:text-foreground hover:bg-surface-2 transition-colors cursor-pointer">
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-2 -mx-2 rounded-md text-[13px] text-muted hover:text-foreground hover:bg-surface-2 transition-colors cursor-pointer">
               <QrCode size={13} aria-hidden="true" />
               {t("wallet.receive.open", { defaultValue: "Receive" })}
             </button>
