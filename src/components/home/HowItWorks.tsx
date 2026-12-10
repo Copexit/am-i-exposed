@@ -19,7 +19,7 @@ export function HowItWorks({ checks }: { checks: number }) {
   const steps = [
     {
       title: t("home.how_1_title", { defaultValue: "Paste a txid or address" }),
-      body: t("home.how_1_body", { defaultValue: "Mainnet, testnet4 or signet. Also works with an xpub, a descriptor or a PSBT before it is broadcast." }),
+      body: t("home.how_1_body", { defaultValue: "Mainnet, testnet4 or signet, or a PSBT or raw transaction before it is broadcast. Paste an xpub, a descriptor or a hardware wallet export and it opens as a watch-only wallet: balance, coins, labels and transactions to sign on your device. Keys never enter am-i.exposed." }),
       glyph: (
         <svg viewBox="0 0 260 44" preserveAspectRatio="xMinYMid meet" fill="none" aria-hidden="true" className="w-full max-w-[200px] md:max-w-[260px] h-8 md:h-11">
           <rect x="0.5" y="4.5" width="259" height="35" rx="8" stroke="var(--hairline-strong)" />

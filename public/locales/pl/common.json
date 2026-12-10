@@ -2681,7 +2681,7 @@
   "home.field_output_round": "Wyjście CoinJoin · zaokrąglona kwota",
   "home.field_scan": "Zeskanuj to",
   "home.field_source": "Tło: prawdziwy CoinJoin WabiSabi, {{inputs}} wejść, {{outputs}} wyjść",
-  "home.how_1_body": "Mainnet, testnet4 lub signet. Działa też z xpub, deskryptorem, PSBT, surową transakcją, plikiem .psbt lub .txn albo kodem QR przed rozgłoszeniem.",
+  "home.how_1_body": "Mainnet, testnet4 lub signet, albo PSBT lub surowa transakcja przed rozgłoszeniem. Wklej xpub, deskryptor lub eksport portfela sprzętowego, a otworzy się jako portfel tylko do podglądu (watch-only): saldo, monety, etykiety i transakcje do podpisania na urządzeniu. Klucze nigdy nie trafiają do am-i.exposed.",
   "home.how_1_title": "Wklej txid lub adres",
   "home.how_2_body": "Wykrywanie reszty, wspólny właściciel wejść, zaokrąglone kwoty, odciski portfela, entropia i więcej. Wynik jest obliczany na tym urządzeniu i nigdy nie jest wysyłany.",
   "home.how_2_title": "{{count}} kontrola działa w twojej przeglądarce",

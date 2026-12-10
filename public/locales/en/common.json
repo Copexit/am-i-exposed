@@ -2555,7 +2555,7 @@
   "home.field_output_round": "CoinJoin output · round amount",
   "home.field_scan": "Scan it",
   "home.field_source": "Background: a real WabiSabi CoinJoin, {{inputs}} inputs, {{outputs}} outputs",
-  "home.how_1_body": "Mainnet, testnet4 or signet. Also works with an xpub, a descriptor, a PSBT, a raw transaction, a .psbt or .txn file or a QR code before it is broadcast.",
+  "home.how_1_body": "Mainnet, testnet4 or signet, or a PSBT or raw transaction before it is broadcast. Paste an xpub, a descriptor or a hardware wallet export and it opens as a watch-only wallet: balance, coins, labels and transactions to sign on your device. Keys never enter am-i.exposed.",
   "home.how_1_title": "Paste a txid or address",
   "home.how_2_body": "Change detection, common input ownership, round amounts, wallet fingerprints, entropy and more. The result is computed on this device and never uploaded.",
   "home.how_2_title": "{{count}} check runs in your browser",

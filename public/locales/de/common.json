@@ -2555,7 +2555,7 @@
   "home.field_output_round": "CoinJoin-Output · runder Betrag",
   "home.field_scan": "Scannen",
   "home.field_source": "Hintergrund: ein echter WabiSabi-CoinJoin, {{inputs}} Inputs, {{outputs}} Outputs",
-  "home.how_1_body": "Mainnet, Testnet4 oder Signet. Funktioniert auch mit einem xpub, einem Descriptor, einer PSBT, einer Roh-Transaktion, einer .psbt- oder .txn-Datei oder einem QR-Code vor dem Senden.",
+  "home.how_1_body": "Mainnet, Testnet4 oder Signet, oder eine PSBT oder Roh-Transaktion vor dem Senden. Ein xpub, ein Descriptor oder ein Hardware-Wallet-Export öffnet sich als Watch-only-Wallet: Guthaben, Coins, Labels und Transaktionen zum Signieren auf dem Gerät. Schlüssel gelangen nie in am-i.exposed.",
   "home.how_1_title": "Txid oder Adresse einfügen",
   "home.how_2_body": "Wechselgeld-Erkennung, gemeinsamer Input-Besitz, runde Beträge, Wallet-Fingerabdrücke, Entropie und mehr. Das Ergebnis wird auf diesem Gerät berechnet und nie hochgeladen.",
   "home.how_2_title": "{{count}} Prüfung läuft in deinem Browser",

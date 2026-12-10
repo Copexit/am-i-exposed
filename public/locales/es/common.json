@@ -2557,7 +2557,7 @@
   "home.field_output_round": "Salida de CoinJoin · cantidad redonda",
   "home.field_scan": "Escanéalo",
   "home.field_source": "Fondo: un CoinJoin WabiSabi real, {{inputs}} entradas, {{outputs}} salidas",
-  "home.how_1_body": "Mainnet, testnet4 o signet. También funciona con un xpub, un descriptor, una PSBT, una transacción en bruto, un archivo .psbt o .txn o un código QR antes de emitir la transacción.",
+  "home.how_1_body": "Mainnet, testnet4 o signet, o una PSBT o transacción en bruto antes de emitirla. Pega un xpub, un descriptor o la exportación de una cartera hardware y se abre como cartera de solo lectura (watch-only): saldo, monedas, etiquetas y transacciones para firmar en tu dispositivo. Las claves nunca entran en am-i.exposed.",
   "home.how_1_title": "Pega un txid o una dirección",
   "home.how_2_body": "Detección de cambio, propiedad común de entradas, cantidades redondas, huellas de billetera, entropía y más. El resultado se calcula en este dispositivo y nunca se sube a ningún sitio.",
   "home.how_2_title": "{{count}} verificación se ejecuta en tu navegador",

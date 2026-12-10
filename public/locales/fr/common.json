@@ -2557,7 +2557,7 @@
   "home.field_output_round": "Sortie CoinJoin · montant rond",
   "home.field_scan": "Scanner",
   "home.field_source": "Contexte : un vrai CoinJoin WabiSabi, {{inputs}} entrées, {{outputs}} sorties",
-  "home.how_1_body": "Mainnet, testnet4 ou signet. Fonctionne aussi avec un xpub, un descripteur, un PSBT, une transaction brute, un fichier .psbt ou .txn ou un code QR avant sa diffusion.",
+  "home.how_1_body": "Mainnet, testnet4 ou signet, ou un PSBT ou une transaction brute avant sa diffusion. Collez un xpub, un descripteur ou l'export d'un portefeuille matériel : il s'ouvre en portefeuille en lecture seule (watch-only), avec solde, pièces, étiquettes et transactions à signer sur votre appareil. Les clés n'entrent jamais dans am-i.exposed.",
   "home.how_1_title": "Collez un txid ou une adresse",
   "home.how_2_body": "Détection de monnaie, propriété commune des entrées, montants ronds, empreintes de portefeuille, entropie et plus. Le résultat est calculé sur cet appareil et n'est jamais téléversé.",
   "home.how_2_title": "{{count}} vérification s'exécute dans votre navigateur",
