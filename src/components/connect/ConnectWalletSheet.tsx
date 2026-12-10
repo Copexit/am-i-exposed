@@ -9,7 +9,7 @@ import { useModal } from "@/components/native/top-modal";
 import { useNetwork } from "@/context/NetworkContext";
 import { deviceById, type DeviceSpec } from "@/lib/connect/devices";
 import { connectReducer, initialConnect, type ConnectState, type StorageChoice } from "@/lib/connect/state";
-import { rememberFingerprint, rememberSigner } from "@/components/wallet/sign/build";
+import { rememberAccountPath, rememberFingerprint, rememberSigner } from "@/components/wallet/sign/build";
 import { primeFingerprint } from "@/lib/wallet/fingerprint-memory";
 import { primeSigner } from "@/lib/payjoin/signer";
 import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
@@ -53,11 +53,13 @@ export interface ConnectWalletSheetProps {
  * their own) and the signer device answer, so Create transaction does not ask again. "remember"
  * writes them (beside the saved bookmark; into its vault entry while the lock is on); "session"
  * keeps them in this tab's memory only. The signer answer follows the device picked on the grid,
- * Skip on the confirm card included: Skip only skips the fingerprint.
+ * Skip on the confirm card included: Skip only skips the fingerprint. A key without origin also
+ * keeps its confirmed account path (guessed or corrected), stored the same way.
  */
 export function commitConnectChoices(s: ConnectState, spec: DeviceSpec | null, storage: StorageChoice["kind"]): void {
   if (!s.payload || !s.parsed) return;
   const fingerprint = s.fingerprint && !s.parsed.fingerprint ? s.fingerprint : null;
+  if (s.accountPath && !s.parsed.origin) rememberAccountPath(s.payload, s.accountPath, storage === "session");
   if (storage === "session") {
     if (fingerprint) primeFingerprint(s.payload, fingerprint);
     if (spec?.signer) primeSigner(walletId(walletKey(s.payload, s.parsed.scriptType)), spec.signer, { session: true });

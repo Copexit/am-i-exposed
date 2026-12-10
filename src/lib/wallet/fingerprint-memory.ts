@@ -17,6 +17,22 @@ const idOf = (inputOrPlaceholder: string) =>
 export const fingerprintStorageKey = (input: string) => FINGERPRINT_PREFIX + idOf(input);
 
 const session = new Map<string, string>();
+/** Account paths confirmed at import, same ids: session memory only (a bookmark or vault entry keeps the stored copy) */
+const paths = new Map<string, string>();
+
+export function primeAccountPath(input: string, path: string): void {
+  paths.set(idOf(input), path);
+}
+
+export function sessionAccountPath(input: string): string | null {
+  return paths.get(idOf(input)) ?? null;
+}
+
+/** Lock now and Forgot password: the vault's fingerprints and paths leave memory too. */
+export function clearFingerprintMemory(): void {
+  session.clear();
+  paths.clear();
+}
 
 /** Remembered in memory (lock on) or in the fallback entry; null when neither. */
 export function storedFingerprint(input: string): string | null {
@@ -49,5 +65,6 @@ export function storeFingerprint(input: string, fingerprint: string): void {
 /** Deletes the fallback entry and the session copy (bookmark removed, or moved onto the bookmark). */
 export function forgetFingerprint(inputOrPlaceholder: string): void {
   session.delete(idOf(inputOrPlaceholder));
+  paths.delete(idOf(inputOrPlaceholder));
   try { storage.removeItem(fingerprintStorageKey(inputOrPlaceholder)); } catch { /* storage unavailable */ }
 }

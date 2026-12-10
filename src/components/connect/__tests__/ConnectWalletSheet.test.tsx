@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
 import "fake-indexeddb/auto";
-import { render, screen, fireEvent, waitFor, cleanup, within } from "@testing-library/react";
+import { render, renderHook, screen, fireEvent, waitFor, cleanup, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { HDKey } from "@scure/bip32";
 import { coldcardJson } from "@/lib/input/__tests__/fixtures";
@@ -31,7 +31,7 @@ import { ConnectWalletSheet, type ConnectWallet } from "../ConnectWalletSheet";
 import { firstAvailable } from "../ImportStep";
 import { getSigner, setSigner } from "@/lib/payjoin/signer";
 import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
-import { rememberedFingerprint } from "@/components/wallet/sign/build";
+import { rememberedFingerprint, useKeyOrigin } from "@/components/wallet/sign/build";
 import { forgetFingerprint } from "@/lib/wallet/fingerprint-memory";
 import { bookmarkStore } from "@/hooks/useBookmarks";
 import { disableLock, enableLock, lockNow, vaultEntry, vaultStore } from "@/hooks/walletVault";
@@ -315,6 +315,51 @@ describe("ConnectWalletSheet", () => {
       input: ZPUB, type: "wallet", grade: "B", score: 70, label: "Savings", scriptType: "p2wpkh", network: "mainnet", snapshotKey: SNAP,
     })]);
     expect(rememberedFingerprint(ZPUB)).toBe("deadbeef");
+  });
+
+  describe("a corrected account path reaches Create transaction", () => {
+    const CORRECTED = "m/84'/0'/1'";
+    /** Step 3 with the guessed path corrected and a typed fingerprint */
+    async function correctPath() {
+      paste(ZPUB);
+      fireEvent.change(await screen.findByRole("textbox", { name: "Derivation path" }), { target: { value: CORRECTED } });
+      await toStorage("deadbeef");
+    }
+    const prefill = () => renderHook(() => useKeyOrigin(walletKey(ZPUB, "p2wpkh"), ZPUB)).result.current;
+
+    it("lock off: kept on the bookmark", async () => {
+      const { onStartScan, setWallet, onFinish } = open("xpub");
+      await correctPath();
+      await rememberClear();
+      await scan(onStartScan, setWallet, COMPLETE);
+      await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1));
+      expect(bookmarkStore.getSnapshot()[0]).toMatchObject({ accountPath: CORRECTED });
+      const o = prefill();
+      expect(o.accountPath).toBe(CORRECTED);
+      expect(o.askPath).toBe(false);
+    });
+
+    it("lock on: on the vault entry, not in clear", async () => {
+      expect(await enableLock("correct horse")).toBe(true);
+      const { onStartScan, setWallet, onFinish } = open("xpub");
+      await correctPath();
+      fireEvent.click(screen.getByRole("button", { name: "Save and sync" }));
+      await scan(onStartScan, setWallet, COMPLETE);
+      await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(vaultEntry(placeholderFor(ZPUB))).toMatchObject({ accountPath: CORRECTED }));
+      expect(JSON.stringify(localStorage)).not.toContain("84'/0'/1'");
+      expect(prefill().accountPath).toBe(CORRECTED);
+    });
+
+    it("session only: in memory, nothing stored", async () => {
+      const { onStartScan, setWallet, onFinish } = open("xpub");
+      await correctPath();
+      await sessionOnly();
+      await scan(onStartScan, setWallet, COMPLETE);
+      await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1));
+      expect(JSON.stringify(localStorage)).not.toContain("84'/0'/1'");
+      expect(prefill().accountPath).toBe(CORRECTED);
+    });
   });
 
   it("Skip stores nothing", async () => {

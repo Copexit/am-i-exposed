@@ -24,7 +24,7 @@ export interface PasskeyWrap { kind: "passkey"; credId: string; prfSalt: string;
 export interface VaultV2 { format: "am-i-exposed-vault"; v: 2; kid: string; wraps: (PasswordWrap | PasskeyWrap)[]; body: { iv: string; gzip: boolean; ct: string } }
 export type StoredVault = SealedEnvelope | VaultV2;
 
-export interface VaultEntry { input: string; label?: string; fingerprint?: string; signer?: SignerDevice; scriptType?: string; network?: string }
+export interface VaultEntry { input: string; label?: string; fingerprint?: string; accountPath?: string; signer?: SignerDevice; scriptType?: string; network?: string }
 /** Sealed contents: placeholder -> entry. */
 export type VaultEntries = Record<string, VaultEntry>;
 
@@ -123,7 +123,7 @@ function toEntries(value: unknown): VaultEntries {
   for (const [ph, x] of Object.entries(e)) {
     if (!isPlaceholder(ph) || !isObj(x) || !isStr(x.input)) continue;
     const entry: VaultEntry = { input: x.input };
-    for (const k of ["label", "fingerprint", "scriptType", "network"] as const) if (isStr(x[k])) entry[k] = x[k];
+    for (const k of ["label", "fingerprint", "accountPath", "scriptType", "network"] as const) if (isStr(x[k])) entry[k] = x[k];
     const signer = SIGNER_DEVICES.find((d) => d === x.signer);
     if (signer) entry.signer = signer;
     out[ph] = entry;

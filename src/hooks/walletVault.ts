@@ -30,7 +30,7 @@ import { PasskeyError, createPasskeyWrap, signalUnknownPasskey, unwrapWithPasske
 import type { DataKey } from "@/lib/crypto/envelope";
 import { storage } from "@/lib/platform";
 import { parseXpub, type ScriptType } from "@/lib/bitcoin/descriptor";
-import { FINGERPRINT_PREFIX, fingerprintStorageKey, primeFingerprint } from "@/lib/wallet/fingerprint-memory";
+import { FINGERPRINT_PREFIX, fingerprintStorageKey, primeAccountPath, primeFingerprint } from "@/lib/wallet/fingerprint-memory";
 import { SIGNER_DEVICES, SIGNER_PREFIX, primeSigner, storeSignerMemory } from "@/lib/payjoin/signer";
 import { isFingerprint, walletId, walletKey } from "@/lib/wallet/psbt-builder";
 import { forgetSealedSnapshots, openSealedSnapshots, sealClearSnapshots, type RecordImport } from "@/lib/wallet/saved-wallets";
@@ -128,6 +128,7 @@ function signerIdOf(e: VaultEntry): string | null {
 function prime(entries: VaultEntries): void {
   for (const e of Object.values(entries)) {
     if (e.fingerprint) primeFingerprint(e.input, e.fingerprint);
+    if (e.accountPath) primeAccountPath(e.input, e.accountPath);
     const id = e.signer ? signerIdOf(e) : null;
     if (id && e.signer) primeSigner(id, e.signer);
   }
@@ -136,10 +137,10 @@ function prime(entries: VaultEntries): void {
 const defined = <T extends object>(o: T): Partial<T> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
-/** A locked bookmark's clear fields (name, script type, network, fingerprint) moved onto its vault entry. */
+/** A locked bookmark's clear fields (name, script type, network, fingerprint, account path) moved onto its vault entry. */
 function sealFields(b: Bookmark, e: VaultEntry): { b: Bookmark; e: VaultEntry } {
-  const { label, scriptType, network, fingerprint, ...rest } = b;
-  return { b: rest, e: { ...e, ...defined({ label, scriptType, network, fingerprint }) } };
+  const { label, scriptType, network, fingerprint, accountPath, ...rest } = b;
+  return { b: rest, e: { ...e, ...defined({ label, scriptType, network, fingerprint, accountPath }) } };
 }
 
 /** The bookmark of an entry's wallet in clear again (lock off): key and fields back from the entry. */
@@ -154,11 +155,11 @@ function openFields(b: Bookmark, e: VaultEntry): Bookmark {
       network ??= p.network;
     } catch { /* an unparsable key is not a valid plain bookmark either way */ }
   }
-  return { ...b, input: e.input, ...defined({ label: e.label ?? b.label, scriptType, network, fingerprint: e.fingerprint ?? b.fingerprint }) };
+  return { ...b, input: e.input, ...defined({ label: e.label ?? b.label, scriptType, network, fingerprint: e.fingerprint ?? b.fingerprint, accountPath: e.accountPath ?? b.accountPath }) };
 }
 
 const hasClearFields = (b: Bookmark) =>
-  b.locked === true && (b.label !== undefined || b.scriptType !== undefined || b.network !== undefined || b.fingerprint !== undefined);
+  b.locked === true && (b.label !== undefined || b.scriptType !== undefined || b.network !== undefined || b.fingerprint !== undefined || b.accountPath !== undefined);
 
 /** Set while a sealing pass (or a turn-off that opened scans) is unfinished: the next unlock seals again. */
 const PASS_KEY = "ami-wallet-lock-pass";
@@ -479,9 +480,10 @@ export async function forgetLockedWallets(): Promise<void> {
 export async function saveWalletBookmark(bookmark: Omit<Bookmark, "savedAt">): Promise<"ok" | "locked" | "failed"> {
   const entry = { ...bookmark, savedAt: Date.now() };
   const withEntry = (list: Bookmark[]) => {
-    // A re-save keeps the wallet's remembered fingerprint (lockWallets moves it onto the vault entry when sealing)
-    const fingerprint = entry.fingerprint ?? list.find((b) => matchesInput(b, bookmark.input))?.fingerprint;
-    return [fingerprint ? { ...entry, fingerprint } : entry, ...list.filter((b) => !matchesInput(b, bookmark.input))];
+    // A re-save keeps the wallet's remembered fingerprint and path (lockWallets moves them onto the vault entry when sealing)
+    const old = list.find((b) => matchesInput(b, bookmark.input));
+    const kept = defined({ fingerprint: entry.fingerprint ?? old?.fingerprint, accountPath: entry.accountPath ?? old?.accountPath });
+    return [{ ...entry, ...kept }, ...list.filter((b) => !matchesInput(b, bookmark.input))];
   };
   if (!isLockOn()) return bookmarkStore.set(withEntry(bookmarkStore.getSnapshot())) ? "ok" : "failed";
   return withUnlocked((u, base) => sealInto(u, withEntry(base.list), base));

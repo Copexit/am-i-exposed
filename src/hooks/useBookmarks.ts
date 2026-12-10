@@ -28,6 +28,8 @@ export interface Bookmark {
   locked?: boolean;
   /** Wallet only: master fingerprint entered for a bare xpub (8 lowercase hex), for the PSBT signer */
   fingerprint?: string;
+  /** Wallet only: account path confirmed at import for a key without origin, for the PSBT signer */
+  accountPath?: string;
 }
 
 /** A wallet entry must carry a key that parses (checksum included), or a lock placeholder. */
@@ -151,6 +153,19 @@ export function setBookmarkFingerprint(input: string, fingerprint: string): bool
   const existing = store.getSnapshot();
   if (!existing.some((b) => b.type === "wallet" && matchesInput(b, input))) return false;
   return store.set(existing.map((b) => (b.type === "wallet" && matchesInput(b, input) ? { ...b, fingerprint } : b)));
+}
+
+/** The account path on the wallet bookmark of `input`; null when there is none. */
+export function bookmarkAccountPath(input: string): string | null {
+  const p = store.getSnapshot().find((b) => b.type === "wallet" && matchesInput(b, input))?.accountPath;
+  return typeof p === "string" ? p : null;
+}
+
+/** Keeps an account path on the wallet bookmark of `input`; false when there is no such bookmark. */
+export function setBookmarkAccountPath(input: string, accountPath: string): boolean {
+  const existing = store.getSnapshot();
+  if (!existing.some((b) => b.type === "wallet" && matchesInput(b, input))) return false;
+  return store.set(existing.map((b) => (b.type === "wallet" && matchesInput(b, input) ? { ...b, accountPath } : b)));
 }
 
 export function useBookmarks() {
