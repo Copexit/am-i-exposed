@@ -109,6 +109,8 @@ const RECEIVE_TERMINAL: readonly ReceiveLock["state"][] = ["received-payjoin", "
 export type PayjoinRecord = { lock: PayjoinLock; progress: PayjoinProgress | null };
 export type ReceiveRecord = { lock: ReceiveLock; progress: ReceiveProgress | null };
 export type TransitionResult = { status: "ok"; updatedAt: number } | { status: "conflict" };
+/** "seen": a seen hash was already marked (another session consumed that outpoint); nothing written. */
+export type ReceiveTransitionResult = TransitionResult | { status: "seen" };
 
 export interface PayjoinStore {
   /**
@@ -141,13 +143,16 @@ export interface PayjoinStore {
 
   /** Every stored receive session, same contract as open(). */
   openReceive(): Promise<{ records: ReceiveRecord[]; corrupt: string[] }>;
-  /** One atomic write: lock, progress and the given-out mark of the address. Rejects "session-exists". */
+  /** One atomic write: lock, progress and the given-out mark of the address. Rejects "address-given", "session-exists". */
   createReceive(s: { lock: ReceiveLock; progress: ReceiveProgress }): Promise<void>;
-  /** As transition(); `seenHashes` (sha256 of outpoints) are marked seen in the same write. */
+  /**
+   * As transition(); `seenHashes` (sha256 of outpoints) are marked seen in the same write.
+   * "seen" (nothing written) when any of them is already marked.
+   */
   transitionReceive(
     id: string, expectedUpdatedAt: number, lockPatch: Partial<ReceiveLock>,
     progressPatch?: Partial<ReceiveProgress>, seenHashes?: string[],
-  ): Promise<TransitionResult>;
+  ): Promise<ReceiveTransitionResult>;
   /** Deletes lock and progress; refused unless terminal ("not-terminal") and seenAt set ("not-seen"). Seen and given marks stay. */
   removeReceive(id: string): Promise<void>;
   /** Throws StoreUnavailable when it cannot tell (never false on error). */
@@ -179,9 +184,11 @@ function validProgress(x: unknown, id: string): x is PayjoinProgress {
 }
 
 function validReceiveLock(x: unknown, id: string): x is ReceiveLock {
-  return isObj(x) && x.role === "receive" && x.id === id && typeof x.updatedAt === "number"
+  return isObj(x) && x.role === "receive" && x.id === id && typeof x.network === "string"
+    && typeof x.createdAt === "number" && typeof x.expiresAt === "number" && typeof x.updatedAt === "number"
     && (RECEIVE_STATES as readonly unknown[]).includes(x.state) && typeof x.walletId === "string"
-    && typeof x.address === "string" && typeof x.uri === "string" && typeof x.mailboxHash === "string";
+    && typeof x.address === "string" && typeof x.directory === "string" && typeof x.uri === "string"
+    && typeof x.mailboxHash === "string";
 }
 
 function validReceiveProgress(x: unknown, id: string): x is ReceiveProgress {
@@ -250,8 +257,10 @@ function assertNoKeyData(lock: PayjoinLock, progress: PayjoinProgress | null): v
 
 function assertNoReceiveKeyData(lock: ReceiveLock, progress: ReceiveProgress | null): void {
   if (XPUB.test(JSON.stringify([lock, progress]))) throw new Error("record-has-key-data");
+  // toSign is base64 (could match the path text by chance): checkProposal decodes it instead
   const { uri: _uri, ...l } = lock;
-  if (PATH.test(JSON.stringify([l, progress]))) throw new Error("record-has-key-data");
+  const p = progress ? (({ toSign: _toSign, ...rest }: ReceiveProgress) => rest)(progress) : null;
+  if (PATH.test(JSON.stringify([l, p]))) throw new Error("record-has-key-data");
   if (progress?.toSign !== undefined) checkProposal(progress.toSign);
 }
 
@@ -479,10 +488,11 @@ const webStore: PayjoinStore = {
     checkNew(RECEIVE, s);
     try {
       await inTx([LOCKS, PROGRESS, GIVEN], "readwrite", async (tx) => {
+        if (await req(tx.objectStore(GIVEN).getKey(givenKey(s.lock.walletId, s.lock.address)))) throw new Error("address-given");
         if (await req(tx.objectStore(LOCKS).getKey(s.lock.id))) throw new Error("session-exists");
         tx.objectStore(LOCKS).add(s.lock);
         tx.objectStore(PROGRESS).add(s.progress);
-        tx.objectStore(GIVEN).put({ key: givenKey(s.lock.walletId, s.lock.address) });
+        tx.objectStore(GIVEN).add({ key: givenKey(s.lock.walletId, s.lock.address) });
       });
       markUsed();
     } catch (e) {
@@ -491,10 +501,12 @@ const webStore: PayjoinStore = {
   },
 
   transitionReceive: (id, expected, lockPatch, progressPatch, seenHashes = []) => serial(id, () =>
-    inTx([LOCKS, PROGRESS, SEEN], "readwrite", async (tx): Promise<TransitionResult> => {
+    inTx([LOCKS, PROGRESS, SEEN], "readwrite", async (tx): Promise<ReceiveTransitionResult> => {
       const [lock, progress] = await webRows(tx, id);
       const next = patched(RECEIVE, lock, progress, id, expected, lockPatch, progressPatch);
       if (next === "conflict") return { status: "conflict" };
+      // One at a time: a request left pending when a bad key throws would reject unhandled on abort
+      for (const hash of seenHashes) if ((await req(tx.objectStore(SEEN).getKey(hash))) !== undefined) return { status: "seen" };
       tx.objectStore(LOCKS).put(next.lock);
       if (next.progress) tx.objectStore(PROGRESS).put(next.progress);
       for (const hash of seenHashes) tx.objectStore(SEEN).put({ hash });
@@ -620,21 +632,24 @@ const native: PayjoinStore = {
   createReceive: (s) => writable(async () => {
     checkNew(RECEIVE, s);
     await nativeStore.exclusive(async (raw) => {
+      const given = `given:${givenKey(s.lock.walletId, s.lock.address)}`;
+      if (await raw.get(NS, given)) throw new Error("address-given");
       if (await raw.get(NS, rlockKey(s.lock.id))) throw new Error("session-exists");
       await raw.write(NS, [
         [rlockKey(s.lock.id), JSON.stringify(s.lock)],
         [rprogressKey(s.lock.id), JSON.stringify(s.progress)],
-        [`given:${givenKey(s.lock.walletId, s.lock.address)}`, "1"],
+        [given, "1"],
       ]);
     });
     markUsed();
   }),
 
   transitionReceive: (id, expected, lockPatch, progressPatch, seenHashes = []) => writable(() => serial(id, () =>
-    nativeStore.exclusive(async (raw): Promise<TransitionResult> => {
+    nativeStore.exclusive(async (raw): Promise<ReceiveTransitionResult> => {
       const [lock, progress] = await nativeRows(raw, id, rlockKey, rprogressKey);
       const next = patched(RECEIVE, lock, progress, id, expected, lockPatch, progressPatch);
       if (next === "conflict") return { status: "conflict" };
+      for (const hash of seenHashes) if ((await raw.get(NS, seenKey(hash))) !== null) return { status: "seen" };
       const entries: [string, string][] = [[rlockKey(id), JSON.stringify(next.lock)]];
       if (next.progress) entries.push([rprogressKey(id), JSON.stringify(next.progress)]);
       for (const hash of seenHashes) entries.push([seenKey(hash), "1"]);

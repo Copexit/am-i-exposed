@@ -79,6 +79,19 @@ function psbt(opts: { der?: "bip32" | "tap"; xpub?: boolean } = {}): string {
 }
 const RAW_TX_HEX = "02000000000100000000";
 
+/** A clean PSBT whose base64 contains "/m/1/" (an OP_RETURN payload, padded until the base64 lines up). */
+function psbtWithPathText(): string {
+  const chunk = Uint8Array.from(atob("AA/m/1/A"), (c) => c.charCodeAt(0));
+  for (let pad = 0; pad < 3; pad++) {
+    const tx = new btc.Transaction({ allowUnknownOutputs: true });
+    tx.addInput({ txid: "c".repeat(64), index: 0, witnessUtxo: { script: btc.p2wpkh(PUB).script, amount: 50_000n } });
+    tx.addOutput({ script: btc.Script.encode(["RETURN", new Uint8Array([...new Uint8Array(pad), ...chunk])]), amount: 0n });
+    const b64 = toBase64(tx.toPSBT(0));
+    if (b64.includes("/m/1/")) return b64;
+  }
+  throw new Error("no alignment");
+}
+
 function receive(id = "r1", address = "tb1qgiven"): { lock: ReceiveLock; progress: ReceiveProgress } {
   return {
     lock: {
@@ -288,7 +301,9 @@ function shared(get: () => StoreModule, corruptRow: (kind: "lock" | "progress", 
 }
 
 /** Receive records, on both backends. */
-function sharedReceive(get: () => StoreModule, corruptReceive: (id: string) => Promise<void>) {
+function sharedReceive(
+  get: () => StoreModule, corruptReceive: (id: string) => Promise<void>, writeReceiveLock: (lock: Record<string, unknown>) => Promise<void>,
+) {
   const store = () => get().payjoinStore();
 
   it("createReceive then openReceive returns it; open() (send records) does not; the address is given out", async () => {
@@ -301,6 +316,42 @@ function sharedReceive(get: () => StoreModule, corruptReceive: (id: string) => P
     expect(await store().givenOut("w2")).toEqual(new Set());
     await expect(store().createReceive(receive("r1", "tb1qother"))).rejects.toThrow("session-exists");
     expect(await store().givenOut("w1")).toEqual(new Set(["tb1qgiven"]));
+  });
+
+  it("createReceive refuses an address already given out by this wallet, writing nothing", async () => {
+    await store().createReceive(receive("r1"));
+    await expect(store().createReceive(receive("r2"))).rejects.toThrow("address-given");
+    expect((await store().openReceive()).records.map((x) => x.lock.id)).toEqual(["r1"]);
+    const other = receive("r3");
+    await store().createReceive({ ...other, lock: { ...other.lock, walletId: "w2" } });
+    expect(await store().givenOut("w2")).toEqual(new Set(["tb1qgiven"]));
+  });
+
+  it("transitionReceive refuses a hash another session already marked seen, writing nothing", async () => {
+    await store().createReceive(receive("r1", "tb1qa"));
+    await store().createReceive(receive("r2", "tb1qb"));
+    expect((await store().transitionReceive("r1", T0, { state: "contribute", updatedAt: T0 + 1 }, { seenAnswer: [false] }, [SEEN_A])).status).toBe("ok");
+    const before = await store().openReceive();
+    expect(await store().transitionReceive("r2", T0, { state: "contribute", updatedAt: T0 + 1 }, { seenAnswer: [false, false] }, [SEEN_B, SEEN_A])).toEqual({ status: "seen" });
+    expect(await store().openReceive()).toEqual(before);
+    expect(await store().isSeen(SEEN_B)).toBe(false);
+  });
+
+  it("a half-written receive lock (missing network, createdAt, expiresAt or directory) is corrupt", async () => {
+    await store().createReceive(receive("r1", "tb1qa"));
+    for (const drop of ["network", "createdAt", "expiresAt", "directory"] as const) {
+      const { [drop]: _gone, ...half } = receive("r2", "tb1qb").lock;
+      await writeReceiveLock(half);
+      expect(await store().openReceive()).toEqual({ records: [receive("r1", "tb1qa")], corrupt: ["r2"] });
+    }
+  });
+
+  it("a toSign whose base64 happens to read like a derivation path is stored (it is decoded instead of scanned)", async () => {
+    await store().createReceive(receive());
+    const toSign = psbtWithPathText();
+    expect(toSign).toMatch(/\bm\/\d+['h]?\//);
+    expect((await store().transitionReceive("r1", T0, { updatedAt: T0 + 1 }, { toSign })).status).toBe("ok");
+    expect((await store().openReceive()).records[0]!.progress?.toSign).toBe(toSign);
   });
 
   it("transitionReceive: compare-and-set; a stale updatedAt is a conflict and writes nothing, seen marks included", async () => {
@@ -391,6 +442,14 @@ describe("payjoin store (web, IndexedDB)", () => {
     r.onsuccess = () => {
       const tx = r.result.transaction("locks", "readwrite");
       tx.objectStore("locks").put({ id, role: "receive", state: "bogus" });
+      tx.oncomplete = () => { r.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+  }), (lock) => new Promise<void>((resolve, reject) => {
+    const r = indexedDB.open("aie-payjoin");
+    r.onsuccess = () => {
+      const tx = r.result.transaction("locks", "readwrite");
+      tx.objectStore("locks").put(lock);
       tx.oncomplete = () => { r.result.close(); resolve(); };
       tx.onerror = () => reject(tx.error);
     };
@@ -525,6 +584,8 @@ describe("payjoin store (native, nativeStore)", () => {
 
   sharedReceive(() => m, async (id) => {
     ns("payjoin-sessions").set(`rlock:${id}`, "{not json");
+  }, async (lock) => {
+    ns("payjoin-sessions").set(`rlock:${String(lock.id)}`, JSON.stringify(lock));
   });
 
   it("writes receive keys rlock:<id>, rprogress:<id>, given:<walletId>:<address>, seen:<hash>", async () => {
