@@ -90,6 +90,12 @@ reqwest-updater = { package = "reqwest", version = "0.13", default-features = fa
 tauri-plugin-window-state = "2"
 # Opt-in start at login, hidden in the tray (roadmap 4.19, only with the tray watch)
 tauri-plugin-autostart = "2"
+# USB hardware-wallet signing (src/hw.rs): bhwi, sans-IO device interpreters, with its
+# native HID/serial transport. Jade is left out on purpose: its unlock calls the
+# Blockstream PIN server with its own HTTP client, past the app's proxy and Tor.
+bhwi = { version = "0.1", default-features = false }
+bhwi-async = { version = "=0.1.1", default-features = false, features = ["coldcard", "keepkey", "ledger", "specter", "trezor"] }
+bhwi-async-transport = { version = "=0.1.1", default-features = false, features = ["coldcard", "keepkey", "ledger", "specter", "trezor"] }
 
 [target.'cfg(windows)'.dependencies]
 # Turning the bitcoin: handler off removes only the per-user key it wrote

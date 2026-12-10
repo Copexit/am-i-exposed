@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hw-display-address"
+description = "Enables the hw_display_address command without any pre-configured scope."
+commands.allow = ["hw_display_address"]
+
+[[permission]]
+identifier = "deny-hw-display-address"
+description = "Denies the hw_display_address command without any pre-configured scope."
+commands.deny = ["hw_display_address"]

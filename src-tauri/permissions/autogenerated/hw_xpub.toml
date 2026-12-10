@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hw-xpub"
+description = "Enables the hw_xpub command without any pre-configured scope."
+commands.allow = ["hw_xpub"]
+
+[[permission]]
+identifier = "deny-hw-xpub"
+description = "Denies the hw_xpub command without any pre-configured scope."
+commands.deny = ["hw_xpub"]
