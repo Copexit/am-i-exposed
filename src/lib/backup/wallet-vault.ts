@@ -205,6 +205,27 @@ export async function openVault(v: StoredVault, password: string): Promise<{ vau
   return { vault: v, dek, entries, migrated: false };
 }
 
+/**
+ * The vault's raw data key, decrypted from its password wrap, for rewrapping
+ * (adding a passkey): the caller zero-fills it. Throws WrongPasswordError.
+ */
+export async function unwrapPasswordWrap(v: VaultV2, password: string): Promise<{ raw: Uint8Array }> {
+  const pw = v.wraps.find((w): w is PasswordWrap => w.kind === "password");
+  if (!pw) throw new DamagedVaultError();
+  const kek = await derivePasswordKey(password, pw.salt, pw.iterations);
+  const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  try {
+    const raw = await globalThis.crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: bytes(pw.iv), additionalData: new TextEncoder().encode(wrapAad(v.kid, "password")) },
+      kek,
+      bytes(pw.wrapped),
+    );
+    return { raw: new Uint8Array(raw) };
+  } catch {
+    throw new WrongPasswordError();
+  }
+}
+
 /** WrongPasswordError passes through; any other failure to open is a damaged vault. */
 const damagedUnlessWrongPassword = <T>(p: Promise<T>): Promise<T> =>
   p.catch((e: unknown) => { throw e instanceof WrongPasswordError || e instanceof DamagedVaultError ? e : new DamagedVaultError(); });

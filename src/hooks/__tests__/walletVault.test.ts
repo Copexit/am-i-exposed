@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import "fake-indexeddb/auto";
 import { bookmarkStore, mergeBookmarks, type Bookmark } from "@/hooks/useBookmarks";
 import { ZPUB } from "@/lib/wallet/__tests__/fake-chain";
-import { placeholderFor, VAULT_KEY } from "@/lib/backup/wallet-vault";
+import { isStoredVault, parseVault, placeholderFor, VAULT_KEY, type VaultV2 } from "@/lib/backup/wallet-vault";
 import v1Fixture from "@/lib/backup/__tests__/v1-vault.json";
 import * as saved from "@/lib/wallet/saved-wallets";
 import { walletKey, type WalletSnapshot } from "@/lib/wallet/saved-wallets";
@@ -15,8 +15,8 @@ import { getSigner, setSigner } from "@/lib/payjoin/signer";
 import { walletId, walletKey as psbtWalletKey } from "@/lib/wallet/psbt-builder";
 import { addr } from "@/lib/wallet/__tests__/fake-chain";
 import {
-  disableLock, enableLock, forgetLockedWallets, isUnlocked, lockNow, resolveBookmarkInput, saveWalletBookmark, sealPassPending, snapshotDek, unlock, updateVaultEntry, vaultEntry,
-  vaultStore, walletBookmarkName, walletDisplay,
+  addPasskey, disableLock, enableLock, forgetLockedWallets, isUnlocked, lockNow, passkeys, removePasskey, resolveBookmarkInput, saveWalletBookmark, sealPassPending, snapshotDek,
+  unlock, unlockWithPasskey, updateVaultEntry, vaultEntry, vaultStore, walletBookmarkName, walletDisplay,
 } from "../walletVault";
 import { buildBackup, restoreBackup } from "../backup";
 
@@ -24,6 +24,30 @@ import { buildBackup, restoreBackup } from "../backup";
 vi.mock("@/lib/wallet/saved-wallets", async (orig) => {
   const m = await orig<typeof import("@/lib/wallet/saved-wallets")>();
   return { ...m, sealClearSnapshots: vi.fn(m.sealClearSnapshots), openSealedSnapshots: vi.fn(m.openSealedSnapshots), forgetSealedSnapshots: vi.fn(m.forgetSealedSnapshots) };
+});
+
+// WebAuthn stand-in: each "passkey" is a fixed AES key, so the vault side is tested for real
+vi.mock("@/lib/crypto/passkey", async (orig) => {
+  const m = await orig<typeof import("@/lib/crypto/passkey")>();
+  const env = await import("@/lib/crypto/envelope");
+  const keks = new Map<string, CryptoKey>();
+  let n = 0;
+  return {
+    ...m,
+    createPasskeyWrap: vi.fn(async (raw: Uint8Array, kid: string, label: string) => {
+      const credId = `cred-${++n}`;
+      const kek = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+      keks.set(credId, kek);
+      const w = await env.wrapDataKey(raw, kek, env.wrapAad(kid, "passkey"));
+      return { kind: "passkey", credId, prfSalt: btoa("s".repeat(32)), label, createdAt: 1, ...w };
+    }),
+    // The user picks the last stored passkey
+    unwrapWithPasskey: vi.fn(async (wraps: { credId: string; iv: string; wrapped: string }[], kid: string) => {
+      const w = wraps.at(-1);
+      if (!w) throw new m.PasskeyError("unavailable");
+      return env.unwrapDataKey(w, keks.get(w.credId)!, env.wrapAad(kid, "passkey"));
+    }),
+  };
 });
 
 // PBKDF2 at 600k iterations per seal/open
@@ -581,6 +605,82 @@ describe("wallet key lock", () => {
       expect(localStorage.getItem(VAULT_KEY)).toBe(JSON.parse(before)[VAULT_KEY]);
       expect(await disableLock(PW)).toBe(false);
       expect(localStorage.getItem(VAULT_KEY)).not.toBeNull();
+    });
+  });
+
+  describe("passkey wraps", () => {
+    const stored = () => JSON.parse(localStorage.getItem(VAULT_KEY)!) as VaultV2;
+
+    it("add then unlock by passkey opens the same entries", async () => {
+      bookmarkStore.set([wallet(), tx]);
+      await enableLock(PW);
+      expect(await addPasskey(PW, "Laptop")).toBe("ok");
+      expect(passkeys()).toEqual([{ credId: "cred-1", label: "Laptop", createdAt: 1 }]);
+      // The stored vault still passes the validator (reloaded as a fresh tab would)
+      expect(isStoredVault(stored())).toBe(true);
+      expect(parseVault(localStorage.getItem(VAULT_KEY)!)).not.toBeNull();
+      expect(isUnlocked()).toBe(true); // the write keeps this tab unlocked
+      lockNow();
+      await unlockWithPasskey();
+      expect(isUnlocked()).toBe(true);
+      expect(vaultEntry(placeholderFor(ZPUB))).toMatchObject({ input: ZPUB, label: "Savings" });
+    });
+
+    it("unlock by passkey without a passkey wrap throws PasskeyError", async () => {
+      await enableLock(PW);
+      lockNow();
+      await expect(unlockWithPasskey()).rejects.toMatchObject({ name: "PasskeyError" });
+      expect(isUnlocked()).toBe(false);
+    });
+
+    it("remove deletes the wrap; the password still unlocks", async () => {
+      bookmarkStore.set([wallet()]);
+      await enableLock(PW);
+      expect(await addPasskey(PW, "A")).toBe("ok");
+      expect(await addPasskey(PW, "B")).toBe("ok");
+      const [a, b] = passkeys();
+      expect(await removePasskey(b!.credId)).toBe("ok");
+      expect(passkeys().map((p) => p.credId)).toEqual([a!.credId]);
+      expect(stored().wraps.filter((w) => w.kind === "password")).toHaveLength(1);
+      expect(isStoredVault(stored())).toBe(true);
+      expect(await removePasskey("no-such-cred")).toBe("failed");
+      lockNow();
+      await unlock(PW);
+      expect(resolveBookmarkInput(bookmarkStore.getSnapshot()[0]!)).toBe(ZPUB);
+    });
+
+    it("adding keeps the legacy wrap", async () => {
+      localStorage.setItem(VAULT_KEY, JSON.stringify(v1Fixture));
+      bookmarkStore.set([{ ...wallet(placeholderFor(ZPUB)), locked: true }]);
+      await unlock(PW); // migrates: the password wrap is legacy
+      const pw = stored().wraps[0];
+      expect(pw).toMatchObject({ kind: "password", legacy: true });
+      expect(await addPasskey(PW, "Phone")).toBe("ok");
+      expect(stored().wraps[0]).toEqual(pw);
+      expect(await removePasskey(passkeys()[0]!.credId)).toBe("ok");
+      expect(stored().wraps).toEqual([pw]);
+    });
+
+    it("a wrong password refuses to add", async () => {
+      await enableLock(PW);
+      const before = localStorage.getItem(VAULT_KEY);
+      await expect(addPasskey("wrong password", "X")).rejects.toBeInstanceOf(WrongPasswordError);
+      expect(localStorage.getItem(VAULT_KEY)).toBe(before);
+      lockNow();
+      expect(await addPasskey(PW, "X")).toBe("locked");
+      expect(localStorage.getItem(VAULT_KEY)).toBe(before);
+    });
+
+    it("the body ciphertext is unchanged by add and remove", async () => {
+      bookmarkStore.set([wallet()]);
+      await enableLock(PW);
+      const { body, kid } = stored();
+      const pending = sealPassPending();
+      expect(await addPasskey(PW, "A")).toBe("ok");
+      expect(stored()).toMatchObject({ body, kid });
+      expect(await removePasskey(passkeys()[0]!.credId)).toBe("ok");
+      expect(stored()).toMatchObject({ body, kid });
+      expect(sealPassPending()).toBe(pending);
     });
   });
 });

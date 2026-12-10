@@ -23,9 +23,10 @@ import { useSyncExternalStore } from "react";
 import { createLocalStorageStore } from "./createLocalStorageStore";
 import { bookmarkStore, forgetWalletFingerprints, isValidBookmark, matchesInput, type Bookmark } from "./useBookmarks";
 import {
-  VAULT_KEY, isLockOn, newVault, openBody, openVault, parseVault, placeholderFor, sealBody,
-  type StoredVault, type VaultEntries, type VaultEntry, type VaultV2,
+  DamagedVaultError, VAULT_KEY, isLockOn, newVault, openBody, openVault, parseVault, placeholderFor, sealBody, unwrapPasswordWrap,
+  type PasskeyWrap, type StoredVault, type VaultEntries, type VaultEntry, type VaultV2,
 } from "@/lib/backup/wallet-vault";
+import { PasskeyError, createPasskeyWrap, unwrapWithPasskey } from "@/lib/crypto/passkey";
 import type { DataKey } from "@/lib/crypto/envelope";
 import { storage } from "@/lib/platform";
 import { parseXpub, type ScriptType } from "@/lib/bitcoin/descriptor";
@@ -189,13 +190,25 @@ async function commit(u: Unlocked, entries: VaultEntries, list: Bookmark[], base
   // Never a locked bookmark without its key
   if (list.some((b) => b.locked === true && !Object.hasOwn(pruned, b.input))) return "failed";
   const gen = lockGen;
-  const vault = await sealBody(u.vault, pruned, u.dek);
-  // Synchronous from here: the checks and both writes cannot interleave with another write
+  return store(u, await sealBody(u.vault, pruned, u.dek), pruned, list, base, gen);
+}
+
+/** The compare-and-swap write of a sealed `vault` (whose body holds `entries`) and `list`. Synchronous: the checks and both writes cannot interleave with another write. */
+function store(u: Unlocked, vault: VaultV2, entries: VaultEntries, list: Bookmark[], base: Base, gen: number): Result {
   if (vaultRaw() !== base.vault || JSON.stringify(bookmarkStore.getSnapshot()) !== base.bookmarks) return "conflict";
   if (!vaultStore.set(vault)) return "failed";
   // Lock now pressed during the seal: the write lands, the tab stays locked
-  if (gen === lockGen) setMem({ dek: u.dek, vault, entries: pruned, raw: rawOf(vault) });
+  if (gen === lockGen) setMem({ dek: u.dek, vault, entries, raw: rawOf(vault) });
   return JSON.stringify(list) === base.bookmarks || bookmarkStore.set(list) ? "ok" : "failed";
+}
+
+/** Rewrite the stored v2 vault's wraps (null refuses); body, kid and bookmarks untouched. */
+function setWraps(f: (v: VaultV2) => VaultV2["wraps"] | null): Promise<"ok" | "locked" | "failed"> {
+  return withUnlocked((u, base) => {
+    // A v1 vault not yet stored migrated has no wraps to change
+    const wraps = u.raw === rawOf(u.vault) ? f(u.vault) : null;
+    return Promise.resolve(wraps ? store(u, { ...u.vault, wraps }, u.entries, base.list, base, lockGen) : "failed");
+  });
 }
 
 /**
@@ -331,13 +344,35 @@ export async function enableLock(password: string): Promise<boolean> {
  * next write or unlock migrates it. After a migration, or a sealing pass left
  * unfinished, every clear record is sealed (sealAllClearRecords).
  */
-export async function unlock(password: string): Promise<void> {
+export function unlock(password: string): Promise<void> {
+  return unlockWith((stored) => openVault(stored, password));
+}
+
+/**
+ * Unlock with one of the vault's passkeys, then as unlock(). Throws PasskeyError
+ * (no passkey wrap, cancelled, no PRF result, bad tag): the caller falls back to
+ * the password. A body that does not open under the unwrapped key is DamagedVaultError.
+ */
+export function unlockWithPasskey(): Promise<void> {
+  let dek: DataKey | null = null; // a retry after another tab's rewrite reuses it: no second prompt
+  return unlockWith(async (stored) => {
+    if (stored.format !== "am-i-exposed-vault") throw new PasskeyError("unavailable");
+    if (dek?.kid !== stored.kid) {
+      const wraps = stored.wraps.filter((w): w is PasskeyWrap => w.kind === "passkey");
+      dek = { key: await unwrapWithPasskey(wraps, stored.kid), kid: stored.kid };
+    }
+    const entries = await openBody(stored, dek).catch(() => { throw new DamagedVaultError(); });
+    return { vault: stored, dek, entries, migrated: false };
+  });
+}
+
+async function unlockWith(open: (stored: StoredVault) => Promise<{ vault: VaultV2; dek: DataKey; entries: VaultEntries; migrated: boolean }>): Promise<void> {
   // Lock now pressed at any point of this unlock (an open, a retry) wins
   const gen = lockGen;
   for (let i = 0; i < 3; i++) {
     const stored = vaultStore.getSnapshot();
     if (!stored) return; // turned off meanwhile
-    const { vault, dek, entries, migrated } = await openVault(stored, password);
+    const { vault, dek, entries, migrated } = await open(stored);
     if (gen !== lockGen) return;
     if (vaultRaw() !== rawOf(stored)) continue; // rewritten while opening: open the new one
     setMem({ dek, vault, entries, raw: rawOf(stored) });
@@ -560,6 +595,44 @@ export function updateVaultEntry(ph: string, patch: Omit<Partial<VaultEntry>, "i
     const e = u.entries[ph];
     return e ? commit(u, { ...u.entries, [ph]: { ...e, ...patch, input: e.input } }, base.list, base) : Promise.resolve("ok");
   });
+}
+
+/** The stored vault's passkeys (readable while locked: the unlock prompt offers them). */
+export function passkeys(): { credId: string; label: string; createdAt: number }[] {
+  const v = vaultStore.getSnapshot();
+  if (v?.format !== "am-i-exposed-vault") return [];
+  return v.wraps.flatMap((w) => (w.kind === "passkey" ? [{ credId: w.credId, label: w.label, createdAt: w.createdAt }] : []));
+}
+
+/**
+ * Add a passkey wrap of the data key (unlocked tab only). The password decrypts the
+ * raw data key once (throws WrongPasswordError, nothing written); it is zero-filled
+ * once wrapped. "no-prf": the passkey's password manager lacks PRF, no wrap stored.
+ */
+export async function addPasskey(password: string, label: string): Promise<"ok" | "no-prf" | "locked" | "failed"> {
+  const u = current();
+  if (!u) return "locked";
+  if (u.raw !== rawOf(u.vault)) return "failed"; // v1 not yet stored migrated
+  const { kid } = u.vault;
+  const { raw } = await unwrapPasswordWrap(u.vault, password);
+  let wrap: PasskeyWrap;
+  try {
+    wrap = await createPasskeyWrap(raw, kid, label);
+  } catch (e) {
+    return e instanceof PasskeyError && e.code === "no-prf" ? "no-prf" : "failed";
+  } finally {
+    raw.fill(0);
+  }
+  return setWraps((v) => (v.kid === kid ? [...v.wraps, wrap] : null));
+}
+
+/** Remove one passkey's wrap (unlocked tab only); the password wrap always stays. "failed" when locked or no such passkey. */
+export async function removePasskey(credId: string): Promise<"ok" | "failed"> {
+  const r = await setWraps((v) => {
+    const wraps = v.wraps.filter((w) => w.kind !== "passkey" || w.credId !== credId);
+    return wraps.length < v.wraps.length ? wraps : null;
+  });
+  return r === "ok" ? "ok" : "failed";
 }
 
 /** Lock status for the UI: on = a vault is stored, unlocked = opened in this tab. */
