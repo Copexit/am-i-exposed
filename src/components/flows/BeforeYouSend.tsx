@@ -201,12 +201,13 @@ export function BeforeYouSend({ local, txData, result, lookup, outputTxCounts, o
       </div>
 
       {onBroadcast && local.status === "signed" && local.signedHex && (
-        <div className="pt-4 border-t border-hairline">
+        <div className="flex justify-end pt-4 border-t border-hairline">
+          {/* The end of the flow: the primary action; BroadcastDialog still asks to confirm */}
           <button
             type="button"
             data-testid="broadcast-open"
             onClick={onBroadcast}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium rounded-lg bg-bitcoin/10 text-bitcoin hover:bg-bitcoin/20 transition-colors cursor-pointer"
+            className="inline-flex w-full sm:w-auto items-center justify-center gap-2 min-h-[44px] px-5 rounded-lg bg-bitcoin text-black text-sm font-semibold hover:bg-bitcoin-hover transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bitcoin"
           >
             <Send size={15} className="shrink-0" aria-hidden="true" />
             {t("broadcast.open", { defaultValue: "Broadcast..." })}

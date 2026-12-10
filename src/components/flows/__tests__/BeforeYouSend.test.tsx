@@ -70,6 +70,8 @@ describe("BeforeYouSend", () => {
     const { rerender } = render(<BeforeYouSend {...base} local={{ ...local(true), status: "partial" }} />);
     expect(screen.queryByTestId("broadcast-open")).toBeNull();
     rerender(<BeforeYouSend {...base} local={{ ...local(true), status: "signed", signedHex: "0200beef" }} />);
+    // The primary action of the flow: the filled accent button, not an outline
+    expect(screen.getByTestId("broadcast-open").className).toMatch(/(^| )bg-bitcoin( |$)/);
     fireEvent.click(screen.getByTestId("broadcast-open"));
     expect(onBroadcast).toHaveBeenCalledTimes(1);
   });
