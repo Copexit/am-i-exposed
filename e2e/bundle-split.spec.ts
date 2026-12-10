@@ -90,4 +90,19 @@ test.describe("Payjoin stays out until it is needed", () => {
       await page.getByTestId("coin-selector").getByRole("button", { name: "Suggest selection" }).click();
     })).toEqual([]);
   });
+
+  // Positive control: the checks above see the engine when it does load
+  test("entering a Payjoin request loads the engine", async ({ page }) => {
+    await mockWallet(page);
+    const loaded = await payjoinLoaded(page, async () => {
+      await page.goto(`/#xpub=${encodeURIComponent(DESCRIPTOR)}`);
+      await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
+      await page.getByRole("button", { name: /Coin Selection Advisor/ }).click();
+      const to = page.getByTestId("coin-selector").getByLabel("Recipient address (optional)");
+      await to.fill("bitcoin:bc1q2vfxp232rx0z9rzn0hay9jptagk8c86d9w4l7k?pj=HTTPS://PAYJO.IN/E2EMAILBOX%23EX1TEST");
+      await to.blur();
+    });
+    expect(loaded).toContain("/workers/payjoin.worker.js");
+    expect(loaded.some((o) => o.endsWith("(loadPayjoinEngine)"))).toBe(true);
+  });
 });

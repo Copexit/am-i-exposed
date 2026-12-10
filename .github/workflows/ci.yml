@@ -269,8 +269,14 @@ jobs:
         with:
           workspaces: payjoin-send-rs
           key: payjoin-e2e
+          cache-bin: true
 
-      - run: bash scripts/payjoin-test-stack.sh check
+      - name: Install payjoin-mailroom (pinned rev)
+        run: cargo install --git https://github.com/payjoin/rust-payjoin --rev 4cb8471d7d6ef618ba4ba1812d6afbd4544c999d payjoin-mailroom --locked
+        env:
+          BITCOIND_SKIP_DOWNLOAD: "1"
+
+      - run: PAYJOIN_MAILROOM_BIN="$HOME/.cargo/bin/payjoin-mailroom" bash scripts/payjoin-test-stack.sh check
         env:
           BITCOIND_SKIP_DOWNLOAD: "1"
 
@@ -284,7 +290,7 @@ jobs:
 
       - run: pnpm test:e2e
 
-      - run: pnpm exec playwright test e2e/payjoin-send.spec.ts e2e/bundle-split.spec.ts
+      - run: PAYJOIN_MAILROOM_BIN="$HOME/.cargo/bin/payjoin-mailroom" pnpm exec playwright test e2e/payjoin-send.spec.ts e2e/bundle-split.spec.ts
         env:
           PAYJOIN_E2E: "1"
           BITCOIND_SKIP_DOWNLOAD: "1"

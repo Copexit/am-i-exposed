@@ -19,13 +19,16 @@ TARGET="$ROOT/payjoin-send-rs/target"
 BOT="$TARGET/debug/pj-test-receiver"
 MAILROOM="${PAYJOIN_MAILROOM_BIN:-$TARGET/mailroom-bin/bin/payjoin-mailroom}"
 
+# Locally: a low-memory, background-friendly build; CI runners build at full speed
+if [ -n "${CI:-}" ]; then LOW=(); JOBS=(); else LOW=(nice -n 10); JOBS=(-j 2); fi
+
 build() {
   if [ ! -x "$MAILROOM" ]; then
     echo "building payjoin-mailroom at $REV" >&2
-    BITCOIND_SKIP_DOWNLOAD=1 nice -n 10 cargo install --git https://github.com/payjoin/rust-payjoin --rev "$REV" payjoin-mailroom \
-      --locked -j 2 --root "$TARGET/mailroom-bin" --target-dir "$TARGET/mailroom" >&2
+    BITCOIND_SKIP_DOWNLOAD=1 "${LOW[@]}" cargo install --git https://github.com/payjoin/rust-payjoin --rev "$REV" payjoin-mailroom \
+      --locked "${JOBS[@]}" --root "$TARGET/mailroom-bin" --target-dir "$TARGET/mailroom" >&2
   fi
-  (cd "$ROOT/payjoin-send-rs" && nice -n 10 cargo build -j 2 --features test-env --bin pj-test-receiver >&2)
+  (cd "$ROOT/payjoin-send-rs" && "${LOW[@]}" cargo build "${JOBS[@]}" --features test-env --bin pj-test-receiver >&2)
 }
 
 if [ "${1:-}" = "check" ]; then

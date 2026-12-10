@@ -3,7 +3,7 @@ import * as btc from "@scure/btc-signer";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { mockMempoolApi } from "./helpers/mock-api";
 import { DESCRIPTOR, mockWallet, signPsbt, XPUB, type WalletCoin } from "./helpers/test-wallet";
-import { botMode, botOriginal, botUri, botUtxo, chainMock, relayRequestCount, type ChainMock } from "./helpers/payjoin-stack";
+import { botMode, botOriginal, botUri, botUtxo, chainMock, type ChainMock } from "./helpers/payjoin-stack";
 
 /**
  * Payjoin sending against a real local BIP77 stack (scripts/payjoin-test-stack.sh: two
@@ -17,26 +17,25 @@ const SHOTS = process.env.WF_SHOTS ?? "test-results";
 const BOT_ADDRESS = "bc1q2vfxp232rx0z9rzn0hay9jptagk8c86d9w4l7k";
 const SUBSTITUTE = btc.p2wpkh(secp256k1.getPublicKey(new Uint8Array(32).fill(0x33), true)).address!;
 
-/** Everything a test watches for leaks: every request of the context, the hashes, the URIs used. */
-interface Watch { requests: Request[]; uris: string[]; broadcastAt: number | null }
+/** Everything a test watches for leaks: every request and address-bar URL of every context, the URIs used. */
+interface Watch { requests: Request[]; urls: string[]; uris: string[]; broadcastAt: number | null }
+
+/** Watch one context (call it for every context a test opens): its requests, and each URL its pages show, closed pages included. */
+function watchContext(ctx: BrowserContext, w: Watch) {
+  ctx.on("request", (r) => {
+    w.requests.push(r);
+    if (w.broadcastAt === null && r.method() === "POST" && new URL(r.url()).pathname === "/api/tx") w.broadcastAt = w.requests.length - 1;
+  });
+  // framenavigated also fires for pushState, replaceState and hash changes
+  const onPage = (p: Page) => p.on("framenavigated", (f) => w.urls.push(f.url()));
+  ctx.pages().forEach(onPage);
+  ctx.on("page", onPage);
+}
 
 const test = base.extend<{ watch: Watch }>({
   watch: [async ({ context }, use) => {
-    const w: Watch = { requests: [], uris: [], broadcastAt: null };
-    context.on("request", (r) => {
-      w.requests.push(r);
-      if (w.broadcastAt === null && r.method() === "POST" && new URL(r.url()).pathname === "/api/tx") w.broadcastAt = w.requests.length - 1;
-    });
-    // Every URL the app puts in the address bar, kept across reloads
-    await context.addInitScript(() => {
-      const log = () => sessionStorage.setItem("__urls", JSON.stringify([...JSON.parse(sessionStorage.getItem("__urls") ?? "[]") as string[], location.href]));
-      for (const k of ["pushState", "replaceState"] as const) {
-        const orig = history[k].bind(history);
-        history[k] = (...a: Parameters<History["pushState"]>) => { orig(...a); log(); };
-      }
-      addEventListener("hashchange", log);
-      log();
-    });
+    const w: Watch = { requests: [], urls: [], uris: [], broadcastAt: null };
+    watchContext(context, w);
     await use(w);
     const { utxo } = await botUtxoCached();
     const text = (r: Request) => `${r.url()} ${r.postData() ?? ""}`;
@@ -50,11 +49,9 @@ const test = base.extend<{ watch: Watch }>({
     const before = w.broadcastAt === null ? w.requests : w.requests.slice(0, w.broadcastAt);
     const backend = before.filter((r) => !new URL(r.url()).host.startsWith("localhost") && !new URL(r.url()).host.startsWith("127.0.0.1"));
     expect(backend.map((r) => r.url()).filter((u) => [utxo, BOT_ADDRESS, SUBSTITUTE].some((x) => u.includes(x)))).toEqual([]);
-    // The URI never reaches the address bar (pages may be closed by now)
-    for (const p of context.pages()) {
-      const urls = await p.evaluate(() => JSON.parse(sessionStorage.getItem("__urls") ?? "[]") as string[]).catch(() => [] as string[]);
-      expect(urls.filter((u) => /pj=https?:/i.test(decodeURIComponent(u)))).toEqual([]);
-    }
+    // The URI never reaches the address bar
+    expect(w.urls.length).toBeGreaterThan(0);
+    expect(w.urls.filter((u) => /pj=https?:/i.test(decodeURIComponent(u)))).toEqual([]);
   }, { auto: true }],
 });
 
@@ -181,7 +178,7 @@ async function nextWatch(page: Page) {
   await page.clock.fastForward("01:05");
 }
 
-test.describe.configure({ timeout: 240_000 });
+test.describe.configure({ mode: "serial", timeout: 240_000 });
 
 for (const [w, h] of [[1440, 900], [390, 844]] as const) {
   test(`happy path at ${w}px: plan, Sign 1, waiting, Check, Sign 2, broadcast, confirming, paid`, async ({ page, watch }) => {
@@ -244,9 +241,8 @@ test("a new browser context with the same storage resumes; without the wallet, C
   const state = await context.storageState({ indexedDB: true });
 
   const other: BrowserContext = await browser.newContext({ storageState: state });
+  watchContext(other, watch);
   try {
-    const requests: Request[] = [];
-    other.on("request", (r) => requests.push(r));
     const p2 = await other.newPage();
     const { chain } = await setup(p2);
     await p2.goto("/");
@@ -260,7 +256,6 @@ test("a new browser context with the same storage resumes; without the wallet, C
     await openWallet(p2);
     await selector(p2).getByTestId("payjoin-resume").getByRole("button", { name: "Open it" }).click();
     await checkToBroadcast(p2, chain);
-    expect(requests.filter((r) => `${r.url()} ${r.postData() ?? ""}`.includes(XPUB))).toEqual([]);
   } finally {
     await other.close();
   }
@@ -355,18 +350,18 @@ test("guards: a used request, the same address, locked coins, and two tabs poll 
   await expect(page.getByTestId("utxo-list").getByText("In a Payjoin payment")).toHaveCount(lock.length);
 
   // Two tabs: only the lease holder polls the relay
-  const span = 35_000;
-  const a = await relayRequestCount();
-  await page.waitForTimeout(span);
-  const one = (await relayRequestCount()) - a;
+  const relayed = new Map<Page, number>();
+  const count = (p: Page) => p.on("request", (r) => { if (r.url().startsWith("http://localhost:3502")) relayed.set(p, (relayed.get(p) ?? 0) + 1); });
+  count(page);
   const second = await context.newPage();
+  count(second);
   await second.goto("/");
   await expect(pill(second)).toBeVisible({ timeout: 20_000 });
-  const b = await relayRequestCount();
-  await page.waitForTimeout(span);
-  const two = (await relayRequestCount()) - b;
-  expect(one).toBeGreaterThan(0);
-  expect(two).toBeLessThanOrEqual(one + 1);
+  relayed.clear();
+  const total = () => [...relayed.values()].reduce((x, y) => x + y, 0);
+  // Polls are long polls (about one per 30 s): two of them, then see who made them
+  await expect.poll(total, { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
+  expect([...relayed.keys()]).toHaveLength(1);
 });
 
 test("output substitution: refused with Keep the payment address fixed on", async ({ page, watch }) => {

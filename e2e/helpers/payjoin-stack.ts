@@ -35,11 +35,6 @@ export async function botUtxo(): Promise<{ txid: string; vout: number; prevout: 
   return (await (await fetch(`${BOT}/utxo`)).json()) as { txid: string; vout: number; prevout: Prevout };
 }
 
-/** Relay POSTs the app made so far (the receiver's own polls do not pass the proxy). */
-export async function relayRequestCount(): Promise<number> {
-  return Number(await (await fetch("http://127.0.0.1:3502/__count")).text());
-}
-
 const RAW = { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true } as const;
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const TYPE: Record<string, string> = { tr: "v1_p2tr", wpkh: "v0_p2wpkh", wsh: "v0_p2wsh", sh: "p2sh", pkh: "p2pkh" };
