@@ -425,7 +425,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
             <div className="ml-auto flex items-center gap-1">
               <PayjoinPill />
               <TorPill />
-              <WalletsMenu />
+              <WalletsMenu compact onNavigate={() => setSettingsOpen(false)} />
               {findOpen ? (
                 <FindBar onClose={() => setFindOpen(false)} />
               ) : (

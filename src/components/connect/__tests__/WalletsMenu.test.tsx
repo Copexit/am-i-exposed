@@ -98,6 +98,29 @@ describe("WalletsMenu", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Wallets" }));
   });
 
+  it("Android Back finds the open menu and its Escape closes it", () => {
+    render(<WalletsMenu />);
+    expect(document.querySelector('[aria-expanded="true"][aria-haspopup]')).toBeNull();
+    openMenu();
+    // NativeShell's hardware Back handler: Escape on the open popover trigger
+    const menu = document.querySelector('[aria-expanded="true"][aria-haspopup]');
+    expect(menu).toBe(screen.getByRole("button", { name: "Wallets" }));
+    fireEvent.keyDown(menu!, { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Connect a wallet" })).toBeNull();
+  });
+
+  it("an empty label shows Wallet; onNavigate runs before either choice", () => {
+    bookmarkStore.set([wallet({ label: "" })]);
+    const onNavigate = vi.fn();
+    render(<WalletsMenu onNavigate={onNavigate} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: /^Wallet\s*p2wpkh/ }));
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Connect a wallet" }));
+    expect(onNavigate).toHaveBeenCalledTimes(2);
+  });
+
   it("an outside click closes it", () => {
     render(<WalletsMenu />);
     openMenu();

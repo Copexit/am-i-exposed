@@ -12,7 +12,7 @@ import { useDevMode } from "@/hooks/useDevMode";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { PrivacyNotice } from "./PrivacyNotice";
 import { navItems, isNavActive, graphHref } from "./nav";
-import { useLocationHash } from "./useLocationHash";
+import { useViewHash } from "./useLocationHash";
 import { setHash } from "@/lib/hash-nav";
 import { PayjoinPill } from "@/components/wallet/payjoin/PayjoinPill";
 import { WalletsMenu } from "@/components/connect/WalletsMenu";
@@ -23,7 +23,8 @@ export function SiteHeader() {
   const { t } = useTranslation();
   const pathname = usePathname() ?? "/";
   const router = useRouter();
-  const hash = useLocationHash();
+  // Over the connect sheet the Graph link keeps the shown tx
+  const hash = useViewHash();
   const { devMode, toggleDevMode } = useDevMode();
   const [open, setOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);

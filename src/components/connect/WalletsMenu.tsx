@@ -11,8 +11,11 @@ import { openConnect } from "@/lib/hash-nav";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-bitcoin focus-visible:outline-offset-2";
 const ROW = `w-full rounded-lg px-3 min-h-[44px] text-left text-[13px] hover:bg-surface-inset cursor-pointer ${FOCUS}`;
 
-/** Header menu: saved wallets (opened in the scanner) and "Connect a wallet". */
-export function WalletsMenu() {
+/**
+ * Header menu: saved wallets (opened in the scanner) and "Connect a wallet".
+ * `compact` matches the native toolbar's buttons (44px tap target on phones, like its Up button); `onNavigate` runs before either choice (the native shell closes Settings).
+ */
+export function WalletsMenu({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: () => void } = {}) {
   const { t } = useTranslation();
   const router = useRouter();
   const pathname = usePathname() ?? "/";
@@ -39,12 +42,14 @@ export function WalletsMenu() {
   // The scanner's hand-off runs its submit, which resolves a locked placeholder (asking for the password)
   const pick = (input: string) => {
     setOpen(false);
+    onNavigate?.();
     payjoinHandoff.send(input);
     if (pathname !== "/") router.push("/");
   };
 
   const connect = () => {
     setOpen(false);
+    onNavigate?.();
     if (pathname === "/") openConnect();
     else router.push("/#connect");
   };
@@ -58,9 +63,10 @@ export function WalletsMenu() {
         aria-label={label}
         title={label}
         aria-expanded={open}
-        className={`inline-flex size-11 items-center justify-center rounded-lg text-muted hover:text-foreground transition-colors cursor-pointer ${FOCUS}`}
+        aria-haspopup="true"
+        className={`inline-flex ${compact ? "size-11 sm:size-7 rounded-full sm:rounded-md hover:bg-surface-inset" : "size-11 rounded-lg"} items-center justify-center text-muted hover:text-foreground transition-colors cursor-pointer ${FOCUS}`}
       >
-        <Wallet size={18} aria-hidden="true" />
+        <Wallet size={compact ? 15 : 18} aria-hidden="true" />
       </button>
       {open && (
         <ul className="absolute right-0 top-full mt-2 z-50 w-72 max-h-[70vh] overflow-y-auto rounded-xl border border-hairline-strong bg-surface-float shadow-(--shadow-pop) p-2 text-left">
@@ -72,7 +78,7 @@ export function WalletsMenu() {
                   <span className="block text-foreground">{t("connect.menu.locked", { defaultValue: "Wallet (locked)" })}</span>
                 ) : (
                   <>
-                    <span className="block text-foreground truncate">{b.label ?? t("connect.menu.unnamed", { defaultValue: "Wallet" })}</span>
+                    <span className="block text-foreground truncate">{b.label || t("connect.menu.unnamed", { defaultValue: "Wallet" })}</span>
                     <span className="block font-mono text-[11px] text-muted">{b.scriptType} · {b.network}</span>
                   </>
                 )}
