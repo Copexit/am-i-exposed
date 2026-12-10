@@ -546,7 +546,7 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
         ) : busy ? (
           <p className="flex items-center gap-2 text-muted"><Loader2 size={15} className="animate-spin" aria-hidden="true" />{t("wallet.payjoin.starting", { defaultValue: "Saving the payment on this device..." })}</p>
         ) : (
-          <SignStep built={built.b} amount={plan.paymentAmount} network={network} onExported={onExported} check={check1} onSigned={(payload) => void start(payload)} />
+          <SignStep built={built.b} amount={plan.paymentAmount} network={network} onExported={onExported} check={check1} payjoin onSigned={(payload) => void start(payload)} />
         )}
       </div>
     );
@@ -783,7 +783,7 @@ function Sign2({ rebuilt, e, own, network, busy, save, onSigned, onSendOriginal 
       ) : save?.state === "saving" ? (
         <p className="flex items-center gap-2 text-muted"><Loader2 size={15} className="animate-spin" aria-hidden="true" />{t("wallet.payjoin.savingSigned", { defaultValue: "Saving the signed Payjoin on this device..." })}</p>
       ) : (
-        <SignStep built={built} amount={e.payment?.sats ?? 0} network={network} onExported={() => {}} check={check} deviceLines={lines} onSigned={onSigned} />
+        <SignStep built={built} amount={e.payment?.sats ?? 0} network={network} onExported={() => {}} check={check} deviceLines={lines} payjoin onSigned={onSigned} />
       )}
       <div className="flex justify-end">
         <button type="button" data-testid="pj-send-original" disabled={busy} onClick={onSendOriginal} className={SECONDARY}>
