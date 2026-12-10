@@ -31,6 +31,7 @@ import { customRelay, directoryOrigin, pickRelay } from "@/lib/payjoin/relays";
 import { payjoinStore, storageIsPersistent, type PayjoinLock, type PayjoinProgress, type PayjoinRecord } from "@/lib/payjoin/store";
 import type { PjInfo, SendOptions } from "@/lib/payjoin/types";
 import { getSigner } from "@/lib/payjoin/signer";
+import { SpendingWarning } from "../SpendingWarning";
 import { ExperimentalBadge } from "./PayjoinBanner";
 import type { PayjoinClaim } from "@/lib/view/payjoin-claim";
 import type { ScanPayjoin } from "@/lib/analysis/detect-input";
@@ -559,6 +560,7 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
 
   return (
     <div data-testid="pj-review" className="space-y-5">
+      <SpendingWarning network={network} />
       <StepHeading sub={t("wallet.payjoin.twoSignatures", { defaultValue: "You will sign twice. First a normal payment the recipient can use as a fallback, then the Payjoin version. Only one of them can ever confirm." })}>
         {t("wallet.payjoin.reviewTitle", { defaultValue: "Review the payment" })}
       </StepHeading>
