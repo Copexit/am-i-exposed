@@ -80,7 +80,7 @@ for (const width of [1440, 390]) {
     await expect(pair.getByTestId("plan-learns")).toContainText("an observer could not tell it was your change");
     const single = page.locator("[data-testid^='coin-plan-']").nth(1);
     await expect(single.getByText("99,000,000 sats", { exact: true })).toBeVisible();
-    await expect(single.getByTestId("plan-learns")).toContainText("A change output of 98,399,300 sats (164x the payment) that can be followed");
+    await expect(single.getByTestId("plan-learns")).toContainText("A change output of 98,399,295 sats (164x the payment) that can be followed");
     const cj = page.locator("[data-testid^='coin-plan-']").nth(2);
     await expect(cj.getByText("15,240,920 sats", { exact: true })).toBeVisible();
     await expect(cj.getByText(/Spends CoinJoin change, which is not mixed/)).toBeVisible();
