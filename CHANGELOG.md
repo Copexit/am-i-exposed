@@ -11,7 +11,17 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 - **Payjoin view.** Open a Bull Bitcoin explorer link or a `#tx=..&pj=..` link to switch between the clear view and what everyone else sees. The ownership claim stays in the link's `#` part: it is never sent anywhere, never stored and never changes the score.
 - **Sign on a USB hardware wallet (desktop app).** Create transaction and Payjoin get a Device (USB) tab: the connected Ledger, Coldcard, Trezor, KeepKey, BitBox02 or Specter-DIY is listed, its master fingerprint is checked against the wallet, and the signed copy goes through the same "must match what you reviewed" check as a QR code or file. A wallet imported as a bare xpub can read its master fingerprint from the device. A BitBox02 shows its pairing code next to the device to compare. Trezor Model T and Safe sign with the PIN entered on the device; a Trezor One or KeepKey that needs a PIN matrix or a passphrase from the computer shows "locked" and is not supported yet. The device that signs must hold the wallet that was checked, and a Ledger must run the Bitcoin app of the wallet's network. Linux needs the HWI udev rules. Jade keeps signing by QR code or file: its unlock would contact the Blockstream PIN server outside the app's proxy and Tor.
+- **Camera scanner like Sparrow's.** Resolution picker (480p, 720p, 1080p, 4K), camera select, "n of m parts" progress for animated QR codes, zoom, torch, viewfinder and mirror. On Android, "Use in-app camera" scans without leaving the app.
+- **Master fingerprint step.** Create transaction asks for the master fingerprint when the wallet does not carry it and remembers it per wallet. A device-filled fingerprint needs a valid account path and is cleared when the path changes.
+- **Before you send: Broadcast is the primary action.** The analysis ends in one clear Broadcast button.
+- **QR scan in the recipient fields.** Scan an address or payment link with the camera instead of pasting it.
+- **Update banner.** The apps show when a newer version is available; Android also checks on return to the app, with retries.
+- **Payjoin outcome summary.** The result screen states what was paid to the recipient and the transaction fee when it can be read from the record.
 - **Payjoin sending (Experimental, try it on testnet4 or signet first).** Paste a payment link with a Payjoin (BIP77 v2) request into Create transaction in a loaded wallet: the recipient adds one of their own coins through an encrypted relay, and the payment no longer reads as one person spending their coins together. Two signatures (the original, then the Payjoin version, checked against the original before it is shown). If the recipient does not answer, the original can be sent normally. The session survives reload and restart and never contains the xpub, derivations or labels. Trezor and BitBox02 cannot sign Payjoin transactions and are blocked. The relay can be set in Advanced settings. On the website, the desktop apps and Android.
+
+### Fixed
+
+- **Coin Selection Advisor.** Exact fees by output type, a faster Suggest, plans that refresh when an address is entered, the effective fee rate shown, and fee rates down to 0.1 sat/vB.
 
 ## [0.45.0] - 2026-12-09
 
