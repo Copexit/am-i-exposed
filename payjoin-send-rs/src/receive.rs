@@ -11,7 +11,7 @@ use payjoin::bitcoin::consensus::encode::serialize_hex;
 use payjoin::bitcoin::hex::DisplayHex;
 use payjoin::bitcoin::psbt::{Input, Psbt};
 use payjoin::bitcoin::secp256k1::rand::random;
-use payjoin::bitcoin::{Address, Amount, FeeRate, Script, TxIn, TxOut};
+use payjoin::bitcoin::{Address, Amount, FeeRate, OutPoint, Script, ScriptBuf, TxIn, TxOut};
 use payjoin::persist::{
     InMemoryPersister, OptionalTransitionOutcome, PersistedError, SessionPersister,
 };
@@ -19,6 +19,7 @@ use payjoin::receive::v2::{
     replay_event_log, CreateRequestError, HasReplyableError, ReceiveSession, Receiver,
     ReceiverBuilder, SessionEvent, SessionOutcome,
 };
+use payjoin::receive::InputPair;
 use payjoin::{OhttpKeys, OhttpResponse, OutputSubstitution};
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,13 @@ use crate::{events, gateway_body, Engine, EngineError, HttpReq};
 
 /// Longest accepted session: the library panics on an expiry past u32 unix time.
 const MAX_EXPIRY_SECS: u64 = 365 * 86_400;
+/// Largest proposal the library can send: message B is 7168 bytes padded,
+/// less the ellswift key (64) and the Poly1305 tag (16).
+const MAX_PROPOSAL_BYTES: usize = 7168 - 64 - 16;
+/// ponytail: room for the receiver's own signature, added after this check
+/// (a P2WPKH witness with its PSBT key is about 110 bytes). The signed size is
+/// only known later, where a `TooLarge` ends in the fallback.
+const OWN_WITNESS_MARGIN: usize = 128;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RecvCreated {
@@ -108,6 +116,31 @@ pub struct RecvChecked {
     /// "wants-outputs" | "replyable-error"
     pub state: String,
     pub error: Option<String>,
+}
+
+/// One spendable receiver coin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Candidate {
+    /// "txid:vout"
+    pub outpoint: String,
+    pub value: u64,
+    pub script_hex: String,
+    /// "p2wpkh" | "p2tr" | "p2sh-p2wpkh"
+    pub kind: String,
+    /// The P2WPKH redeem script, for "p2sh-p2wpkh" only.
+    pub redeem_script_hex: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Contributed {
+    pub events_appended: Vec<String>,
+    pub to_sign_b64: String,
+    /// The contributed coin, "txid:vout".
+    pub chosen: String,
+    /// Added fee taken from the receiver's output.
+    pub receiver_fee_sat: u64,
+    /// Added fee taken from the sender's fee output (its contribution).
+    pub sender_fee_sat: u64,
 }
 
 /// The Original as the library stores it in its `RetrievedOriginalPayload`
@@ -417,6 +450,126 @@ impl Engine {
         })
     }
 
+    /// Add one receiver coin (the UIH2-safe candidate, else the first) and
+    /// apply the fees, the receiver paying at most `max_fee_rate_sat_vb` for
+    /// it. The live session moves only on success.
+    pub fn recv_contribute(
+        &mut self,
+        id: &str,
+        candidates: &[Candidate],
+        max_fee_rate_sat_vb: f64,
+    ) -> Result<Contributed, EngineError> {
+        if !(1.0..=50.0).contains(&max_fee_rate_sat_vb) {
+            return Err(EngineError::InvalidOptions(format!(
+                "max_fee_rate_sat_vb {max_fee_rate_sat_vb}"
+            )));
+        }
+        let max_fee_rate = FeeRate::from_sat_per_kwu((max_fee_rate_sat_vb * 250.0).round() as u64);
+        let pairs = candidates
+            .iter()
+            .map(input_pair)
+            .collect::<Result<Vec<_>, _>>()?;
+        let live = self.recv.get_mut(id).ok_or(EngineError::UnknownSession)?;
+        let (orig, contribution, v) = {
+            let o = live.original()?;
+            (
+                o.psbt.clone(),
+                o.params.additional_fee_contribution,
+                o.params.v,
+            )
+        };
+        let no_payjoin = |why: &str| EngineError::NoPayjoin(why.into());
+        let persister = InMemoryPersister::default();
+        let mut session = live.session.clone().ok_or(EngineError::Expired)?;
+        let proposal = loop {
+            session = match session {
+                ReceiveSession::WantsOutputs(r) => {
+                    let Ok(next) = r.commit_outputs().save(&persister);
+                    ReceiveSession::WantsInputs(next)
+                }
+                ReceiveSession::WantsInputs(r) => {
+                    let coin = r
+                        .try_preserving_privacy(pairs.clone())
+                        .map_err(|_| no_payjoin("no-coin"))?;
+                    let r = r
+                        .contribute_inputs([coin])
+                        .map_err(|e| EngineError::InvalidOptions(e.to_string()))?;
+                    let Ok(next) = r.commit_inputs().save(&persister);
+                    ReceiveSession::WantsFeeRange(next)
+                }
+                ReceiveSession::WantsFeeRange(r) => {
+                    // Its only error is a fee above the ceiling.
+                    match r.apply_fee_range(None, Some(max_fee_rate)).save(&persister) {
+                        Ok(next) => break next,
+                        Err(e) if e.is_transient() => return Err(no_payjoin("fee-limit")),
+                        Err(e) => return Err(EngineError::Request(e.to_string())),
+                    }
+                }
+                ReceiveSession::Closed(_) => return Err(EngineError::Closed),
+                _ => return Err(EngineError::Request("no contribution in this state".into())),
+            };
+        };
+        let to_sign = proposal.psbt_to_sign();
+        let size = if v == 1 {
+            to_sign.to_string().len()
+        } else {
+            to_sign.serialize().len()
+        };
+        if size + OWN_WITNESS_MARGIN > MAX_PROPOSAL_BYTES {
+            return Err(no_payjoin("too-large"));
+        }
+        let chosen = to_sign
+            .unsigned_tx
+            .input
+            .iter()
+            .map(|txin| txin.previous_output)
+            .find(|op| {
+                !orig
+                    .unsigned_tx
+                    .input
+                    .iter()
+                    .any(|t| t.previous_output == *op)
+            })
+            .ok_or_else(|| EngineError::Build("no receiver input".into()))?;
+        let fee = |p: &Psbt| p.fee().map_err(|e| EngineError::InvalidPsbt(e.to_string()));
+        let added_fee = fee(&to_sign)?.to_sat().saturating_sub(fee(&orig)?.to_sat());
+        // The sender's fee output, found by script: outputs may have moved.
+        let sender_fee_sat = contribution
+            .and_then(|(_, i)| orig.unsigned_tx.output.get(i))
+            .and_then(|out| {
+                let now = to_sign
+                    .unsigned_tx
+                    .output
+                    .iter()
+                    .find(|o| o.script_pubkey == out.script_pubkey)?;
+                Some(out.value.to_sat().saturating_sub(now.value.to_sat()))
+            })
+            .unwrap_or(0);
+        live.session = Some(ReceiveSession::ProvisionalProposal(proposal));
+        Ok(Contributed {
+            events_appended: events(&persister)?,
+            to_sign_b64: to_sign.to_string(),
+            chosen: chosen.to_string(),
+            receiver_fee_sat: added_fee.saturating_sub(sender_fee_sat),
+            sender_fee_sat,
+        })
+    }
+
+    /// The proposal for the receiver's wallet to sign: sender inputs bare.
+    pub fn recv_to_sign(&self, id: &str) -> Result<String, EngineError> {
+        match &self
+            .recv
+            .get(id)
+            .ok_or(EngineError::UnknownSession)?
+            .session
+        {
+            Some(ReceiveSession::ProvisionalProposal(r)) => Ok(r.psbt_to_sign().to_string()),
+            Some(ReceiveSession::Closed(_)) => Err(EngineError::Closed),
+            Some(_) => Err(EngineError::Request("nothing to sign in this state".into())),
+            None => Err(EngineError::Expired),
+        }
+    }
+
     /// Rebuild the live session from stored events, replacing any live
     /// session with the same id.
     pub fn recv_resume(&mut self, id: &str, events: &[String]) -> Result<RecvResumed, EngineError> {
@@ -552,6 +705,40 @@ fn script_type(spk: &Script, input: &Input) -> &'static str {
     } else {
         "other"
     }
+}
+
+fn input_pair(c: &Candidate) -> Result<InputPair, EngineError> {
+    let bad = |e: String| EngineError::InvalidOptions(format!("candidate {}: {e}", c.outpoint));
+    let outpoint = OutPoint::from_str(&c.outpoint).map_err(|e| bad(e.to_string()))?;
+    let script = |hex: &str| ScriptBuf::from_hex(hex).map_err(|e| bad(e.to_string()));
+    let txout = TxOut {
+        value: Amount::from_sat(c.value),
+        script_pubkey: script(&c.script_hex)?,
+    };
+    match (c.kind.as_str(), c.redeem_script_hex.as_deref()) {
+        ("p2wpkh", None) => InputPair::new_p2wpkh(txout, outpoint),
+        ("p2tr", None) => InputPair::new_p2tr_keyspend(txout, outpoint),
+        ("p2sh-p2wpkh", Some(hex)) => {
+            let redeem = script(hex)?;
+            if !redeem.is_p2wpkh()
+                || txout.script_pubkey != ScriptBuf::new_p2sh(&redeem.script_hash())
+            {
+                return Err(bad("redeem script does not match".into()));
+            }
+            let psbtin = Input {
+                witness_utxo: Some(txout),
+                redeem_script: Some(redeem),
+                ..Input::default()
+            };
+            let txin = TxIn {
+                previous_output: outpoint,
+                ..TxIn::default()
+            };
+            InputPair::new(txin, psbtin, None)
+        }
+        (kind, _) => return Err(bad(format!("kind {kind}"))),
+    }
+    .map_err(|e| bad(e.to_string()))
 }
 
 fn create_error(e: CreateRequestError) -> EngineError {
@@ -709,9 +896,11 @@ mod tests {
         assert_eq!((p.outcome.as_str(), p.relay_suspect), ("transient", true));
     }
 
-    /// Two inputs, one with only `witness_utxo` (P2WPKH), one with only
-    /// `non_witness_utxo` (P2TR); output 0 pays the receiver. Fee 1000 sat.
-    fn original_event() -> String {
+    /// Two signed inputs, one with only `witness_utxo` (P2WPKH), one with only
+    /// `non_witness_utxo` (P2TR); output 0 pays the receiver, output 1 is the
+    /// sender's change. Fee 1000 sat. `extra_outputs` more 1000-sat outputs
+    /// come out of the change; `prev_padding` outputs pad the P2TR parent.
+    fn original_psbt_with(extra_outputs: usize, prev_padding: usize) -> Psbt {
         use payjoin::bitcoin::hashes::Hash;
         use payjoin::bitcoin::{
             absolute::LockTime, transaction::Version, OutPoint, ScriptBuf, Sequence, Transaction,
@@ -736,30 +925,63 @@ mod tests {
             input,
             output,
         };
+        let mut prev_outputs = vec![txout(50_000, p2tr)];
+        prev_outputs.extend((0..prev_padding).map(|_| txout(1_000, p2wpkh("dd"))));
         let prev = tx(
             vec![txin(OutPoint::new(Txid::from_byte_array([9; 32]), 0))],
-            vec![txout(50_000, p2tr)],
+            prev_outputs,
         );
+        let change = 39_000 - 1_000 * extra_outputs as u64;
+        let mut outputs = vec![txout(60_000, p2wpkh("aa")), txout(change, p2wpkh("bb"))];
+        outputs.extend((0..extra_outputs).map(|_| txout(1_000, p2wpkh("ee"))));
         let unsigned = tx(
             vec![
                 txin(OutPoint::new(Txid::from_byte_array([7; 32]), 0)),
                 txin(OutPoint::new(prev.compute_txid(), 0)),
             ],
-            vec![txout(60_000, p2wpkh("aa")), txout(39_000, p2wpkh("bb"))],
+            outputs,
         );
         let mut psbt = Psbt::from_unsigned_tx(unsigned).unwrap();
         psbt.inputs[0].witness_utxo = Some(txout(50_000, p2wpkh("cc")));
+        psbt.inputs[0].final_script_witness =
+            Some(Witness::from_slice(&[vec![1u8; 72], vec![2u8; 33]]));
         psbt.inputs[1].non_witness_utxo = Some(prev);
+        psbt.inputs[1].final_script_witness = Some(Witness::from_slice(&[vec![3u8; 64]]));
+        psbt
+    }
+
+    fn original_psbt() -> Psbt {
+        original_psbt_with(0, 0)
+    }
+
+    fn minfeerate(sat_vb: f64) -> FeeRate {
+        FeeRate::from_sat_per_kwu((sat_vb * 250.0) as u64)
+    }
+
+    /// The sender pays up to `sat` of added fee out of its change (output 1).
+    fn contribution(sat: u64) -> Option<(Amount, usize)> {
+        Some((Amount::from_sat(sat), 1))
+    }
+
+    fn no_contribution() -> Option<(Amount, usize)> {
+        None
+    }
+
+    fn event_for(psbt: &Psbt, min_fee_rate: FeeRate, fee: Option<(Amount, usize)>) -> String {
         serde_json::json!({"RetrievedOriginalPayload": {
             "original": {"psbt": psbt, "params": {
                 "v": 2,
                 "output_substitution": "Disabled",
-                "additional_fee_contribution": null,
-                "min_fee_rate": 250,
+                "additional_fee_contribution": fee,
+                "min_fee_rate": min_fee_rate,
             }},
             "reply_key": null,
         }})
         .to_string()
+    }
+
+    fn original_event() -> String {
+        event_for(&original_psbt(), minfeerate(1.0), no_contribution())
     }
 
     fn original_events() -> Vec<String> {
@@ -840,6 +1062,36 @@ mod tests {
             .unwrap();
         assert_eq!(r.state, "replyable-error");
         assert!(r.error.is_some());
+        let mut events = original_events();
+        events.extend(r.events_appended);
+        assert_eq!(
+            Engine::new().recv_resume("s2", &events).unwrap().state,
+            "error"
+        );
+    }
+
+    #[test]
+    fn input_without_utxo_is_invalid_psbt() {
+        let mut psbt = original_psbt();
+        psbt.inputs[0].witness_utxo = None;
+        let mut events = created_events();
+        events.push(event_for(&psbt, minfeerate(1.0), no_contribution()));
+        let mut e = Engine::new();
+        e.recv_resume("s1", &events).unwrap();
+        assert_eq!(e.recv_original("s1").unwrap_err().kind(), "invalid-psbt");
+    }
+
+    #[test]
+    fn p2sh_p2wpkh_detected_from_final_script_sig() {
+        let spk = ScriptBuf::from_hex(&format!("a914{}87", "11".repeat(20))).unwrap();
+        let input = Input {
+            final_script_sig: Some(
+                ScriptBuf::from_hex(&format!("160014{}", "22".repeat(20))).unwrap(),
+            ),
+            ..Input::default()
+        };
+        assert_eq!(script_type(&spk, &input), "p2sh-p2wpkh");
+        assert_eq!(script_type(&spk, &Input::default()), "p2sh");
     }
 
     #[test]
@@ -877,6 +1129,225 @@ mod tests {
                 .unwrap_err()
                 .kind(),
             "expired"
+        );
+    }
+
+    /// A session at WantsOutputs: checks passed, output 0 is the receiver's.
+    fn checked_from(psbt: &Psbt, min_fee_rate: FeeRate, fee: Option<(Amount, usize)>) -> Engine {
+        let mut events = created_events();
+        events.push(event_for(psbt, min_fee_rate, fee));
+        let mut e = Engine::new();
+        e.recv_resume("s1", &events).unwrap();
+        let (n_in, n_out) = (psbt.inputs.len(), psbt.outputs.len());
+        let mut outputs = vec![false; n_out];
+        outputs[0] = true;
+        let r = e
+            .recv_check(
+                "s1",
+                &CheckAnswers {
+                    broadcast_ok: true,
+                    owned: vec![false; n_in],
+                    seen: vec![false; n_in],
+                    outputs,
+                },
+            )
+            .unwrap();
+        assert_eq!(r.state, "wants-outputs");
+        e
+    }
+
+    fn checked_with(min_fee_rate: FeeRate, fee: Option<(Amount, usize)>) -> Engine {
+        checked_from(&original_psbt(), min_fee_rate, fee)
+    }
+
+    fn checked() -> Engine {
+        checked_with(minfeerate(1.0), no_contribution())
+    }
+
+    /// A P2WPKH coin (68 vB to spend), its txid made from its value.
+    fn p2wpkh_candidate(value: u64) -> Candidate {
+        Candidate {
+            outpoint: format!("{value:064x}:1"),
+            value,
+            script_hex: format!("0014{}", "ab".repeat(20)),
+            kind: "p2wpkh".into(),
+            redeem_script_hex: None,
+        }
+    }
+
+    fn sender_indexes(p: &Psbt) -> impl Iterator<Item = usize> + '_ {
+        let orig = original_psbt();
+        (0..p.inputs.len()).filter(move |&i| {
+            orig.unsigned_tx
+                .input
+                .iter()
+                .any(|t| t.previous_output == p.unsigned_tx.input[i].previous_output)
+        })
+    }
+
+    #[test]
+    fn own_sender_covering_full_fee_at_20_succeeds() {
+        let mut e = checked_with(minfeerate(20.0), contribution(1_360));
+        let c = e
+            .recv_contribute("s1", &[p2wpkh_candidate(300_000)], 50.0)
+            .unwrap();
+        assert_eq!((c.receiver_fee_sat, c.sender_fee_sat), (0, 1_360));
+        assert_eq!(c.chosen, p2wpkh_candidate(300_000).outpoint);
+    }
+
+    #[test]
+    fn contributed_events_replay_to_sign() {
+        let mut e = with_original();
+        let checked = e
+            .recv_check(
+                "s1",
+                &CheckAnswers {
+                    broadcast_ok: true,
+                    owned: vec![false, false],
+                    seen: vec![false, false],
+                    outputs: vec![true, false],
+                },
+            )
+            .unwrap();
+        let c = e
+            .recv_contribute("s1", &[p2wpkh_candidate(300_000)], 50.0)
+            .unwrap();
+        let mut events = original_events();
+        events.extend(checked.events_appended);
+        events.extend(c.events_appended);
+        let mut r = Engine::new();
+        assert_eq!(r.recv_resume("s2", &events).unwrap().state, "sign");
+        assert_eq!(r.recv_to_sign("s2").unwrap(), c.to_sign_b64);
+    }
+
+    #[test]
+    fn receiver_pays_the_rest_at_the_minimum_rate() {
+        let c = checked()
+            .recv_contribute("s1", &[p2wpkh_candidate(300_000)], 50.0)
+            .unwrap();
+        assert_eq!((c.receiver_fee_sat, c.sender_fee_sat), (68, 0));
+    }
+
+    #[test]
+    fn minfeerate_60_without_coverage_is_fee_limit() {
+        let mut e = checked_with(minfeerate(60.0), no_contribution());
+        let err = e
+            .recv_contribute("s1", &[p2wpkh_candidate(300_000)], 50.0)
+            .unwrap_err();
+        assert_eq!(
+            (err.kind(), err.message().as_str()),
+            ("no-payjoin", "fee-limit")
+        );
+        // The session stays where it was: a retry is possible.
+        assert_eq!(e.recv_to_sign("s1").unwrap_err().kind(), "request");
+    }
+
+    #[test]
+    fn empty_candidates_is_no_coin() {
+        assert_eq!(
+            checked()
+                .recv_contribute("s1", &[], 50.0)
+                .unwrap_err()
+                .message(),
+            "no-coin"
+        );
+    }
+
+    #[test]
+    fn fee_ceiling_outside_1_to_50_is_refused() {
+        for bad in [0.5, 50.5, f64::NAN] {
+            assert_eq!(
+                checked()
+                    .recv_contribute("s1", &[p2wpkh_candidate(300_000)], bad)
+                    .unwrap_err()
+                    .kind(),
+                "invalid-options"
+            );
+        }
+    }
+
+    #[test]
+    fn uih2_safe_candidate_preferred_else_first() {
+        // Two outputs (60_000, 39_000), inputs 50_000 each: only a coin above
+        // 39_000 keeps the smallest input above the smallest output.
+        let coins = [p2wpkh_candidate(10_000), p2wpkh_candidate(300_000)];
+        let c = checked().recv_contribute("s1", &coins, 50.0).unwrap();
+        assert_eq!(c.chosen, coins[1].outpoint);
+        let mut e = checked_from(
+            &original_psbt_with(1, 0),
+            minfeerate(1.0),
+            no_contribution(),
+        );
+        let c = e.recv_contribute("s1", &coins, 50.0).unwrap();
+        assert_eq!(c.chosen, coins[0].outpoint);
+    }
+
+    #[test]
+    fn nested_p2wpkh_candidate_builds() {
+        let redeem = ScriptBuf::from_hex(&format!("0014{}", "cd".repeat(20))).unwrap();
+        let coin = Candidate {
+            outpoint: format!("{}:0", "12".repeat(32)),
+            value: 300_000,
+            script_hex: ScriptBuf::new_p2sh(&redeem.script_hash()).to_hex_string(),
+            kind: "p2sh-p2wpkh".into(),
+            redeem_script_hex: Some(redeem.to_hex_string()),
+        };
+        let mut e = checked();
+        let c = e
+            .recv_contribute("s1", std::slice::from_ref(&coin), 50.0)
+            .unwrap();
+        // NESTED_P2WPKH_MAX: 91 vB at 1 sat/vB.
+        assert_eq!(c.receiver_fee_sat, 91);
+        let p = Psbt::from_str(&c.to_sign_b64).unwrap();
+        let i = p
+            .unsigned_tx
+            .input
+            .iter()
+            .position(|t| t.previous_output.to_string() == coin.outpoint)
+            .unwrap();
+        assert_eq!(p.inputs[i].redeem_script.as_ref(), Some(&redeem));
+        // A redeem script for another address is refused.
+        let wrong = Candidate {
+            redeem_script_hex: Some(format!("0014{}", "ef".repeat(20))),
+            ..coin
+        };
+        assert_eq!(
+            checked()
+                .recv_contribute("s1", &[wrong], 50.0)
+                .unwrap_err()
+                .kind(),
+            "invalid-options"
+        );
+    }
+
+    #[test]
+    fn to_sign_has_bare_sender_inputs() {
+        let mut e = checked();
+        e.recv_contribute("s1", &[p2wpkh_candidate(300_000)], 50.0)
+            .unwrap();
+        let p = Psbt::from_str(&e.recv_to_sign("s1").unwrap()).unwrap();
+        assert_eq!(sender_indexes(&p).count(), 2);
+        assert!(
+            sender_indexes(&p).all(|i| p.inputs[i].final_script_witness.is_none()
+                && (p.inputs[i].witness_utxo.is_some() || p.inputs[i].non_witness_utxo.is_some()))
+        );
+    }
+
+    #[test]
+    fn oversized_proposal_is_too_large() {
+        // A P2TR parent with ~250 more outputs pushes the unsigned proposal
+        // past message B.
+        let mut e = checked_from(
+            &original_psbt_with(0, 250),
+            minfeerate(1.0),
+            no_contribution(),
+        );
+        let err = e
+            .recv_contribute("s1", &[p2wpkh_candidate(300_000)], 50.0)
+            .unwrap_err();
+        assert_eq!(
+            (err.kind(), err.message().as_str()),
+            ("no-payjoin", "too-large")
         );
     }
 }
