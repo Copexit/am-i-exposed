@@ -40,6 +40,12 @@ export async function senderMode(m: SenderMode): Promise<void> {
 }
 
 /** The sender pays `uri` in the background (posts its Original, then acts as its mode says). */
+/** Clear the bot's published txs, prevouts and last Original; payments still running publish nothing. */
+export async function senderReset(): Promise<void> {
+  const res = await fetch(`${SENDER}/reset`, { method: "POST" });
+  if (!res.ok) throw new Error(`sender reset: ${res.status}`);
+}
+
 export async function senderPay(uri: string): Promise<void> {
   const res = await fetch(`${SENDER}/pay`, { method: "POST", body: uri });
   if (!res.ok) throw new Error(`sender pay: ${res.status}`);

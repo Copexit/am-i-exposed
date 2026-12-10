@@ -54,7 +54,7 @@ Testing: the tester's Coldcard on signet, plus signer emulators where they exist
 ## Phase 4: optional
 
 - Sending Payjoin (BIP77 v2): done. Sending only; detecting Payjoin stays out by design. See the Payjoin sending section of `development-guide.md`. BIP78 (v1) is not supported, a v1-only link is paid normally.
-- Receiving Payjoin (BIP77 v2): Phase 1 (desktop app) built, Experimental; Android (foreground only) and the website follow. A switch on the Receive screen; one coin joins, signed on the user's device within 15 minutes, and the sender's normal payment is broadcast whenever the Payjoin cannot happen. See the Payjoin receiving section of `development-guide.md`.
+- Receiving Payjoin (BIP77 v2): built for the desktop and Android apps (Android only while the app is open), Experimental; the website follows. A switch on the Receive screen; one coin joins, signed on the user's device within 15 minutes, and the sender's normal payment is broadcast whenever the Payjoin cannot happen. See the Payjoin receiving section of `development-guide.md`.
 - Silent payments (sending).
 - Message signing and verification through the signer.
 

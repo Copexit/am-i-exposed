@@ -21,6 +21,8 @@
 //!   POST /pay    body: a BIP21 URI with `pj=`; pays it in the background with the current mode
 //!   GET  /state  `{"published": [tx hex], "prevouts": [mempool.space vin prevout JSON per coin]}`
 //!   GET  /original  the last Original as raw tx hex (404 before one)
+//!   POST /reset  forget published txs, prevouts, the last Original and coins, mode back to `answer`;
+//!                payments still running from before never publish (one e2e test per reset)
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::str::FromStr;
@@ -152,7 +154,7 @@ fn original(
     let prevouts: Vec<TxOut> = ins.iter().map(|(_, o)| o.clone()).collect();
     sign_own(&mut psbt, &prevouts);
     if extra.is_some() {
-        // The receiver's coin cannot be signed here: a placeholder signature (the receiver refuses before any broadcast)
+        // The receiver's coin cannot be signed here: a zero placeholder witness, which fails the receiver's local signature check
         let last = psbt.inputs.len() - 1;
         psbt.inputs[last].final_script_witness = Some(Witness::from_slice(&[[0u8; 64]]));
     }
@@ -198,16 +200,17 @@ struct Shared {
     prevouts: Vec<serde_json::Value>,
     published: Vec<String>,
     original: Option<String>,
+    /// Bumped by /reset: a payment started before it publishes nothing
+    generation: u64,
 }
 
 type State = Arc<Mutex<Shared>>;
 
-fn publish(state: &State, tx: &Transaction) {
-    state
-        .lock()
-        .expect("lock")
-        .published
-        .push(serialize_hex(tx));
+fn publish(state: &State, generation: u64, tx: &Transaction) {
+    let mut s = state.lock().expect("lock");
+    if s.generation == generation {
+        s.published.push(serialize_hex(tx));
+    }
 }
 
 fn pay(state: State, relay: String, uri: String) {
@@ -220,7 +223,7 @@ fn pay(state: State, relay: String, uri: String) {
         .amount()
         .map(|a| a.to_sat())
         .unwrap_or(DEFAULT_PAY_SAT);
-    let (mode, coins) = {
+    let (mode, coins, generation) = {
         let mut s = state.lock().expect("lock");
         let coins = if s.mode == "reuse" && !s.last_coins.is_empty() {
             s.last_coins.clone()
@@ -232,9 +235,10 @@ fn pay(state: State, relay: String, uri: String) {
         for (op, out) in &coins {
             s.prevouts.push(prevout_json(op, out));
         }
-        (s.mode.clone(), coins)
+        (s.mode.clone(), coins, s.generation)
     };
-    // From the receiver's own address: refused by the owned-inputs check
+    // From the receiver's own address, with a zero placeholder witness: the receiver refuses it at
+    // the local signature check of the Original (localBroadcastOk), before the owned-inputs answer
     let extra = (mode == "own-input").then(|| {
         let txid = Txid::from_raw_hash(sha256d::Hash::hash(b"pj-test-sender receiver coin"));
         (
@@ -250,7 +254,7 @@ fn pay(state: State, relay: String, uri: String) {
     state.lock().expect("lock").original = Some(serialize_hex(&original_tx));
 
     if mode == "v1" {
-        return pay_v1(&state, &parsed, &psbt, &original_tx, &coins);
+        return pay_v1(&state, &parsed, &psbt, &original_tx, &coins, generation);
     }
 
     let opts = SendOptions {
@@ -285,7 +289,7 @@ fn pay(state: State, relay: String, uri: String) {
         m if m.starts_with("give-up:") => {
             let secs = m["give-up:".len()..].parse().unwrap_or(0);
             std::thread::sleep(Duration::from_secs(secs));
-            return publish(&state, &original_tx);
+            return publish(&state, generation, &original_tx);
         }
         m if m.starts_with("patient:") => {
             Duration::from_secs(m["patient:".len()..].parse().unwrap_or(0))
@@ -302,7 +306,7 @@ fn pay(state: State, relay: String, uri: String) {
             Ok(p) if p.outcome == "proposal" => {
                 let b64 = p.proposal_psbt_b64.unwrap_or_default();
                 match Psbt::from_str(&b64) {
-                    Ok(proposal) => publish(&state, &sign_proposal(proposal, &coins)),
+                    Ok(proposal) => publish(&state, generation, &sign_proposal(proposal, &coins)),
                     Err(e) => eprintln!("pj-test-sender: unreadable proposal: {e}"),
                 }
                 return;
@@ -313,7 +317,7 @@ fn pay(state: State, relay: String, uri: String) {
             other => return eprintln!("pj-test-sender: poll ended: {other:?}"),
         }
     }
-    publish(&state, &original_tx);
+    publish(&state, generation, &original_tx);
 }
 
 /// The sender's signatures on the Payjoin proposal (the receiver's input is already final).
@@ -343,6 +347,7 @@ fn pay_v1(
     psbt: &Psbt,
     original_tx: &Transaction,
     coins: &[(OutPoint, TxOut)],
+    generation: u64,
 ) {
     let Ok(pj) = parsed.clone().check_pj_supported() else {
         return eprintln!("pj-test-sender: no pj endpoint");
@@ -357,8 +362,8 @@ fn pay_v1(
         .ok()
         .and_then(|r| r.into_string().ok());
     match answer.as_deref().map(Psbt::from_str) {
-        Some(Ok(proposal)) => publish(state, &sign_proposal(proposal, coins)),
-        _ => publish(state, original_tx),
+        Some(Ok(proposal)) => publish(state, generation, &sign_proposal(proposal, coins)),
+        _ => publish(state, generation, original_tx),
     }
 }
 
@@ -439,6 +444,17 @@ fn main() {
                     .to_string();
                 drop(s);
                 reply_http(&mut stream, 200, "application/json", &json);
+            }
+            ("POST", "/reset") => {
+                let mut s = state.lock().expect("lock");
+                *s = Shared {
+                    mode: "answer".into(),
+                    next_coin: s.next_coin,
+                    generation: s.generation + 1,
+                    ..Shared::default()
+                };
+                drop(s);
+                reply_http(&mut stream, 200, "text/plain", "ok");
             }
             ("GET", "/original") => match state.lock().expect("lock").original.clone() {
                 Some(hex) => reply_http(&mut stream, 200, "text/plain", &hex),

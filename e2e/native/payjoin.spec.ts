@@ -87,14 +87,14 @@ async function setup(page: Page, engine: ReturnType<typeof createFakeEngine>): P
     local: CUSTOM_BACKEND,
     payjoin: engine,
     routes: async (p) => {
-      // Every request body the "Rust side" gets, for the leak check
-      await p.route(() => true, (r) => { bodies.push(`${r.request().url()} ${r.request().postData() ?? ""}`); return r.fallback(); });
       coins = await mockWallet(p);
       chain = await chainMock(p, coins, { txid: R_COIN.txid, vout: R_COIN.vout, prevout: { scriptpubkey: Buffer.from(R_PAY.script).toString("hex"), scriptpubkey_asm: "", scriptpubkey_type: "v0_p2wpkh", scriptpubkey_address: RECIPIENT, value: R_COIN.value } });
       await p.route((u) => RELAYS.includes(u.hostname), (r) => {
         relayBodies.push(r.request().postData() ?? "");
         return r.fulfill({ status: 200, contentType: "message/ohttp-res", body: Buffer.from("ohttp response") });
       });
+      // Every request body the "Rust side" gets, for the leak check (registered last, so it runs first)
+      await p.route(() => true, (r) => { bodies.push(`${r.request().url()} ${r.request().postData() ?? ""}`); return r.fallback(); });
     },
   });
   return { get chain() { return chain!; }, relayBodies, bodies };

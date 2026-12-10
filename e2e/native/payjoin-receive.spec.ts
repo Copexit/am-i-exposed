@@ -161,8 +161,6 @@ async function setup(page: Page, f: ReturnType<typeof fakeReceiver>): Promise<Na
       throw "unsupported";
     },
     routes: async (p) => {
-      // Every request the "Rust side" gets, for the leak checks
-      await p.route(() => true, (r) => { urls.push(`${r.request().url()} ${r.request().postData() ?? ""}`); return r.fallback(); });
       const coins: WalletCoin[] = await mockWallet(p);
       chain = await chainMock(p, coins, {
         txid: S_COIN.txid, vout: S_COIN.vout,
@@ -174,6 +172,8 @@ async function setup(page: Page, f: ReturnType<typeof fakeReceiver>): Promise<Na
         await f.st.gate;
         return r.fulfill({ status: 200, contentType: "message/ohttp-res", body: Buffer.from("ohttp response") });
       });
+      // Every request the "Rust side" gets, for the leak checks (registered last, so it runs first)
+      await p.route(() => true, (r) => { urls.push(`${r.request().url()} ${r.request().postData() ?? ""}`); return r.fallback(); });
     },
   });
   return { get chain() { return chain!; }, urls, relayHosts, hwCalls, pageRequests };
@@ -248,6 +248,8 @@ test("native receive: consent, QR only after the gateway answers, sign on USB, P
   await expect(rs.getByTestId("pj-receive-connecting")).toBeVisible({ timeout: 20_000 });
   await expect.poll(() => n.relayHosts.length, { timeout: 20_000 }).toBeGreaterThan(0);
   await expect(rs.getByTestId("pj-receive-copy")).toHaveCount(0);
+  // No QR at all while connecting: neither the Payjoin request's nor the plain address's
+  await expect(rs.getByLabel("QR code of the payment request")).toHaveCount(0);
   expect(f.st.address).toBe(address);
   expect(f.st.keys).toBe(KEYS_B64);
   expect(f.st.keyCalls.length).toBeGreaterThan(0);
@@ -257,6 +259,7 @@ test("native receive: consent, QR only after the gateway answers, sign on USB, P
   f.st.openGateway();
   await expect(rs.getByTestId("pj-receive-copy")).toBeVisible({ timeout: 20_000 });
   await expect(rs).toContainText("Payjoin on. Valid until");
+  await expect(rs.getByLabel("QR code of the payment request")).toHaveCount(1);
 
   // Reload while open: the pill brings the request back
   let again = await reopen(page);

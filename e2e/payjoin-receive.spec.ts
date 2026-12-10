@@ -4,7 +4,7 @@ import * as path from "path";
 import * as btc from "@scure/btc-signer";
 import { mockMempoolApi } from "./helpers/mock-api";
 import { DESCRIPTOR, mockWallet, signPsbt, XPUB, type WalletCoin } from "./helpers/test-wallet";
-import { chainMock, senderMode, senderOriginal, senderPay, senderState, type ChainMock } from "./helpers/payjoin-stack";
+import { chainMock, senderMode, senderOriginal, senderPay, senderReset, senderState, type ChainMock } from "./helpers/payjoin-stack";
 
 /**
  * Payjoin receiving with the real engine (the `recv_*` WASM exports) against the local
@@ -42,6 +42,8 @@ const txidOf = (raw: string) => btc.Transaction.fromRaw(Buffer.from(raw, "hex"),
 
 const test = base.extend<{ watch: Watch }>({
   watch: [async ({ context }, use) => {
+    // The bot keeps its publications between payments: each test starts from none
+    await senderReset();
     const w: Watch = { requests: [], urls: [], started: null, quiet: null, chain: null };
     watchContext(context, w);
     await use(w);
@@ -156,8 +158,8 @@ async function watchUntil(page: Page, check: () => Promise<void>) {
 }
 
 async function shot(page: Page, name: string) {
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: `${SHOTS}/pj-receive-${name}.png` });
+  // Finite CSS and Web Animations jump to their end state, so the shot does not depend on timing
+  await page.screenshot({ path: `${SHOTS}/pj-receive-${name}.png`, animations: "disabled" });
 }
 
 /** Seconds left on the sign screen's countdown */

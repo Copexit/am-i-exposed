@@ -28,7 +28,7 @@ export default defineConfig({
   webServer: [
     // No -s: single-page mode rewrites every path (even /graph/) to the root index.html
     ...(web ? [{ command: `npx serve ${webDir} -l ${webPort}`, port: webPort, reuseExistingServer: !process.env.CI }] : []),
-    ...(payjoin ? [{ command: "bash scripts/payjoin-test-stack.sh", port: 3510, timeout: 600_000, reuseExistingServer: !process.env.CI }] : []),
+    ...(payjoin ? [{ command: "bash scripts/payjoin-test-stack.sh", port: 3511, timeout: 600_000, reuseExistingServer: !process.env.CI }] : []),
     ...(native ? [{ command: "npx serve out-native -l 3335", port: 3335, reuseExistingServer: !process.env.CI }] : []),
   ],
 });
