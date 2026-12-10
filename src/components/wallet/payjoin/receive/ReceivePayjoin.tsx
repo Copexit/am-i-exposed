@@ -36,18 +36,19 @@ export interface ReceivePayjoinProps {
   hidePlain: (hidden: boolean) => void;
 }
 
-type Problem = "cap" | "unreachable" | "addressGiven" | "blocked" | "stopFailed";
+type Problem = "cap" | "unreachable" | "addressGiven" | "blocked" | "stopFailed" | "outdated";
 
 /** The Payjoin option of the Receive screen (its payjoinSlot): apps and website. */
 export function ReceivePayjoin({ walletId, network, address, addressIndex, amount, hidePlain }: ReceivePayjoinProps) {
   const { t, i18n } = useTranslation();
   const id = useId();
   const { receives, startReceive, stopReceive, receiveGap } = usePayjoinSessions();
-  const [step, setStep] = useState<"off" | "consent" | "signer" | "starting">("off");
+  const [step, setStep] = useState<"off" | "consent" | "warning" | "signer" | "starting">("off");
   const [problem, setProblem] = useState<Problem | null>(null);
   const [gapRun, setGapRun] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const webMainnet = !IS_NATIVE && network === "mainnet";
   const mine = receives.filter((r) => r.lock.walletId === walletId);
   // Addresses are never reused across sessions: the one for this address, if any (also one opened from the pill)
   const session = mine.find((r) => r.lock.address === address);
@@ -96,7 +97,7 @@ export function ReceivePayjoin({ walletId, network, address, addressIndex, amoun
     } catch (e) {
       setStep("off");
       const m = e instanceof Error ? e.message : "";
-      setProblem(m === "too-many-sessions" ? "cap" : m === "address-given" ? "addressGiven" : "unreachable");
+      setProblem(m === "too-many-sessions" ? "cap" : m === "address-given" ? "addressGiven" : m === "engine-outdated" ? "outdated" : "unreachable");
     }
   };
   const withSigner = (d: SignerDevice | null) => {
@@ -111,10 +112,15 @@ export function ReceivePayjoin({ walletId, network, address, addressIndex, amoun
       return;
     }
     if (!getReceiveConsent(walletId)) setStep("consent");
+    // The website on mainnet: the experimental warning and its confirm on every turn-on, as for sending
+    else if (webMainnet) setStep("warning");
     else withSigner(getSigner(walletId));
   };
 
   const ended = session !== undefined && !live ? session.lock.endKind : undefined;
+  const keyChanged = IS_NATIVE
+    ? t("wallet.payjoin.receive.keyChanged", { defaultValue: "The Payjoin server's key changed. Update the app or try again later. This request works as a normal payment." })
+    : t("wallet.payjoin.receive.keyChangedWeb", { defaultValue: "The Payjoin server's key changed. Reload the page or try again later. This request works as a normal payment." });
   const notice = problem === "cap"
     ? t("wallet.payjoin.receive.cap", { max: MAX_OPEN_RECEIVE, defaultValue: "{{max}} Payjoin requests are already open for this wallet. Stop one or wait for a payment." })
     : problem === "unreachable" || ended === "unreachable"
@@ -122,7 +128,9 @@ export function ReceivePayjoin({ walletId, network, address, addressIndex, amoun
       : problem === "addressGiven"
         ? t("wallet.payjoin.receive.addressGiven", { defaultValue: "This address was already given out for a Payjoin request. Close Receive and open it again for a new address." })
         : ended === "key-rejected"
-          ? t("wallet.payjoin.receive.keyChanged", { defaultValue: "The Payjoin server's key changed. Update the app or try again later. This request works as a normal payment." })
+          ? keyChanged
+          : problem === "outdated"
+            ? t("wallet.payjoin.receive.outdated", { defaultValue: "This version of the site cannot receive with Payjoin yet. Reload the page later. This request works as a normal payment." })
           : problem === "blocked"
             ? t("wallet.payjoin.reason.signer", { defaultValue: "This device cannot sign Payjoin transactions." })
             : problem === "stopFailed"
@@ -164,10 +172,13 @@ export function ReceivePayjoin({ walletId, network, address, addressIndex, amoun
       {step === "consent" && (
         <ReceiveConsent
           web={!IS_NATIVE}
-          warning={!IS_NATIVE && network === "mainnet"}
+          warning={webMainnet}
           onAccept={() => { setReceiveConsent(walletId, true); withSigner(getSigner(walletId)); }}
           onDecline={() => setStep("off")}
         />
+      )}
+      {step === "warning" && (
+        <ReceiveConsent warning warningOnly onAccept={() => withSigner(getSigner(walletId))} onDecline={() => setStep("off")} />
       )}
       {step === "signer" && (
         <SignerQuestion

@@ -1,3 +1,4 @@
+import { readFileSync } from "fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PayjoinEngineError } from "../../engine-error";
 import { createReceiveEngine } from "../engine";
@@ -77,6 +78,8 @@ describe("createReceiveEngine", () => {
 
 /** A stand-in for public/workers/payjoin.worker.js: replies `{ ok: <fn name> }` to every request. */
 class StubWorker {
+  /** What "missing_exports" answers: the FNS names the stubbed WASM build lacks */
+  static missing: string[] = [];
   static made: { url: string; got: { id: number; fn: string; args: unknown[] }[] }[] = [];
   onmessage: ((e: { data: { id: number; result: string } }) => void) | null = null;
   onerror: ((e: { message: string }) => void) | null = null;
@@ -84,14 +87,14 @@ class StubWorker {
   constructor(url: string) { StubWorker.made.push({ url, got: this.got }); }
   postMessage(m: { id: number; fn: string; args: unknown[] }) {
     this.got.push(m);
-    const ok = m.fn === "recv_resume" ? { state: "polling", fallback_tx_hex: null } : m.fn;
+    const ok = m.fn === "recv_resume" ? { state: "polling", fallback_tx_hex: null } : m.fn === "missing_exports" ? StubWorker.missing : m.fn;
     queueMicrotask(() => this.onmessage?.({ data: { id: m.id, result: JSON.stringify({ ok }) } }));
   }
   terminate() {}
 }
 
 describe("loadReceiveEngine on the website", () => {
-  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); StubWorker.made = []; });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); StubWorker.made = []; StubWorker.missing = []; });
 
   it("resolves through the Payjoin worker, the same one (and engine) sending uses", async () => {
     vi.resetModules();
@@ -102,7 +105,27 @@ describe("loadReceiveEngine on the website", () => {
     expect(await rx.recvResume("i", ["e"])).toEqual({ state: "polling", fallbackTxHex: null });
     expect(await (await loadPayjoinEngine()).version()).toBe("version");
     expect(StubWorker.made.map((w) => w.url)).toEqual(["/workers/payjoin.worker.js"]);
-    expect(StubWorker.made[0]!.got.map(({ fn, args }) => [fn, args])).toEqual([["recv_resume", ["i", '["e"]']], ["version", []]]);
+    expect(StubWorker.made[0]!.got.map(({ fn, args }) => [fn, args])).toEqual([["missing_exports", []], ["recv_resume", ["i", '["e"]']], ["version", []]]);
+  });
+
+  it("a WASM build without the recv_* exports: refused as engine-outdated, nothing else asked", async () => {
+    vi.resetModules();
+    vi.stubGlobal("Worker", StubWorker);
+    StubWorker.missing = ["recv_create", "recv_resume"];
+    const { loadReceiveEngine } = await import("../engine");
+    await expect(loadReceiveEngine()).rejects.toMatchObject({ kind: "unsupported", message: "engine-outdated" });
+    expect(StubWorker.made[0]!.got.map(({ fn }) => fn)).toEqual(["missing_exports"]);
+  });
+});
+
+describe("the committed WASM build", () => {
+  it("exports every function the worker maps (public/workers/payjoin.worker.js FNS)", () => {
+    const worker = readFileSync("public/workers/payjoin.worker.js", "utf-8");
+    const glue = readFileSync("public/wasm/payjoin/payjoin_send_rs.js", "utf-8");
+    const fns = [...worker.slice(worker.indexOf("const FNS"), worker.indexOf("};")).matchAll(/"(pj_\w+)"/g)].map((m) => m[1]!);
+    expect(fns).toContain("pj_recv_create");
+    expect(fns.length).toBe(19);
+    expect(fns.filter((f) => !new RegExp(`export function ${f}\\(`).test(glue))).toEqual([]);
   });
 });
 

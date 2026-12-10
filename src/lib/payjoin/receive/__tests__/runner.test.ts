@@ -621,6 +621,20 @@ describe("start-up", () => {
     expect((await record()).lock).toMatchObject({ state: "confirming", reservedOutpoint: COIN, watching: PJ_TXID });
   });
 
+  it("the engine lost its sessions (worker re-initialised after a trap in another call): resumed from the stored events, the session goes on", async () => {
+    await store.createReceive(receive({ openedAt: T0 }));
+    let lost = true;
+    const h = harness((c) => sim({ nextRequest: () => {
+      if (lost) { lost = false; throw new PayjoinEngineError("unknown-session", "unknown session"); }
+    } }, c).engine, { budget: 4 });
+    await runReceive("r1", h.deps, h.ctrl.signal);
+    expect(h.calls.filter((x) => x === "recvResume")).toHaveLength(2);
+    expect(h.posts.length).toBeGreaterThan(0);
+    const { lock } = await record();
+    expect(lock.state).toBe("open");
+    expect(lock.endKind).toBeUndefined();
+  });
+
   it("aborted during the start-up wallet refresh: no address read goes out after it", async () => {
     await store.createReceive(receive({ state: "sign", ...SIGNING }));
     const h: Harness = harness((c) => sim({}, c).engine, { refresh: () => { h.ctrl.abort(); return wallet([]); } });

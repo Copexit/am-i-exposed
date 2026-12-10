@@ -9,9 +9,12 @@ const LINES = ["consentJoin", "consentSees", "consentFee", "consentServers", "co
 /**
  * "Receive with Payjoin": shown once per wallet, from the Payjoin switch on the Receive screen.
  * `web`: the website's line on the session key kept in this browser. `warning`: the website on
- * mainnet, the experimental warning with its confirm, as for sending.
+ * mainnet, the experimental warning with its confirm, as for sending (on every turn-on: once the
+ * consent is kept, `warningOnly` shows just the warning).
  */
-export function ReceiveConsent({ onAccept, onDecline, web = false, warning = false }: { onAccept: () => void; onDecline: () => void; web?: boolean; warning?: boolean }) {
+export function ReceiveConsent({ onAccept, onDecline, web = false, warning = false, warningOnly = false }: {
+  onAccept: () => void; onDecline: () => void; web?: boolean; warning?: boolean; warningOnly?: boolean;
+}) {
   const { t } = useTranslation();
   const id = useId();
   const accept = useRef<HTMLButtonElement>(null);
@@ -24,7 +27,7 @@ export function ReceiveConsent({ onAccept, onDecline, web = false, warning = fal
       <h3 id={`${id}-title`} className="text-sm font-medium text-foreground">
         {t("wallet.payjoin.receive.consentTitle", { defaultValue: "Receive with Payjoin" })}
       </h3>
-      {(web ? [...LINES, "consentWebKey" as const] : LINES).map((k) => (
+      {!warningOnly && (web ? [...LINES, "consentWebKey" as const] : LINES).map((k) => (
         <p key={k} className="text-[13px] text-muted leading-relaxed">{t(`wallet.payjoin.receive.${k}`)}</p>
       ))}
       {warning && (

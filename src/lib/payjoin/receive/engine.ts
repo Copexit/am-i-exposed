@@ -3,6 +3,7 @@
  * the snake_case wire JSON happens only here. Apps: Tauri commands; website: the Payjoin worker
  * (public/workers/payjoin.worker.js), the same one sending uses.
  */
+import { PayjoinEngineError } from "../engine-error";
 import { run, type JsonCall } from "../json-engine";
 import type { HttpReq } from "../types";
 import type {
@@ -132,7 +133,12 @@ export function loadReceiveEngine(): Promise<ReceiveEngine> {
       const [cmd, a] = COMMANDS[fn]!(args);
       return invoke<string>(cmd, a);
     }))
-    : import("../engine-web").then((m) => createReceiveEngine(m.workerCall))
+    : import("../engine-web").then(async (m) => {
+      // A WASM build without the recv_* exports: refused here, before any key file is fetched
+      const missing = await run<string[]>(m.workerCall, "missing_exports", []);
+      if (missing.some((f) => f.startsWith("recv_"))) throw new PayjoinEngineError("unsupported", "engine-outdated");
+      return createReceiveEngine(m.workerCall);
+    })
   ).catch((e: unknown) => {
     engine = null; // let a later call retry the load
     throw e;

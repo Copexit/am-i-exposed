@@ -402,7 +402,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     const { lock } = rec;
     const at = lock.keySource === undefined ? -1 : deps.keys.order.indexOf(lock.keySource);
     for (const source of at < 0 ? [] : deps.keys.order.slice(at + 1)) {
-      const keys = await deps.keys.get(lock.directory, source).catch(orNull);
+      const keys = await net(() => deps.keys.get(lock.directory, source)).catch(orNull);
       if (!keys) continue;
       const created = await call(engine.recvCreate(id, {
         address: lock.address, directory: lock.directory, ohttpKeysB64: keys,

@@ -264,7 +264,7 @@ describe("ReceivePayjoin", () => {
     render(<ReceivePayjoin walletId="w1" network="signet" address={ADDR} hidePlain={() => {}} />);
     toggle();
     const consent = screen.getByTestId("pj-receive-consent");
-    expect(consent.textContent).toContain("session key is stored unencrypted in this browser on this device for up to 24 hours");
+    expect(consent.textContent).toContain("session key is stored unencrypted in this browser until the request ends. It works for at most 24 hours");
     // Not mainnet: no experimental warning, Turn on as in the apps
     expect(screen.queryByTestId("pj-receive-experimental-warning")).toBeNull();
     fireEvent.click(screen.getByTestId("pj-receive-accept"));
@@ -285,6 +285,38 @@ describe("ReceivePayjoin", () => {
     expect(accept.disabled).toBe(false);
     fireEvent.click(accept);
     expect(pj.start).toHaveBeenCalledWith({ walletId: "w1", network: "mainnet", address: ADDR });
+  });
+
+  it("on the website on mainnet the warning comes back on every turn-on, also with the consent kept", async () => {
+    ready();
+    const ReceivePayjoin = await load(false);
+    render(<ReceivePayjoin walletId="w1" network="mainnet" address={ADDR} hidePlain={() => {}} />);
+    toggle();
+    // Only the warning (the consent lines were accepted before)
+    expect(screen.getByTestId("pj-receive-consent").textContent).not.toContain("Freeze any coin");
+    const accept = screen.getByTestId("pj-receive-accept") as HTMLButtonElement;
+    expect(accept.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("pj-receive-decline"));
+    expect(screen.queryByTestId("pj-receive-experimental-warning")).toBeNull();
+    toggle();
+    // Asked again, unticked
+    expect((screen.getByTestId("pj-receive-confirm-experimental") as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByTestId("pj-receive-confirm-experimental"));
+    fireEvent.click(screen.getByTestId("pj-receive-accept"));
+    expect(pj.start).toHaveBeenCalledWith({ walletId: "w1", network: "mainnet", address: ADDR });
+  });
+
+  it("on the website: an outdated engine has its own copy; a changed key says to reload the page", async () => {
+    ready();
+    pj.start.mockRejectedValueOnce(Object.assign(new Error("engine-outdated"), { kind: "unsupported" }));
+    const ReceivePayjoin = await load(false);
+    render(<ReceivePayjoin walletId="w1" network="signet" address={ADDR} hidePlain={() => {}} />);
+    toggle();
+    expect((await screen.findByTestId("pj-receive-notice")).textContent).toBe("This version of the site cannot receive with Payjoin yet. Reload the page later. This request works as a normal payment.");
+    cleanup();
+    pj.receives = [view(lock({ state: "ended", endKind: "key-rejected" }))];
+    render(<ReceivePayjoin walletId="w1" network="signet" address={ADDR} hidePlain={() => {}} />);
+    expect(screen.getByTestId("pj-receive-notice").textContent).toBe("The Payjoin server's key changed. Reload the page or try again later. This request works as a normal payment.");
   });
 
   it("in the apps: no website line and no website warning, even on mainnet", async () => {

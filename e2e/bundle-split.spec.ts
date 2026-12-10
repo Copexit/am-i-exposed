@@ -93,6 +93,9 @@ test.describe("Payjoin stays out until it is needed", () => {
       await page.getByRole("button", { name: /Coin Selection Advisor/ }).click();
       await page.getByTestId("coin-selector").getByLabel("Amount (sats)").fill("50000");
       await page.getByTestId("coin-selector").getByRole("button", { name: "Suggest selection" }).click();
+      // The Receive screen with its Payjoin switch left off
+      await page.getByTestId("receive-open").click();
+      await expect(page.getByTestId("receive-screen").getByTestId("pj-receive-switch")).toBeVisible();
     })).toEqual([]);
   });
 
@@ -111,7 +114,9 @@ test.describe("Payjoin stays out until it is needed", () => {
     expect(loaded.some((o) => o.endsWith("(loadPayjoinEngine)"))).toBe(true);
   });
 
-  // Positive control for the receive engine: turning on Payjoin on the Receive screen loads it (and the worker)
+  // Positive control for the receive engine: turning on Payjoin on the Receive screen loads its chunk. The worker
+  // assertion passes through the send engine too (engineVersion); the receive path itself is covered by
+  // src/lib/payjoin/receive/__tests__/engine.test.ts and e2e/payjoin-receive.spec.ts
   test("turning on Payjoin on the Receive screen loads the receive engine", async ({ page }) => {
     await mockWallet(page);
     const loaded = await payjoinLoaded(page, async () => {

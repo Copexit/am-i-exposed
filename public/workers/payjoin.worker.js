@@ -1,5 +1,6 @@
 // Payjoin WASM Web Worker (sending and receiving share one engine instance).
 // Protocol: { id, fn, args } -> { id, result: <JSON string> } or { id, error }.
+// "missing_exports" lists the FNS names this WASM build lacks.
 // The crate is built with panic=abort: a Rust panic traps and can leave the
 // module unusable, so any throw from a pj_* call drops the instance and the
 // next request re-initialises it (the facade resumes sessions from events).
@@ -64,6 +65,17 @@ let queue = Promise.resolve();
 self.onmessage = (e) => {
   const { id, fn, args } = e.data;
   queue = queue.then(async () => {
+    // The names of FNS this build does not export (a site whose WASM predates them)
+    if (fn === "missing_exports") {
+      try {
+        await initWasm();
+        const missing = Object.keys(FNS).filter((k) => typeof wasmExports[FNS[k]] !== "function");
+        self.postMessage({ id, result: JSON.stringify({ ok: missing }) });
+      } catch (err) {
+        self.postMessage({ id, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
     const name = FNS[fn];
     if (!name) {
       self.postMessage({ id, error: "unknown fn: " + fn });
