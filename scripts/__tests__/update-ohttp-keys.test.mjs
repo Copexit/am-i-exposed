@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../update-ohttp-keys.mjs", import.meta.url));
-const KEY = Buffer.from([1, 2, 3, 4, 5]);
+// key id 1, KEM 0x0016, uncompressed point, then 0x0004 0x0001 0x0003: 74 bytes
+const KEY = Buffer.concat([Buffer.from([1, 0x00, 0x16, 0x04]), Buffer.alloc(64, 7), Buffer.from([0, 4, 0, 1, 0, 3])]);
 let server, base, connects = 0;
 
 beforeAll(async () => {
@@ -18,7 +19,7 @@ beforeAll(async () => {
     if (req.headers.accept !== "application/ohttp-keys") { res.writeHead(406); return res.end(); }
     if (mode === "fail") { res.writeHead(500); return res.end(); }
     res.writeHead(200, { "content-type": "application/ohttp-keys" });
-    res.end(mode === "big" ? Buffer.alloc(65_603) : KEY);
+    res.end(mode === "big" ? Buffer.alloc(65_603) : mode === "p256" ? Buffer.concat([Buffer.from([1, 0x00, 0x10]), KEY.subarray(3)]) : mode === "short" ? KEY.subarray(0, 73) : KEY);
   });
   // A relay: CONNECT host:port is tunnelled to this same server
   server.on("connect", (req, sock) => {
@@ -65,9 +66,17 @@ describe("update-ohttp-keys", () => {
     expect(JSON.parse(readFileSync(out, "utf8")).directories[0].keys).toBe(KEY.toString("base64"));
   });
 
-  it.each(["fail", "big"])("exits non-zero and leaves the file unchanged on %s", async (mode) => {
+  it.each(["fail", "big", "p256", "short"])("exits non-zero and leaves the file unchanged on %s", async (mode) => {
     const out = outFile();
     const r = await run(["--out", out, "--directory", dir("ok"), "--directory", dir(mode)]);
+    expect(r.code).not.toBe(0);
+    expect(readFileSync(out, "utf8")).toBe("unchanged");
+  });
+
+  it("exits non-zero when the file would pass parseKeyFile's 16 KiB cap", async () => {
+    const out = outFile();
+    const dirs = Array.from({ length: 120 }, (_, i) => ["--directory", dir(`ok${i}`)]).flat();
+    const r = await run(["--out", out, ...dirs]);
     expect(r.code).not.toBe(0);
     expect(readFileSync(out, "utf8")).toBe("unchanged");
   });

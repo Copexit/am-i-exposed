@@ -37,6 +37,7 @@ describe("parseKeyFile", () => {
     expect(parseKeyFile("{")).toBeNull();
     expect(parseKeyFile(JSON.stringify({ version: 1, fetchedAt: "soon", directories: [] }))).toBeNull();
     expect(parseKeyFile(JSON.stringify({ version: 1, fetchedAt: "2026-12-10", directories: [{ url: DIRECTORIES[0], keys: "<script>" }] }))!.directories).toEqual([]);
+    expect(parseKeyFile(JSON.stringify({ version: 1, fetchedAt: "2026-12-10", directories: [{ url: DIRECTORIES[0], keys: "AQIDB" }] }))!.directories).toEqual([]);
   });
 
   it("the bundled file has a key for every built-in directory", () => {
@@ -71,6 +72,14 @@ describe("keysFor", () => {
     expect(await keysFor(DIRECTORIES[0]!, "repo", d)).toBeNull();
     const bundled = bundledJson.directories.find((x) => x.url === DIRECTORIES[0])!.keys;
     expect(await keysFor(DIRECTORIES[0]!, "bundled", d)).toBe(bundled);
+  });
+
+  it("a bad repo file is not cached and is refetched next time", async () => {
+    const d = deps({ fetchText: vi.fn(async () => "{") });
+    await keysFor(DIRECTORIES[0]!, "repo", d);
+    expect(d.storage.getItem(KEYS_CACHE_KEY)).toBeNull();
+    await keysFor(DIRECTORIES[0]!, "repo", d);
+    expect(d.fetchText).toHaveBeenCalledTimes(2);
   });
 
   it("a bad repo file falls back to null so the next source is used", async () => {

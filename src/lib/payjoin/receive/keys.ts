@@ -50,7 +50,7 @@ export function parseKeyFile(text: string): KeyFile | null {
   if (f.version !== 1 || typeof f.fetchedAt !== "string" || Number.isNaN(Date.parse(f.fetchedAt)) || !Array.isArray(f.directories)) return null;
   const directories = (f.directories as unknown[]).flatMap((d) => {
     const { url, keys } = (d ?? {}) as { url?: unknown; keys?: unknown };
-    return typeof url === "string" && typeof keys === "string" && DIRECTORIES.includes(url) && BASE64.test(keys) ? [{ url, keys }] : [];
+    return typeof url === "string" && typeof keys === "string" && DIRECTORIES.includes(url) && keys.length % 4 === 0 && BASE64.test(keys) ? [{ url, keys }] : [];
   });
   return { version: 1, fetchedAt: f.fetchedAt, directories };
 }
@@ -74,7 +74,8 @@ async function repoText(deps: KeyDeps): Promise<string | null> {
     if (typeof c?.at === "number" && typeof c.text === "string" && deps.now() - c.at < KEYS_MAX_AGE_MS) return c.text;
   } catch { /* a bad cache entry is refetched */ }
   const text = await deps.fetchText(KEYS_URL).catch(() => null);
-  if (text !== null) {
+  // Only a valid file is cached: a bad one is refetched next time
+  if (text !== null && parseKeyFile(text) !== null) {
     try { deps.storage.setItem(KEYS_CACHE_KEY, JSON.stringify({ at: deps.now(), text })); } catch { /* storage full: fetched again next time */ }
   }
   return text;
