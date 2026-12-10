@@ -23,7 +23,7 @@ export function toWalletPayload(text: string): WalletPayloadResult {
     if (r.kind === "error" && r.reason === "multisig") return { kind: "multisig" };
     if (r.kind === "done") candidate = r.payload;
   }
-  if (/multi\(/.test(candidate)) return { kind: "multisig" };
+  if (/multi(_a)?\(/.test(candidate)) return { kind: "multisig" };
   if (isXpubOrDescriptor(candidate)) {
     try {
       return { kind: "wallet", payload: candidate, parsed: parseXpub(candidate) };

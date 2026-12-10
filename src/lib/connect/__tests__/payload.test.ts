@@ -72,4 +72,16 @@ describe("toWalletPayload", () => {
     expect(toWalletPayload("hello").kind).toBe("invalid");
     expect(toWalletPayload("").kind).toBe("invalid");
   });
+
+  it("private keys in any wrapper are refused and never echoed", () => {
+    const xprv = master.privateExtendedKey;
+    const tprv = HDKey.fromMasterSeed(new Uint8Array(32).fill(3), { private: 0x04358394, public: 0x043587cf }).privateExtendedKey;
+    const zprv = "zprvAWgYBBk7JR8Gjrh4UJQ2uJdG1r3WNRRfURiABBE3RvMXYSrRJL62XuezvGdPvG6GFBZduosCc1YP5wixPox7zhZLfiUm8aunE96BBa4Kei5";
+    const inputs = [tprv, zprv, `wpkh(${xprv}/0/*)`, JSON.stringify({ xfp, bip84: { xpub: xprv } }), JSON.stringify({ ExtPubKey: xprv })];
+    for (const t of inputs) expect(toWalletPayload(t)).toEqual({ kind: "invalid" });
+  });
+
+  it("tr(..., multi_a(...)) -> multisig", () => {
+    expect(toWalletPayload(`tr(${xpubA}/0/*,multi_a(2,${xpubA}/1/*,${xpubB}/1/*))`).kind).toBe("multisig");
+  });
 });
