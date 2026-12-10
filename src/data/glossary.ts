@@ -42,6 +42,7 @@ export const GLOSSARY_ITEMS: GlossaryItem[] = [
   { id: "tor", termKey: "glossary.term_tor", defKey: "glossary.def_tor" },
   { id: "utxo", termKey: "glossary.term_utxo", defKey: "glossary.def_utxo" },
   { id: "wallet-fingerprint", termKey: "glossary.term_wallet_fingerprint", defKey: "glossary.def_wallet_fingerprint" },
+  { id: "watch-only-wallet", termKey: "glossary.term_watch_only", defKey: "glossary.def_watch_only" },
   { id: "whirlpool", termKey: "glossary.term_whirlpool", defKey: "glossary.def_whirlpool" },
   { id: "wabisabi", termKey: "glossary.term_wabisabi", defKey: "glossary.def_wabisabi" },
 ];
@@ -122,6 +123,8 @@ export const GLOSSARY_DEFAULTS: Record<string, string> = {
   "glossary.def_utxo": "Unspent Transaction Output - the fundamental unit of Bitcoin. Each UTXO is a discrete chunk of bitcoin that can be spent as an input in a future transaction. Managing UTXOs carefully is key to maintaining privacy.",
   "glossary.term_wallet_fingerprint": "Wallet Fingerprint",
   "glossary.def_wallet_fingerprint": "Distinctive patterns left by wallet software - transaction version, locktime, sequence numbers, signature encoding - that reveal which wallet created a transaction.",
+  "glossary.term_watch_only": "Watch-only Wallet",
+  "glossary.def_watch_only": "A wallet that holds only public keys (an xpub or descriptor). It can show the balance, coins and history and build unsigned transactions (PSBTs), but cannot spend: the hardware wallet or other signer that holds the private keys must sign. am-i.exposed works as a watch-only wallet: keys never enter it, and the wallet's addresses are looked up on mempool.space or your own node.",
   "glossary.term_whirlpool": "Whirlpool",
   "glossary.def_whirlpool": "A CoinJoin implementation by Samourai Wallet that creates transactions with exactly 5 equal outputs at fixed denominations (0.5, 0.05, 0.01, 0.001 BTC), achieving high entropy and strong privacy.",
   "glossary.term_wabisabi": "WabiSabi",

@@ -84,6 +84,26 @@ const FAQ_ITEMS = [
     qKey: "faq.q_usb_signing",
     aKey: "faq.a_usb_signing",
   },
+  {
+    id: "watch-only",
+    qKey: "faq.q_watch_only",
+    aKey: "faq.a_watch_only",
+  },
+  {
+    id: "wallet-data",
+    qKey: "faq.q_wallet_data",
+    aKey: "faq.a_wallet_data",
+  },
+  {
+    id: "hw-wallets",
+    qKey: "faq.q_hw_wallets",
+    aKey: "faq.a_hw_wallets",
+  },
+  {
+    id: "spend-safety",
+    qKey: "faq.q_spend_safety",
+    aKey: "faq.a_spend_safety",
+  },
 ];
 
 const DEFAULTS: Record<string, string> = {
@@ -117,6 +137,14 @@ const DEFAULTS: Record<string, string> = {
   "faq.a_payjoin_send": "Payjoin lets the recipient add one of their own coins to your payment, so the transaction no longer looks like one person spending their coins together. In a wallet with a pasted payment link that contains a Payjoin (BIP77) request, am-i.exposed first builds a normal payment (the original), which you sign on your device. The recipient answers through an encrypted relay with a changed version that includes their coin, and you sign that one too: two signatures in total. Nothing is broadcast until you have checked the second version. Your hardware wallet must be able to sign it: Ledger, Coldcard, Jade, KeepKey and Sparrow or other software are supported; Keystone, Passport and SeedSigner are unverified (a note is shown); Trezor and BitBox02 are blocked because they refuse inputs that are not their own. If the recipient does not answer or the request expires, you can send the original payment normally. The session is stored on this device, so closing the page does not lose it, and your keys and xpub are never part of it.",
   "faq.q_usb_signing": "Can I sign with a USB hardware wallet?",
   "faq.a_usb_signing": "Yes, in the desktop app (Linux, Windows, macOS). In Create transaction, the Device (USB) tab lists the connected hardware wallet, checks that its master fingerprint matches the wallet, and sends the transaction to it to sign; the signed copy is then checked against what you reviewed, as with a QR code or file. Supported: Ledger (with its Bitcoin app open), Coldcard, Trezor, KeepKey, BitBox02 (confirm the pairing code shown next to it) and Specter-DIY. Trezor Model T and Safe sign with the PIN entered on the device; a Trezor One or KeepKey that needs a PIN matrix or a passphrase from the computer shows \"locked\" and is not supported yet. Jade signs by QR code or file: its unlock would contact the Blockstream PIN server outside the app's proxy and Tor. The transaction goes only to the device, unless you choose to broadcast it. On Linux the device needs udev rules first: see the HWI project's udev folder (github.com/bitcoin-core/HWI, hwilib/udev). The website and the Android app use QR codes and files instead.",
+  "faq.q_watch_only": "Can am-i.exposed be used as a Bitcoin wallet?",
+  "faq.a_watch_only": "Yes, as a watch-only wallet. Paste or scan an xpub, a single-sig descriptor or a wallet export (Coldcard generic JSON, Sparrow, Bitcoin Core descriptors, or a BC-UR or BBQr QR code from a hardware wallet) to see the balance, every coin, BIP329 labels and a privacy audit of the whole wallet. The Coin Selection Advisor picks the coins, Create transaction builds an unsigned PSBT, your hardware wallet signs it (QR code, file, or USB in the desktop app), and the signed transaction can be broadcast or paid by Payjoin (BIP77). Watch-only means only public keys are ever loaded: private keys and seed phrases are never entered or stored, so am-i.exposed cannot spend on its own. Multisig wallets are not supported yet.",
+  "faq.q_wallet_data": "What leaves my device when I use a watch-only wallet?",
+  "faq.a_wallet_data": "The wallet's addresses. The addresses are derived from the xpub on your device, and each one is looked up on the configured backend: mempool.space by default, or your own node if one is set in Settings (a mempool instance, or an Electrum server in the desktop and Android apps). That backend sees your IP address together with every address it is asked about, so it can link them as one wallet; Tor hides the IP, not the link. The xpub itself is never sent anywhere. Saved wallets, labels and cached data stay in this browser (or the app), and the optional wallet lock encrypts saved xpubs with a password. A signed transaction is sent only when you choose to broadcast it, to the same backend.",
+  "faq.q_hw_wallets": "Which hardware wallets work with the watch-only wallet?",
+  "faq.a_hw_wallets": "Any single-sig signer that reads PSBTs. To import: an animated QR code (BBQr from a Coldcard Q, BC-UR from Keystone, Passport, Jade or SeedSigner), a wallet export file (Coldcard generic JSON, Sparrow, Bitcoin Core descriptors) or a pasted xpub or descriptor. To sign: the unsigned PSBT goes out as an animated QR code, a .psbt file (for example on a Coldcard Mk4 SD card) or base64 text, and the signed copy comes back the same way and is checked against what you reviewed. The desktop app also signs over USB with Ledger, Coldcard, Trezor, KeepKey, BitBox02 and Specter-DIY.",
+  "faq.q_spend_safety": "Is it safe to spend from the website?",
+  "faq.a_spend_safety": "Your keys stay on the hardware wallet, so a web page cannot sign anything by itself. A tampered page could still show a wrong recipient or change address, so always check the amount and the address on the device screen before signing; the change carries derivation data, so the device can confirm it belongs to your wallet. The hosted site (am-i.exposed) loads its code from the web on every visit and, unless you point it to your own node, queries mempool.space. For spending, the desktop or Android app (releases with published SHA-256 hashes) or a self-hosted copy on Umbrel or StartOS is safer: the code comes from a release you installed and, on a node, the lookups stay on your own server.",
 };
 
 export function FaqPage() {

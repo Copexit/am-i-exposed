@@ -54,6 +54,22 @@ const FAQ_ITEMS = [
     q: "Does am-i.exposed store my data?",
     a: "No data is sent to any server beyond the mempool.space API for blockchain data. Fetched data is stored locally in your browser (IndexedDB) to avoid repeated requests, which further improves both privacy and performance of analysis. This cache can be cleared or disabled from Settings at any time. No analytics, no cookies, no tracking.",
   },
+  {
+    q: "Can am-i.exposed be used as a Bitcoin wallet?",
+    a: "Yes, as a watch-only wallet. Paste or scan an xpub, a single-sig descriptor or a wallet export (Coldcard generic JSON, Sparrow, Bitcoin Core descriptors, or a BC-UR or BBQr QR code from a hardware wallet) to see the balance, every coin, BIP329 labels and a privacy audit of the whole wallet. The Coin Selection Advisor picks the coins, Create transaction builds an unsigned PSBT, your hardware wallet signs it (QR code, file, or USB in the desktop app), and the signed transaction can be broadcast or paid by Payjoin (BIP77). Watch-only means only public keys are ever loaded: private keys and seed phrases are never entered or stored, so am-i.exposed cannot spend on its own. Multisig wallets are not supported yet.",
+  },
+  {
+    q: "What leaves my device when I use a watch-only wallet?",
+    a: "The wallet's addresses. The addresses are derived from the xpub on your device, and each one is looked up on the configured backend: mempool.space by default, or your own node if one is set in Settings (a mempool instance, or an Electrum server in the desktop and Android apps). That backend sees your IP address together with every address it is asked about, so it can link them as one wallet; Tor hides the IP, not the link. The xpub itself is never sent anywhere. Saved wallets, labels and cached data stay in this browser (or the app), and the optional wallet lock encrypts saved xpubs with a password. A signed transaction is sent only when you choose to broadcast it, to the same backend.",
+  },
+  {
+    q: "Which hardware wallets work with the watch-only wallet?",
+    a: "Any single-sig signer that reads PSBTs. To import: an animated QR code (BBQr from a Coldcard Q, BC-UR from Keystone, Passport, Jade or SeedSigner), a wallet export file (Coldcard generic JSON, Sparrow, Bitcoin Core descriptors) or a pasted xpub or descriptor. To sign: the unsigned PSBT goes out as an animated QR code, a .psbt file (for example on a Coldcard Mk4 SD card) or base64 text, and the signed copy comes back the same way and is checked against what you reviewed. The desktop app also signs over USB with Ledger, Coldcard, Trezor, KeepKey, BitBox02 and Specter-DIY.",
+  },
+  {
+    q: "Is it safe to spend from the website?",
+    a: "Your keys stay on the hardware wallet, so a web page cannot sign anything by itself. A tampered page could still show a wrong recipient or change address, so always check the amount and the address on the device screen before signing; the change carries derivation data, so the device can confirm it belongs to your wallet. The hosted site (am-i.exposed) loads its code from the web on every visit and, unless you point it to your own node, queries mempool.space. For spending, the desktop or Android app (releases with published SHA-256 hashes) or a self-hosted copy on Umbrel or StartOS is safer: the code comes from a release you installed and, on a node, the lookups stay on your own server.",
+  },
 ];
 
 export const metadata: Metadata = {

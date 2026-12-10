@@ -33,6 +33,7 @@ const TERMS = [
   { term: "Tor", definition: "An anonymity network that routes internet traffic through multiple relays. am-i.exposed auto-detects Tor Browser and routes API requests through the mempool.space .onion endpoint." },
   { term: "UTXO", definition: "Unspent Transaction Output. The fundamental unit of Bitcoin - each UTXO is a discrete chunk of bitcoin that can be spent as an input in a future transaction." },
   { term: "Wallet Fingerprint", definition: "Distinctive patterns left by wallet software - like transaction version, locktime, or signature encoding - that reveal which wallet created a transaction." },
+  { term: "Watch-only Wallet", definition: "A wallet that holds only public keys (an xpub or descriptor). It can show the balance, coins and history and build unsigned transactions, but cannot spend: the signer that holds the private keys must sign. am-i.exposed works as a watch-only wallet." },
   { term: "Whirlpool", definition: "A CoinJoin implementation by Samourai Wallet that creates transactions with exactly 5 equal outputs at fixed denominations, achieving high entropy." },
   { term: "WabiSabi", definition: "A CoinJoin protocol used by Wasabi Wallet that allows variable-amount outputs using cryptographic credentials, supporting 20+ participants per round." },
 ];
