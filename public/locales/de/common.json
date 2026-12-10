@@ -4098,7 +4098,7 @@
   "wallet.psbt.originTitle": "Schlüsselherkunft für den Signierer",
   "wallet.psbt.originHelp": "Dein Signiergerät braucht ihn, um seine eigenen Münzen zu erkennen. Der Import eines Deskriptors oder einer Wallet-Exportdatei füllt ihn aus.",
   "wallet.psbt.fingerprint": "Master-Fingerprint (erforderlich)",
-  "wallet.psbt.fpWhere": "Sparrow: Settings > Keystore > Master fingerprint. Coldcard: Advanced > View Identity. Trezor, Ledger, BitBox: wird beim Export des xpub angezeigt.",
+  "wallet.psbt.fpWhere": "Sparrow: im Tab Settings der Wallet, unter Keystores. Coldcard: Advanced > View Identity. Trezor, Ledger, BitBox: wird beim Export des xpub angezeigt.",
   "wallet.psbt.fingerprintKnown": "Master-Fingerprint",
   "wallet.psbt.fpEdit": "Bearbeiten",
   "wallet.psbt.accountPath": "Kontopfad",

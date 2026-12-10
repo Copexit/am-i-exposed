@@ -96,7 +96,7 @@ export function KeyOriginFields({ o }: { o: ReturnType<typeof useKeyOrigin> }) {
         <div className="space-y-1">
           <label htmlFor="create-tx-fingerprint" className="block text-[13px] font-medium text-foreground">{t("wallet.psbt.fingerprint", { defaultValue: "Master fingerprint (required)" })}</label>
           <p className="text-[13px] text-muted leading-relaxed">{t("wallet.psbt.originHelp", { defaultValue: "Your signing device needs it to recognize its own coins. Importing a descriptor or a wallet export file fills it in." })}</p>
-          <p className="text-[13px] text-muted leading-relaxed">{t("wallet.psbt.fpWhere", { defaultValue: "Sparrow: Settings > Keystore > Master fingerprint. Coldcard: Advanced > View Identity. Trezor, Ledger, BitBox: shown when exporting the xpub." })}</p>
+          <p className="text-[13px] text-muted leading-relaxed">{t("wallet.psbt.fpWhere", { defaultValue: "Sparrow: the wallet's Settings tab, under Keystores. Coldcard: Advanced > View Identity. Trezor, Ledger, BitBox: shown when exporting the xpub." })}</p>
           <input id="create-tx-fingerprint" value={o.fingerprint} onChange={e => o.setFingerprint(e.target.value.trim())} maxLength={8} spellCheck={false} autoComplete="off" placeholder="a1b2c3d4" data-testid="create-tx-fingerprint"
             aria-required="true" aria-invalid={fpBad} aria-describedby="create-tx-fingerprint-hint"
             className={`w-full h-10 bg-surface-inset border rounded-lg px-3 font-mono text-sm text-foreground focus:border-bitcoin/50 focus-visible:outline-none ${fpBad ? "border-severity-critical" : "border-card-border"}`} />

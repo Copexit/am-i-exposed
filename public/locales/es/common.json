@@ -4104,7 +4104,7 @@
   "wallet.psbt.originTitle": "Origen de la clave para el firmante",
   "wallet.psbt.originHelp": "Tu dispositivo de firma la necesita para reconocer sus propias monedas. Importar un descriptor o un archivo de exportación de la billetera la rellena.",
   "wallet.psbt.fingerprint": "Huella maestra (obligatoria)",
-  "wallet.psbt.fpWhere": "Sparrow: Settings > Keystore > Master fingerprint. Coldcard: Advanced > View Identity. Trezor, Ledger, BitBox: se muestra al exportar la xpub.",
+  "wallet.psbt.fpWhere": "Sparrow: la pestaña Settings de la billetera, en Keystores. Coldcard: Advanced > View Identity. Trezor, Ledger, BitBox: se muestra al exportar la xpub.",
   "wallet.psbt.fingerprintKnown": "Huella maestra",
   "wallet.psbt.fpEdit": "Editar",
   "wallet.psbt.accountPath": "Ruta de la cuenta",

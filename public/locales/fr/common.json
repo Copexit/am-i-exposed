@@ -4104,7 +4104,7 @@
   "wallet.psbt.originTitle": "Origine de la clé pour le signataire",
   "wallet.psbt.originHelp": "Votre appareil de signature en a besoin pour reconnaître ses propres pièces. Importer un descripteur ou un fichier d'export du portefeuille la renseigne.",
   "wallet.psbt.fingerprint": "Empreinte maître (obligatoire)",
-  "wallet.psbt.fpWhere": "Sparrow : Settings > Keystore > Master fingerprint. Coldcard : Advanced > View Identity. Trezor, Ledger, BitBox : affichée lors de l'export de la xpub.",
+  "wallet.psbt.fpWhere": "Sparrow : l'onglet Settings du portefeuille, sous Keystores. Coldcard : Advanced > View Identity. Trezor, Ledger, BitBox : affichée lors de l'export de la xpub.",
   "wallet.psbt.fingerprintKnown": "Empreinte maître",
   "wallet.psbt.fpEdit": "Modifier",
   "wallet.psbt.accountPath": "Chemin du compte",

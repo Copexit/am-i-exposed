@@ -4364,7 +4364,7 @@
   "wallet.psbt.originTitle": "Pochodzenie klucza dla urządzenia podpisującego",
   "wallet.psbt.originHelp": "Urządzenie podpisujące potrzebuje go, aby rozpoznać własne monety. Import deskryptora lub pliku eksportu portfela uzupełnia go automatycznie.",
   "wallet.psbt.fingerprint": "Odcisk klucza głównego (wymagany)",
-  "wallet.psbt.fpWhere": "Sparrow: Settings > Keystore > Master fingerprint. Coldcard: Advanced > View Identity. Trezor, Ledger, BitBox: widoczny przy eksporcie xpub.",
+  "wallet.psbt.fpWhere": "Sparrow: karta Settings portfela, w sekcji Keystores. Coldcard: Advanced > View Identity. Trezor, Ledger, BitBox: widoczny przy eksporcie xpub.",
   "wallet.psbt.fingerprintKnown": "Odcisk klucza głównego",
   "wallet.psbt.fpEdit": "Edytuj",
   "wallet.psbt.accountPath": "Ścieżka konta",
