@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, QrCode } from "lucide-react";
 import type { WalletAuditResult, WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { DescriptorParseResult, ScriptType } from "@/lib/bitcoin/descriptor";
 import { RESCAN_GAP_LIMITS, type UtxoTraceResult, type SavedStatus } from "@/hooks/useWalletAnalysis";
@@ -27,6 +27,9 @@ import { WalletLabelsContext } from "@/components/wallet/WalletLabels";
 import { matchLabels } from "@/lib/wallet/labels";
 import type { Bip329Record } from "@/lib/wallet/bip329";
 import type { ScanOptions } from "@/lib/analysis/detect-input";
+import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
+
+const ReceiveScreen = lazy(() => import("@/components/wallet/receive/ReceiveScreen").then(m => ({ default: m.ReceiveScreen })));
 
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -99,6 +102,13 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
     scriptType: descriptor.scriptType,
     onSigned: onScan,
   }), [query, descriptor.xpub, descriptor.scriptType, onScan]);
+  /** Single-sig wallets only (the same check as "Create transaction"): a multisig or unparsable input has no Receive */
+  const receiveKey = useMemo(() => { try { return walletKey(spend.query, spend.scriptType); } catch { return null; } }, [spend]);
+  const [receiving, setReceiving] = useState(false);
+  /** A label typed on the Receive screen: the address's record, added or relabeled */
+  const labelAddress = (ref: string, label: string) => onLabelsChange(labelRecords.some(r => r.type === "addr" && r.ref === ref)
+    ? labelRecords.map(r => (r.type === "addr" && r.ref === ref ? { ...r, label } : r))
+    : [...labelRecords, { type: "addr", ref, label }]);
   const labels = useMemo(
     () => (labelRecords.length > 0 ? matchLabels(labelRecords, addressInfos, descriptor.xpub) : null),
     [labelRecords, addressInfos, descriptor.xpub],
@@ -140,11 +150,24 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
           {(saved || saveError) && (
             <SavedScanBar saved={saved ?? null} saveError={saveError ?? null} onFullRescan={onFullRescan} onForget={onForget} />
           )}
+          {receiveKey && (
+            <button type="button" onClick={() => setReceiving(true)} data-testid="receive-open"
+              className="inline-flex items-center gap-1.5 min-h-[36px] px-2 -mx-2 rounded-md text-[13px] text-muted hover:text-foreground hover:bg-surface-2 transition-colors cursor-pointer">
+              <QrCode size={13} aria-hidden="true" />
+              {t("wallet.receive.open", { defaultValue: "Receive" })}
+            </button>
+          )}
           {query && (
             <WalletBookmarkButton input={query} scriptType={descriptor.scriptType} grade={result.grade} score={result.score} snapshotKey={snapshotKey ?? null} />
           )}
         </div>
       </div>
+      {receiving && receiveKey && (
+        <Suspense fallback={null}>
+          <ReceiveScreen walletId={walletId(receiveKey)} network={network} walletKey={receiveKey} infos={addressInfos}
+            onLabel={labelAddress} onClose={() => setReceiving(false)} />
+        </Suspense>
+      )}
       {IS_NATIVE && saved && snapshotKey && query && (
         <WalletWatchPanel
           id={snapshotKey}
