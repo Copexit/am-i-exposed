@@ -540,7 +540,7 @@ html[data-native] .native-pane {
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
-html[data-native] [id] { scroll-margin-top: 64px; }
+html[data-native] [id] { scroll-margin-top: max(64px, calc(var(--wallet-bar-h, 0px) + 16px)); }
 /* Data and reading text stay selectable */
 html[data-native] :is(input, textarea, [contenteditable="true"], pre, code, kbd, .num, .font-mono, .selectable, article, [data-selectable], p, li, td, dd) {
   -webkit-user-select: text;

@@ -4852,5 +4852,6 @@
   "connect.storage.sync": "Synchronizuj",
   "connect.sync.title": "Synchronizacja portfela",
   "connect.sync.locked": "Blokada portfeli została włączona podczas skanowania. Odblokuj ją, aby zapisać ten portfel.",
-  "connect.sync.retry": "Spróbuj ponownie"
+  "connect.sync.retry": "Spróbuj ponownie",
+  "connect.sync.lookingUp": "Zapytanie o {{addresses}} trafia do: <mono>{{host}}</mono>"
 }

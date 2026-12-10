@@ -37,7 +37,7 @@ export default function ScannerPage() {
     analysis, wallet, walletActive, recent, bookmarks: bm, inputRef, pendingHash, pendingXpub,
     xpubAddressCount, apiEndpoint, isThirdPartyApi, isLocalApi, ariaStatus,
     handleSubmit, handleBack, handleBroadcastSuccess, handleXpubConfirm, handleXpubCancel,
-    pendingLocked, sessionWalletGone, handleLockedUnlocked, handleLockedCancel, connect, closeConnect, finishConnect, startWalletScan,
+    pendingLocked, sessionWalletGone, handleLockedUnlocked, handleLockedCancel, connect, closeConnect, finishConnect, cancelConnectScan, startWalletScan,
   } = useScanner();
   // Re-render on unlock: a locked bookmark's name (the xpub warning) is on its vault entry
   useWalletLock();
@@ -232,7 +232,8 @@ export default function ScannerPage() {
       {/* Keyed by device: the sheet reads it once, so #connect=a -> #connect=b remounts it.
           It stays open through the scan (startWalletScan's own hash write is skipped by the routing);
           its end closes it with finishConnect, which keeps that hash. A dismissal stops a running scan
-          (wallet.reset, nothing written), then onClose restores the hash it was opened over. */}
+          (wallet.reset, nothing written), then onClose restores the hash it was opened over. Cancel stops it
+          too and puts #connect=<device> back (cancelConnectScan); the sheet returns to step 5. */}
       {connect && (
         <ConnectWalletSheet
           key={`connect:${connect.deviceId ?? ""}`}
@@ -240,6 +241,7 @@ export default function ScannerPage() {
           onClose={closeConnect}
           onFinish={finishConnect}
           onCancelScan={wallet.reset}
+          onCancelSync={cancelConnectScan}
           onStartScan={startWalletScan}
           wallet={wallet}
         />

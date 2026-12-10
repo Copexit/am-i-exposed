@@ -4580,5 +4580,6 @@
   "connect.storage.sync": "Synchroniser",
   "connect.sync.title": "Synchronisation du portefeuille",
   "connect.sync.locked": "Le verrou de portefeuilles a été verrouillé pendant le scan. Déverrouillez-le pour enregistrer ce portefeuille.",
-  "connect.sync.retry": "Réessayer"
+  "connect.sync.retry": "Réessayer",
+  "connect.sync.lookingUp": "Recherche de {{addresses}} sur <mono>{{host}}</mono>"
 }

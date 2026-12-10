@@ -4580,5 +4580,6 @@
   "connect.storage.sync": "Sincronizar",
   "connect.sync.title": "Sincronizando la billetera",
   "connect.sync.locked": "El bloqueo de billeteras se activó durante el escaneo. Desbloquéalo para guardar esta billetera.",
-  "connect.sync.retry": "Reintentar"
+  "connect.sync.retry": "Reintentar",
+  "connect.sync.lookingUp": "Consultando {{addresses}} en <mono>{{host}}</mono>"
 }

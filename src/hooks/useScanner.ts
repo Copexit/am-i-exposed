@@ -130,10 +130,24 @@ export function useScanner() {
   const closeConnect = useCallback(() => {
     const c = connectRef.current;
     if (!c) return;
-    if (c.returnHash && !connectScannedRef.current && window.location.hash.slice(1) !== c.returnHash) skipNextHashChangeRef.current = true;
-    setHash(c.returnHash, { replace: true });
+    const same = window.location.hash.slice(1) === c.returnHash;
+    if (c.returnHash && !connectScannedRef.current && !same) skipNextHashChangeRef.current = true;
+    // The cancelled scan wrote the hash it was opened over (the same wallet's #xpub=): no change
+    // to route, so route it here, or the page stays empty
+    if (same && connectScannedRef.current) window.dispatchEvent(new HashChangeEvent("hashchange"));
+    else setHash(c.returnHash, { replace: true });
     setConnect(null);
   }, [setConnect, skipNextHashChangeRef]);
+
+  // Cancel in the sheet's first scan: the scan stops (nothing is written) and the sheet goes back
+  // to step 5; the hash the scan wrote becomes `#connect=<device>` again, unrouted (no remount)
+  const cancelConnectScan = useCallback((deviceId: string | null) => {
+    if (!connectRef.current) return;
+    wallet.reset();
+    const next = deviceId ? `connect=${deviceId}` : "connect";
+    if (window.location.hash.slice(1) !== next) skipNextHashChangeRef.current = true;
+    setHash(next, { replace: true });
+  }, [wallet, skipNextHashChangeRef]);
 
   // The sheet's first scan ended: it closes over the results, and the hash the scan wrote stays
   const finishConnect = useCallback(() => setConnect(null), [setConnect]);
@@ -329,6 +343,7 @@ export function useScanner() {
     connect,
     closeConnect,
     finishConnect,
+    cancelConnectScan,
     startWalletScan,
     xpubAddressCount,
     apiEndpoint,

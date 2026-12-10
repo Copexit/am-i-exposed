@@ -233,6 +233,36 @@ describe("useScanner connect sheet", () => {
     expect(result.current.connect).toBeNull();
   });
 
+  it("Cancel during the scan: the scan stops and #connect=<device> replaces the scan's hash, unrouted; the sheet stays", () => {
+    const { result } = renderHook(() => useScanner());
+    openSheet("");
+    act(() => { result.current.startWalletScan(ZPUB, CONNECT); });
+    m.skip.current = false;
+    act(() => { result.current.cancelConnectScan("trezor"); });
+    expect(m.walletReset).toHaveBeenCalledTimes(1);
+    expect(m.setHash).toHaveBeenLastCalledWith("connect=trezor", { replace: true });
+    expect(window.location.hash).toBe("#connect=trezor");
+    expect(m.skip.current).toBe(true);
+    expect(result.current.connect).toEqual({ deviceId: null, returnHash: "" });
+  });
+
+  it("dismissed after a scan over the same wallet's #xpub=: that hash is routed again (no empty page)", () => {
+    const hash = `xpub=${rememberSessionWallet(ZPUB)}`;
+    writeHash(hash);
+    const { result } = renderHook(() => useScanner());
+    openSheet(hash);
+    act(() => { result.current.startWalletScan(ZPUB, CONNECT); });
+    m.skip.current = false;
+    const routed = vi.fn();
+    window.addEventListener("hashchange", routed);
+    act(() => { result.current.closeConnect(); });
+    window.removeEventListener("hashchange", routed);
+    expect(window.location.hash).toBe(`#${hash}`);
+    expect(routed).toHaveBeenCalledTimes(1);
+    expect(m.skip.current).toBe(false);
+    expect(result.current.connect).toBeNull();
+  });
+
   it("a second #connect=<id> while open keeps the first return hash", () => {
     const { result } = renderHook(() => useScanner());
     openSheet(`tx=${TXID}`);

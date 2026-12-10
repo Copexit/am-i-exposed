@@ -34,6 +34,8 @@ export type ConnectAction =
   | { type: "connectionOk" }
   /** Step 5 chosen: the scan starts (step 6) */
   | { type: "storage"; choice: StorageChoice }
+  /** Cancel during the first scan: back to step 5, the choice made there undone */
+  | { type: "cancelSync" }
   | { type: "back" };
 
 export const initialConnect: ConnectState = {
@@ -77,6 +79,8 @@ export function connectReducer(s: ConnectState, a: ConnectAction): ConnectState 
       return s.step === 4 ? { ...s, step: 5, connectionAck: true } : s;
     case "storage":
       return s.step === 5 ? { ...s, step: 6, storage: a.choice } : s;
+    case "cancelSync":
+      return s.step === 6 ? { ...s, step: 5, storage: null } : s;
     case "back":
       if (s.step === 5) return { ...s, step: 4 };
       if (s.step === 4) return { ...s, step: 3 };

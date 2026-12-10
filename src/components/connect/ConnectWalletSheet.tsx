@@ -14,6 +14,7 @@ import { primeFingerprint } from "@/lib/wallet/fingerprint-memory";
 import { primeSigner } from "@/lib/payjoin/signer";
 import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
 import { saveWalletBookmark } from "@/hooks/walletVault";
+import { forgetWallet } from "@/lib/wallet/saved-wallets";
 import { PHASES } from "@/components/flows/WalletLoading";
 import { UnlockWalletsPrompt } from "@/components/history/UnlockWalletsPrompt";
 import type { WalletPayloadResult } from "@/lib/connect/payload";
@@ -29,7 +30,7 @@ import { SyncStep } from "./SyncStep";
 const TOTAL_STEPS = 7;
 
 /** The page's wallet scan, as the sheet reads it: its phase list, and what the bookmark is written from at completion */
-export type ConnectWallet = Pick<ReturnType<typeof useWalletAnalysis>, "phase" | "result" | "descriptor" | "saved" | "snapshotKey" | "progress" | "traceProgress">;
+export type ConnectWallet = Pick<ReturnType<typeof useWalletAnalysis>, "phase" | "result" | "descriptor" | "saved" | "snapshotKey" | "progress" | "traceProgress" | "gapLimit">;
 
 export interface ConnectWalletSheetProps {
   /** From the hash: device to open at, or null for the grid */
@@ -40,6 +41,8 @@ export interface ConnectWalletSheetProps {
   onFinish: () => void;
   /** Dismissed while the first scan runs or before its writes: stop it (nothing is written); onClose follows */
   onCancelScan: () => void;
+  /** Cancel during the first scan: stop it (nothing is written) and put `#connect=<deviceId>` back; the sheet returns to step 5 */
+  onCancelSync: (deviceId: string | null) => void;
   /** The confirmed single-sig payload after the storage step; page.tsx passes startWalletScan (the sheet stays open) */
   onStartScan: (payload: string, opts: WalletScanOptions) => void;
   wallet: ConnectWallet;
@@ -67,7 +70,7 @@ export function commitConnectChoices(s: ConnectState, spec: DeviceSpec | null, s
 const BUSY: readonly string[] = PHASES;
 
 /** Guided watch-only import: pick a device, follow its export steps, hand over the payload. */
-export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onCancelScan, onStartScan, wallet }: ConnectWalletSheetProps): JSX.Element {
+export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onCancelScan, onCancelSync, onStartScan, wallet }: ConnectWalletSheetProps): JSX.Element {
   const { t } = useTranslation();
   const { network } = useNetwork();
   const [s, dispatch] = useReducer(connectReducer, initialDevice, (deviceId) => connectReducer(initialConnect, { type: "open", deviceId }));
@@ -85,11 +88,31 @@ export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onCancelS
   /** The bookmark save at completion did not go through: the sheet stays open to unlock or retry */
   const [saveProblem, setSaveProblem] = useState<"locked" | "failed" | null>(null);
   const titleId = useId();
+  // The snapshot is written at the scan's end, before the bookmark: a scan stopped from then on
+  // (its write in flight, or the bookmark save refused) leaves none behind. Read before the stop
+  // resets the scan's state. A wallet saved before keeps its snapshot (a quick refresh: "refreshing" or later).
+  const dropSnapshot = () => {
+    const key = wallet.snapshotKey;
+    const end = wallet.phase === "analyzing" || wallet.phase === "complete";
+    if (key && end && s.storage?.kind === "remember" && (!wallet.saved || wallet.saved.status === "saved")) void forgetWallet(key);
+  };
   // A dismissal at step 6 (X, Escape, backdrop, drag) cancels the scan, as Cancel does
   const cancelScan = () => {
     if (s.step !== 6 || finished.current || cancelled.current) return;
     cancelled.current = true;
+    dropSnapshot();
     onCancelScan();
+  };
+  // Cancel: the scan stops, nothing is written, back to step 5 to choose again (a lock turned on there stays)
+  const cancelSync = () => {
+    if (s.step !== 6 || finished.current || cancelled.current) return;
+    dropSnapshot();
+    onCancelSync(s.deviceId);
+    handedOver.current = false;
+    scanRunning.current = false;
+    ended.current = false;
+    setSaveProblem(null);
+    dispatch({ type: "cancelSync" });
   };
   const close = () => { cancelScan(); if (closeRef.current) closeRef.current(); else onClose(); };
   const dismissed = () => { if (finished.current) return onFinish(); cancelScan(); onClose(); };
@@ -209,7 +232,7 @@ export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onCancelS
             >
               {s.step === 6 ? (
                 <div className="space-y-4">
-                  <SyncStep wallet={wallet} />
+                  <SyncStep wallet={wallet} chains={s.parsed?.singleChain === undefined ? 2 : 1} />
                   {saveProblem === "locked" && (
                     <>
                       <p role="alert" className="text-[13px] text-severity-high">
@@ -228,6 +251,13 @@ export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onCancelS
                         {t("connect.sync.retry", { defaultValue: "Try again" })}
                       </button>
                     </div>
+                  )}
+                  {/* Not while the bookmark is written (complete, no problem); the unlock prompt has its own Cancel */}
+                  {((wallet.phase !== "complete" && wallet.phase !== "error") || saveProblem === "failed") && (
+                    <button type="button" onClick={cancelSync}
+                      className="min-h-[44px] px-4 rounded-lg border border-hairline-strong text-sm text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none">
+                      {t("common.cancel", { defaultValue: "Cancel" })}
+                    </button>
                   )}
                 </div>
               ) : s.step === 5 ? (

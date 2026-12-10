@@ -4580,5 +4580,6 @@
   "connect.storage.sync": "Sincronizar",
   "connect.sync.title": "Sincronizando a carteira",
   "connect.sync.locked": "O bloqueio de carteiras foi ativado durante o escaneamento. Desbloqueie-o para salvar esta carteira.",
-  "connect.sync.retry": "Tentar de novo"
+  "connect.sync.retry": "Tentar de novo",
+  "connect.sync.lookingUp": "Consultando {{addresses}} em <mono>{{host}}</mono>"
 }

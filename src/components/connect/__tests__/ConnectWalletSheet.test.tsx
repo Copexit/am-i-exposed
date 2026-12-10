@@ -12,7 +12,7 @@ vi.mock("react-i18next", async () => {
     (en[k] ?? (typeof o.defaultValue === "string" ? o.defaultValue : k)).replace(/\{\{(\w+)\}\}/g, (raw, n: string) => (n in o ? String(o[n]) : raw));
   return {
     useTranslation: () => ({ t, i18n: { language: "en" } }),
-    Trans: ({ i18nKey }: { i18nKey: string }) => <>{t(i18nKey).replace(/<\/?mono>/g, "")}</>,
+    Trans: ({ i18nKey, values }: { i18nKey: string; values?: Record<string, unknown> }) => <>{t(i18nKey, values).replace(/<\/?mono>/g, "")}</>,
     initReactI18next: { type: "3rdParty", init: () => {} },
   };
 });
@@ -22,6 +22,10 @@ vi.mock("@/context/NetworkContext", async (orig) => {
   const m = await orig<typeof import("@/context/NetworkContext")>();
   return { ...m, useNetwork: () => ({ ...m.useNetwork(), torStatus: "clearnet" }) };
 });
+
+// Cancel drops a snapshot the scan may have written
+const forgetWallet = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("@/lib/wallet/saved-wallets", async (orig) => ({ ...await orig<typeof import("@/lib/wallet/saved-wallets")>(), forgetWallet }));
 
 import { ConnectWalletSheet, type ConnectWallet } from "../ConnectWalletSheet";
 import { firstAvailable } from "../ImportStep";
@@ -56,9 +60,10 @@ afterEach(() => {
   forgetFingerprint(ZPUB);
   localStorage.clear();
   sessionStorage.clear();
+  forgetWallet.mockClear();
 });
 
-const IDLE: ConnectWallet = { phase: "idle", result: null, descriptor: null, saved: null, snapshotKey: null, progress: { fetched: 0, total: 0 }, traceProgress: null };
+const IDLE: ConnectWallet = { phase: "idle", result: null, descriptor: null, saved: null, snapshotKey: null, progress: { fetched: 0, total: 0 }, traceProgress: null, gapLimit: null };
 const SNAP = "a".repeat(64);
 const COMPLETE: Partial<ConnectWallet> = {
   phase: "complete",
@@ -72,14 +77,15 @@ function open(initialDevice: string | null = null) {
   const onClose = vi.fn();
   const onFinish = vi.fn();
   const onCancelScan = vi.fn();
+  const onCancelSync = vi.fn();
   const onStartScan = vi.fn();
   const view = (wallet: ConnectWallet) => (
-    <ConnectWalletSheet initialDevice={initialDevice} onClose={onClose} onFinish={onFinish} onCancelScan={onCancelScan} onStartScan={onStartScan} wallet={wallet} />
+    <ConnectWalletSheet initialDevice={initialDevice} onClose={onClose} onFinish={onFinish} onCancelScan={onCancelScan} onCancelSync={onCancelSync} onStartScan={onStartScan} wallet={wallet} />
   );
   const r = render(view(IDLE));
   /** The page's wallet scan moves on: the sheet watches its phase */
   const setWallet = (w: Partial<ConnectWallet>) => r.rerender(view({ ...IDLE, ...w }));
-  return { onClose, onFinish, onCancelScan, onStartScan, setWallet };
+  return { onClose, onFinish, onCancelScan, onCancelSync, onStartScan, setWallet };
 }
 
 /** Steps 3 and 4 with a typed fingerprint (or Skip), up to the storage step */
@@ -467,5 +473,70 @@ describe("ConnectWalletSheet", () => {
     await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1), { timeout: 20_000 });
     expect(bookmarkStore.getSnapshot()).toEqual([expect.objectContaining({ input: placeholderFor(ZPUB), locked: true })]);
     await waitFor(() => expect(vaultEntry(placeholderFor(ZPUB))).toMatchObject({ input: ZPUB, fingerprint: "deadbeef", signer: "trezor" }));
+  });
+
+  it("Cancel during sync returns to step 5 and writes no bookmark, vault entry or snapshot", async () => {
+    const { onStartScan, setWallet, onFinish, onClose, onCancelScan, onCancelSync } = open("trezor");
+    paste(ZPUB);
+    await toStorage("deadbeef");
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse" } });
+    fireEvent.change(screen.getByLabelText("Repeat the password"), { target: { value: "correct horse" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and sync" }));
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledTimes(1), { timeout: 20_000 });
+    setWallet({ phase: "fetching", snapshotKey: SNAP, gapLimit: 20 });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancelSync).toHaveBeenCalledWith("trezor");
+    expect(onCancelScan).not.toHaveBeenCalled();
+    expect(await screen.findByRole("heading", { name: "Keep this wallet?" })).toBeTruthy();
+    expect(screen.getByText("Step 5 of 7")).toBeTruthy();
+    // A late end of the cancelled scan changes nothing
+    setWallet(COMPLETE);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(bookmarkStore.getSnapshot()).toEqual([]);
+    expect(storedKeys()).toEqual([]);
+    // Cancelled mid-fetch: no snapshot was written, none is forgotten
+    expect(forgetWallet).not.toHaveBeenCalled();
+    // The lock turned on at step 5 stays, holding nothing of this wallet
+    expect(vaultStore.getSnapshot()).not.toBeNull();
+    expect(vaultEntry(placeholderFor(ZPUB))).toBeNull();
+    // Step 5 again: the scan starts over
+    setWallet(IDLE);
+    fireEvent.click(screen.getByRole("button", { name: "Save and sync" }));
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledTimes(2));
+  });
+
+  it("dismissed after a refused save: the snapshot the scan wrote is forgotten", async () => {
+    const { onStartScan, setWallet, onFinish, onClose, onCancelScan } = open("trezor");
+    paste(ZPUB);
+    await toStorage("deadbeef");
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse" } });
+    fireEvent.change(screen.getByLabelText("Repeat the password"), { target: { value: "correct horse" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and sync" }));
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledTimes(1), { timeout: 20_000 });
+    setWallet({ phase: "fetching" });
+    lockNow();
+    setWallet(COMPLETE);
+    await screen.findByText("The wallet lock was locked during the scan. Unlock it to save this wallet.");
+    // The unlock prompt's own Cancel dismisses the sheet (the step's Cancel is not shown beside it)
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancelScan).toHaveBeenCalledTimes(1);
+    expect(forgetWallet).toHaveBeenCalledWith(SNAP);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(bookmarkStore.getSnapshot()).toEqual([]);
+  });
+
+  it("no Cancel while the bookmark is being written", async () => {
+    const { onStartScan, setWallet } = open("xpub");
+    paste(ZPUB);
+    await toStorage(null);
+    await sessionOnly();
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledTimes(1));
+    setWallet({ phase: "fetching" });
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    setWallet({ ...COMPLETE, phase: "complete" });
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 });

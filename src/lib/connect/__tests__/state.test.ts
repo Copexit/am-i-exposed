@@ -96,4 +96,9 @@ describe("connectReducer", () => {
     const at6 = connectReducer(at5, { type: "storage", choice: { kind: "session", name: "" } });
     expect(connectReducer(at6, { type: "back" })).toBe(at6);
   });
+  it("cancelSync moves 6 -> 5 and drops the choice; elsewhere a no-op", () => {
+    const at6 = connectReducer(at5, { type: "storage", choice: { kind: "session", name: "" } });
+    expect(connectReducer(at6, { type: "cancelSync" })).toMatchObject({ step: 5, storage: null, payload: "p", connectionAck: true });
+    expect(connectReducer(at5, { type: "cancelSync" })).toBe(at5);
+  });
 });

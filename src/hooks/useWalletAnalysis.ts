@@ -371,6 +371,8 @@ export function useWalletAnalysis() {
               ctx.snap = next;
               if (!persist) return;
               const saveError = await saveSnapshot(key, parsed.xpub, backend, next, epoch, snapshotDek()).then(() => null, toSaveError);
+              // Reset during the write: nothing of this scan comes back
+              if (controller.signal.aborted) return;
               if (saveError) setState(prev => ({ ...prev, saveError }));
             }
           };
@@ -493,6 +495,8 @@ export function useWalletAnalysis() {
           };
           if (controller.signal.aborted) return;
           const written = await saveSnapshot(key, parsed.xpub, backend, next, epoch, snapshotDek()).catch((e: unknown) => { saveError = toSaveError(e); return false; });
+          // Reset during the write (Cancel, a dismissed connect): the cancelled results never come back
+          if (controller.signal.aborted) return;
           if (written) {
             savedRef.current = { key, xpub: parsed.xpub, backend, snap: next, epoch, persist };
             saved = { scannedAt: now, status: "saved", newTxs: 0 };

@@ -4574,5 +4574,6 @@
   "connect.storage.sync": "Sync",
   "connect.sync.title": "Syncing the wallet",
   "connect.sync.locked": "The wallet lock was locked during the scan. Unlock it to save this wallet.",
-  "connect.sync.retry": "Try again"
+  "connect.sync.retry": "Try again",
+  "connect.sync.lookingUp": "Looking up {{addresses}} on <mono>{{host}}</mono>"
 }

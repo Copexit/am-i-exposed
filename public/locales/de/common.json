@@ -4574,5 +4574,6 @@
   "connect.storage.sync": "Synchronisieren",
   "connect.sync.title": "Wallet wird synchronisiert",
   "connect.sync.locked": "Die Wallet-Sperre wurde während des Scans gesperrt. Entsperre sie, um diese Wallet zu speichern.",
-  "connect.sync.retry": "Erneut versuchen"
+  "connect.sync.retry": "Erneut versuchen",
+  "connect.sync.lookingUp": "Abfrage von {{addresses}} - Server: <mono>{{host}}</mono>"
 }
