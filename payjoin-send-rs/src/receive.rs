@@ -164,6 +164,7 @@ pub struct RecvCancelled {
 enum StoredEvent {
     RetrievedOriginalPayload { original: StoredOriginal },
     IdentifiedReceiverOutputs(Vec<usize>),
+    FinalizedProposal(Psbt),
 }
 
 #[derive(Deserialize)]
@@ -187,6 +188,23 @@ fn stored_original(events: &[String]) -> Option<StoredOriginal> {
     })
 }
 
+fn stored_payjoin_txid(events: &[String]) -> Option<Txid> {
+    events.iter().find_map(|e| match serde_json::from_str(e) {
+        Ok(StoredEvent::FinalizedProposal(psbt)) => Some(psbt.unsigned_tx.compute_txid()),
+        _ => None,
+    })
+}
+
+/// The proposal's size as the library sends it: v1 as base64 text, v2 as
+/// PSBT bytes in message B.
+fn proposal_size(p: &Psbt, v: u8) -> usize {
+    if v == 1 {
+        p.to_string().len()
+    } else {
+        p.serialize().len()
+    }
+}
+
 fn stored_owned_vouts(events: &[String]) -> Option<Vec<usize>> {
     events.iter().find_map(|e| match serde_json::from_str(e) {
         Ok(StoredEvent::IdentifiedReceiverOutputs(vouts)) => Some(vouts),
@@ -201,6 +219,9 @@ pub(crate) struct RecvLive {
     original: Option<StoredOriginal>,
     /// The Original's outputs paying the receiver, set once checked.
     owned_vouts: Vec<usize>,
+    /// The signed proposal's unsigned txid, once finalized: still a
+    /// "payjoin" after a cancel (the library keeps only the fallback).
+    payjoin_txid: Option<Txid>,
     /// OHTTP response contexts by req_id. They cannot be persisted: after a
     /// restart a fresh request is made.
     ctxs: HashMap<String, OhttpResponse>,
@@ -212,6 +233,7 @@ impl RecvLive {
             session,
             original: None,
             owned_vouts: Vec::new(),
+            payjoin_txid: None,
             ctxs: HashMap::new(),
         }
     }
@@ -553,13 +575,9 @@ impl Engine {
             .map(input_pair)
             .collect::<Result<Vec<_>, _>>()?;
         let live = self.recv.get_mut(id).ok_or(EngineError::UnknownSession)?;
-        let (orig, contribution, v) = {
+        let (orig, v) = {
             let o = live.original()?;
-            (
-                o.psbt.clone(),
-                o.params.additional_fee_contribution,
-                o.params.v,
-            )
+            (o.psbt.clone(), o.params.v)
         };
         let owned_scripts: Vec<ScriptBuf> = live
             .owned_vouts
@@ -599,12 +617,7 @@ impl Engine {
             };
         };
         let to_sign = proposal.psbt_to_sign();
-        let size = if v == 1 {
-            to_sign.to_string().len()
-        } else {
-            to_sign.serialize().len()
-        };
-        if size + OWN_WITNESS_MARGIN > MAX_PROPOSAL_BYTES {
+        if proposal_size(&to_sign, v) + OWN_WITNESS_MARGIN > MAX_PROPOSAL_BYTES {
             return Err(no_payjoin("too-large"));
         }
         let chosen = to_sign
@@ -622,29 +635,36 @@ impl Engine {
             .ok_or_else(|| EngineError::Build("no receiver input".into()))?;
         let fee = |p: &Psbt| p.fee().map_err(|e| EngineError::InvalidPsbt(e.to_string()));
         let added_fee = fee(&to_sign)?.to_sat().saturating_sub(fee(&orig)?.to_sat());
-        // The sender's fee output, found by script: outputs may have moved.
-        // One sharing a receiver output's script is not attributed (the
-        // library ignores an index at a receiver output): the receiver's
-        // share is never understated.
-        let sender_fee_sat = contribution
-            .and_then(|(_, i)| orig.unsigned_tx.output.get(i))
-            .filter(|out| !owned_scripts.contains(&out.script_pubkey))
-            .and_then(|out| {
-                let now = to_sign
-                    .unsigned_tx
-                    .output
-                    .iter()
-                    .find(|o| o.script_pubkey == out.script_pubkey)?;
-                Some(out.value.to_sat().saturating_sub(now.value.to_sat()))
-            })
-            .unwrap_or(0);
+        // The receiver's share, from the receiver's side: its coin less what
+        // its outputs gained. Counted by script on both sides, so a sender
+        // output sharing a receiver script can only overstate it.
+        // Every contributed kind carries its witness_utxo.
+        let coin = to_sign
+            .unsigned_tx
+            .input
+            .iter()
+            .zip(&to_sign.inputs)
+            .find(|(txin, _)| txin.previous_output == chosen)
+            .and_then(|(_, input)| input.witness_utxo.as_ref())
+            .ok_or_else(|| EngineError::Build("receiver input has no utxo".into()))?
+            .value
+            .to_sat();
+        let to_receiver = |outs: &[TxOut]| -> u64 {
+            outs.iter()
+                .filter(|o| owned_scripts.contains(&o.script_pubkey))
+                .map(|o| o.value.to_sat())
+                .sum()
+        };
+        let gained = to_receiver(&to_sign.unsigned_tx.output)
+            .saturating_sub(to_receiver(&orig.unsigned_tx.output));
+        let receiver_fee_sat = coin.saturating_sub(gained).min(added_fee);
         live.session = Some(ReceiveSession::ProvisionalProposal(proposal));
         Ok(Contributed {
             events_appended: events(&persister)?,
             to_sign_b64: to_sign.to_string(),
             chosen: chosen.to_string(),
-            receiver_fee_sat: added_fee.saturating_sub(sender_fee_sat),
-            sender_fee_sat,
+            receiver_fee_sat,
+            sender_fee_sat: added_fee - receiver_fee_sat,
         })
     }
 
@@ -664,8 +684,10 @@ impl Engine {
     }
 
     /// Hand in the receiver's signed copy: its own input finalized, every
-    /// sender input bare. Refused (session unchanged) on a changed ntxid or
-    /// any signature material on a sender input.
+    /// sender input bare. Refused (session unchanged) on an own input not
+    /// finalized, a changed ntxid, any signature material on a sender input,
+    /// or a signed proposal too large to send (`no-payjoin` "too-large":
+    /// cancel and broadcast the Original).
     pub fn recv_finalize(&mut self, id: &str, signed_b64: &str) -> Result<Appended, EngineError> {
         let signed = Psbt::from_str(signed_b64.trim())
             .map_err(|e| EngineError::InvalidPsbt(e.to_string()))?;
@@ -676,11 +698,33 @@ impl Engine {
             Some(_) => return Err(EngineError::Request("nothing to sign in this state".into())),
             None => return Err(EngineError::Expired),
         };
+        let o = live.original()?;
+        let unfinalized = signed
+            .unsigned_tx
+            .input
+            .iter()
+            .zip(&signed.inputs)
+            .filter(|(txin, _)| {
+                !o.psbt
+                    .unsigned_tx
+                    .input
+                    .iter()
+                    .any(|t| t.previous_output == txin.previous_output)
+            })
+            .any(|(_, i)| i.final_script_witness.is_none() && i.final_script_sig.is_none());
+        if unfinalized {
+            return Err(EngineError::InvalidPsbt("own input not finalized".into()));
+        }
+        let v = o.params.v;
         let persister = InMemoryPersister::default();
         let next = r
             .finalize_signed_proposal(&signed)
             .save(&persister)
             .map_err(|e| EngineError::InvalidPsbt(e.to_string()))?;
+        if proposal_size(next.psbt(), v) > MAX_PROPOSAL_BYTES {
+            return Err(EngineError::NoPayjoin("too-large".into()));
+        }
+        live.payjoin_txid = Some(next.psbt().unsigned_tx.compute_txid());
         live.session = Some(ReceiveSession::PayjoinProposal(next));
         Ok(Appended {
             events_appended: events(&persister)?,
@@ -744,8 +788,8 @@ impl Engine {
         let live = self.recv.get(id).ok_or(EngineError::UnknownSession)?;
         let tx = parse_tx(tx_hex)?;
         let class = match live.session.as_ref().ok_or(EngineError::Expired)? {
-            // The library does not classify here. ponytail: the Payjoin is
-            // gone from this state, so it shows as "unrecognized".
+            // The library does not classify here (it keeps only the
+            // fallback): the Payjoin is recognized by its stored txid.
             ReceiveSession::PendingFallback(r) => {
                 let fallback = r.fallback_tx();
                 let spends_sender = tx.input.iter().any(|i| {
@@ -755,8 +799,11 @@ impl Engine {
                         .any(|f| f.previous_output == i.previous_output)
                 });
                 spends_sender.then(|| {
-                    if unsigned_txid(&tx) == unsigned_txid(fallback) {
+                    let txid = unsigned_txid(&tx);
+                    if txid == unsigned_txid(fallback) {
                         "fallback"
+                    } else if Some(txid) == live.payjoin_txid {
+                        "payjoin"
                     } else {
                         "unrecognized"
                     }
@@ -772,20 +819,21 @@ impl Engine {
     }
 
     /// Close the session on the transaction that settled it (classified
-    /// again by the library). In the fallback state it just closes.
+    /// again by the library). In the fallback state it closes on any tx
+    /// spending a sender input, recorded by the library as aborted.
     pub fn recv_close(&mut self, id: &str, tx_hex: &str) -> Result<Appended, EngineError> {
         let tx = parse_tx(tx_hex)?;
+        let classified = self.recv_classify(id, tx_hex)?.is_some();
         let live = self.recv.get_mut(id).ok_or(EngineError::UnknownSession)?;
         let p = InMemoryPersister::default();
         match live.session.clone().ok_or(EngineError::Expired)? {
             ReceiveSession::Closed(_) => return Err(EngineError::Closed),
+            ReceiveSession::PendingFallback(_) if !classified => return Err(no_sender_input()),
             ReceiveSession::PendingFallback(r) => {
                 let Ok(()) = r.close().save(&p);
             }
             session => {
-                let resolution = session.classify_tx(&tx).ok_or_else(|| {
-                    EngineError::Request("transaction spends no sender input".into())
-                })?;
+                let resolution = session.classify_tx(&tx).ok_or_else(no_sender_input)?;
                 session
                     .close(resolution)
                     .save(&p)
@@ -843,6 +891,7 @@ impl Engine {
         let mut live = RecvLive::new(session);
         live.original = stored_original(events);
         live.owned_vouts = stored_owned_vouts(events).unwrap_or_default();
+        live.payjoin_txid = stored_payjoin_txid(events);
         self.recv.insert(id.to_string(), live);
         Ok(RecvResumed {
             state: state.into(),
@@ -997,6 +1046,10 @@ fn create_error(e: CreateRequestError) -> EngineError {
     } else {
         EngineError::Request(message)
     }
+}
+
+fn no_sender_input() -> EngineError {
+    EngineError::Request("transaction spends no sender input".into())
 }
 
 fn parse_tx(hex: &str) -> Result<Transaction, EngineError> {
@@ -1932,7 +1985,7 @@ mod tests {
     }
 
     #[test]
-    fn signed_proposal_too_large_to_post_ends_in_the_fallback() {
+    fn signed_proposal_too_large_to_send_ends_in_the_fallback() {
         use payjoin::bitcoin::hashes::Hash;
         use payjoin::bitcoin::{absolute::LockTime, transaction::Version, Sequence, Witness};
         for original in [original_event(), original_event_v2()] {
@@ -1958,18 +2011,71 @@ mod tests {
                     .collect(),
             };
             signed.inputs[i].non_witness_utxo = Some(parent);
-            e.recv_finalize("s1", &signed.to_string()).unwrap();
-            let err = e
-                .recv_next_request("s1", "https://relay.example")
-                .unwrap_err();
+            let err = e.recv_finalize("s1", &signed.to_string()).unwrap_err();
             assert_eq!(
                 (err.kind(), err.message().as_str()),
                 ("no-payjoin", "too-large")
             );
+            // Refused before the session moved.
+            assert!(e.recv_to_sign("s1").is_ok());
             assert_eq!(
                 e.recv_cancel("s1").unwrap().fallback_tx_hex,
                 Some(fallback_hex())
             );
         }
+    }
+
+    #[test]
+    fn sender_fee_output_after_a_same_script_output_is_found_by_value() {
+        // Two sender outputs to one script, 1,000 before 38,000, fee index
+        // at the second. 68 vB at 40 sat/vB = 2,720: the sender pays 1,360
+        // from the 38,000, the receiver the other 1,360. Matched by script,
+        // the 1,000 would make it a 37,000 "sender" fee and the receiver 0.
+        let mut psbt = original_psbt_with(1, 0);
+        let sender_script = psbt.unsigned_tx.output[1].script_pubkey.clone();
+        psbt.unsigned_tx.output[1].value = Amount::from_sat(1_000);
+        psbt.unsigned_tx.output[2] = TxOut {
+            value: Amount::from_sat(38_000),
+            script_pubkey: sender_script,
+        };
+        let mut e = checked_from(&psbt, minfeerate(40.0), Some((Amount::from_sat(1_360), 2)));
+        let c = e
+            .recv_contribute("s1", &[p2wpkh_candidate(300_000)], 50.0)
+            .unwrap();
+        assert_eq!((c.receiver_fee_sat, c.sender_fee_sat), (1_360, 1_360));
+    }
+
+    #[test]
+    fn payjoin_is_still_recognized_after_a_cancel() {
+        // Resumed (txid from the events) and live (from recv_finalize).
+        let (mut e, payjoin_tx_hex) = posted();
+        e.recv_cancel("s1").unwrap();
+        assert_eq!(
+            e.recv_classify("s1", &payjoin_tx_hex).unwrap().as_deref(),
+            Some("payjoin")
+        );
+        let mut e = contributed();
+        let signed = signed_own(&e);
+        e.recv_finalize("s1", &signed.to_string()).unwrap();
+        e.recv_cancel("s1").unwrap();
+        let payjoin_tx_hex = serialize_hex(&signed.extract_tx_unchecked_fee_rate());
+        assert_eq!(
+            e.recv_classify("s1", &payjoin_tx_hex).unwrap().as_deref(),
+            Some("payjoin")
+        );
+        // A tx spending no sender input does not close it.
+        assert!(e.recv_close("s1", &unrelated_hex()).is_err());
+        assert!(e.recv_close("s1", &payjoin_tx_hex).is_ok());
+    }
+
+    #[test]
+    fn finalize_refuses_an_unfinalized_own_input() {
+        let mut e = contributed();
+        let bare = e.recv_to_sign("s1").unwrap();
+        assert_eq!(
+            e.recv_finalize("s1", &bare).unwrap_err().kind(),
+            "invalid-psbt"
+        );
+        assert!(e.recv_to_sign("s1").is_ok());
     }
 }
