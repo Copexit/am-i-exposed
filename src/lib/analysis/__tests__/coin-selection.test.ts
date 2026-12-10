@@ -457,7 +457,7 @@ describe("adviseCoinSelection: Privacy first tiers", () => {
     // amount (230 vs 38 ms); with O(1) leaves it is about the same. A ratio to the median of the
     // other amounts holds under machine load (CI runners measured ~4x the fastest one).
     const others = ms.slice(0, -1).sort((x, y) => x - y);
-    expect(ms.at(-1)!).toBeLessThan(5 * (others[1] + others[2]) / 2 + 10);
+    expect(ms.at(-1)!).toBeLessThan(5 * (others[1]! + others[2]!) / 2 + 10);
   });
 });
 
