@@ -85,6 +85,23 @@ describe("useWalletAnalysis saved wallets", () => {
     expect((await loadSnapshot(KEY, ZPUB))!.infos.flatMap(i => i.txs)).toHaveLength(2);
   });
 
+  it("reset during the scan (the connect sheet dismissed at step 6) saves no snapshot", async () => {
+    // Hold the scan at the tip height lookup that comes right before the save
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const fetchMock = vi.fn(async () => { await gate; return new Response(String(chain.current.tip)); });
+    vi.stubGlobal("fetch", fetchMock);
+    const hook = renderHook(() => useWalletAnalysis());
+    let done!: Promise<void>;
+    act(() => { done = hook.result.current.analyze(ZPUB, undefined, undefined, { persist: true }); });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    act(() => { hook.result.current.reset(); });
+    release();
+    await act(async () => { await done; });
+    expect(hook.result.current.phase).toBe("idle");
+    expect(await loadSnapshot(KEY, ZPUB)).toBeNull();
+  });
+
   it("runs a full rescan automatically when the snapshot is older than 7 days", async () => {
     await scan();
     const snap = (await loadSnapshot(KEY, ZPUB))!;

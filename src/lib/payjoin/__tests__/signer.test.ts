@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from "vitest";
-import { getSigner, primeSigner, setSigner } from "../signer";
+import { getSigner, primeSigner, setSigner, storeSignerMemory } from "../signer";
 import { VAULT_KEY } from "@/lib/backup/wallet-vault";
 import v1Fixture from "@/lib/backup/__tests__/v1-vault.json";
 
@@ -26,5 +26,14 @@ describe("signer answers", () => {
     primeSigner("w3", "passport");
     expect(getSigner("w3")).toBe("passport");
     expect(localStorage.getItem("ami-signer-w3")).toBe("ledger");
+  });
+
+  it("storeSignerMemory (lock turned off) stores primed answers but never session-only ones", () => {
+    primeSigner("w4", "jade");
+    primeSigner("w5", "trezor", { session: true });
+    storeSignerMemory();
+    expect(localStorage.getItem("ami-signer-w4")).toBe("jade");
+    expect(localStorage.getItem("ami-signer-w5")).toBeNull();
+    expect(getSigner("w5")).toBe("trezor");
   });
 });

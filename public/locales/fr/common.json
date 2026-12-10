@@ -4568,5 +4568,7 @@
   "connect.storage.safariNote": "Safari supprime les données stockées de ce site après 7 jours sans visite. Pour garder ce portefeuille plus longtemps, utilisez l'app ou ajoutez ce site à l'écran d'accueil.",
   "connect.storage.save": "Enregistrer et synchroniser",
   "connect.storage.sync": "Synchroniser",
-  "connect.sync.title": "Synchronisation du portefeuille"
+  "connect.sync.title": "Synchronisation du portefeuille",
+  "connect.sync.locked": "Le verrou de portefeuilles a été verrouillé pendant le scan. Déverrouillez-le pour enregistrer ce portefeuille.",
+  "connect.sync.retry": "Réessayer"
 }

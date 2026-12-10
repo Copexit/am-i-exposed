@@ -208,6 +208,31 @@ describe("useScanner connect sheet", () => {
     expect(m.setHash).toHaveBeenCalledTimes(1);
   });
 
+  it("dismissed after its scan started over #tx=<txid>: the tx hash is restored and routed again (no skip)", () => {
+    writeHash(`tx=${TXID}`);
+    const { result } = renderHook(() => useScanner());
+    openSheet(`tx=${TXID}`);
+    act(() => { result.current.startWalletScan(ZPUB, CONNECT); });
+    m.skip.current = false; // consumed by the routing for the scan's own write
+    act(() => { result.current.closeConnect(); });
+    expect(window.location.hash).toBe(`#tx=${TXID}`);
+    expect(m.setHash).toHaveBeenLastCalledWith(`tx=${TXID}`, { replace: true });
+    // The tx result was reset by the scan: the routing analyzes it again
+    expect(m.skip.current).toBe(false);
+    expect(result.current.connect).toBeNull();
+  });
+
+  it("dismissed after its scan started on a fresh load: the hash is cleared (the routing resets)", () => {
+    const { result } = renderHook(() => useScanner());
+    openSheet("");
+    act(() => { result.current.startWalletScan(ZPUB, CONNECT); });
+    m.skip.current = false;
+    act(() => { result.current.closeConnect(); });
+    expect(window.location.hash).toBe("");
+    expect(m.skip.current).toBe(false);
+    expect(result.current.connect).toBeNull();
+  });
+
   it("a second #connect=<id> while open keeps the first return hash", () => {
     const { result } = renderHook(() => useScanner());
     openSheet(`tx=${TXID}`);

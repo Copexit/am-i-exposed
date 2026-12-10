@@ -4568,5 +4568,7 @@
   "connect.storage.safariNote": "Safari borra los datos guardados de este sitio tras 7 días sin visitarlo. Para conservar esta billetera más tiempo, usa la app o añade este sitio a la pantalla de inicio.",
   "connect.storage.save": "Guardar y sincronizar",
   "connect.storage.sync": "Sincronizar",
-  "connect.sync.title": "Sincronizando la billetera"
+  "connect.sync.title": "Sincronizando la billetera",
+  "connect.sync.locked": "El bloqueo de billeteras se activó durante el escaneo. Desbloquéalo para guardar esta billetera.",
+  "connect.sync.retry": "Reintentar"
 }

@@ -4568,5 +4568,7 @@
   "connect.storage.safariNote": "O Safari apaga os dados salvos deste site após 7 dias sem visita. Para manter esta carteira por mais tempo, use o app ou adicione este site à Tela de Início.",
   "connect.storage.save": "Salvar e sincronizar",
   "connect.storage.sync": "Sincronizar",
-  "connect.sync.title": "Sincronizando a carteira"
+  "connect.sync.title": "Sincronizando a carteira",
+  "connect.sync.locked": "O bloqueio de carteiras foi ativado durante o escaneamento. Desbloqueie-o para salvar esta carteira.",
+  "connect.sync.retry": "Tentar de novo"
 }

@@ -229,13 +229,15 @@ export default function ScannerPage() {
 
       {/* Keyed by device: the sheet reads it once, so #connect=a -> #connect=b remounts it.
           It stays open through the scan (startWalletScan's own hash write is skipped by the routing);
-          its end closes it with finishConnect, which keeps that hash. onClose (a dismissal) restores the hash it was opened over. */}
+          its end closes it with finishConnect, which keeps that hash. A dismissal stops a running scan
+          (wallet.reset, nothing written), then onClose restores the hash it was opened over. */}
       {connect && (
         <ConnectWalletSheet
           key={`connect:${connect.deviceId ?? ""}`}
           initialDevice={connect.deviceId}
           onClose={closeConnect}
           onFinish={finishConnect}
+          onCancelScan={wallet.reset}
           onStartScan={startWalletScan}
           wallet={wallet}
         />

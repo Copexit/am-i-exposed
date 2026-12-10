@@ -105,10 +105,13 @@ export function useScanner() {
   const [connect, setConnectState] = useState<ConnectState | null>(null);
   // Read by closeConnect, so a second close from a stale closure sees the sheet already closed
   const connectRef = useRef<ConnectState | null>(null);
+  /** The open sheet started a wallet scan: what it was opened over is gone (reset by the scan) */
+  const connectScannedRef = useRef(false);
   const setConnect = useCallback((next: ConnectState | null) => {
     // #connect=a -> #connect=b while open: still return to where the sheet was opened from
     const value = next && connectRef.current ? { ...next, returnHash: connectRef.current.returnHash } : next;
     connectRef.current = value;
+    if (!value) connectScannedRef.current = false;
     setConnectState(value);
   }, []);
 
@@ -121,11 +124,13 @@ export function useScanner() {
     { analyze, walletAnalyze: wallet.analyze, reset, walletReset: wallet.reset, isThirdPartyApi, setPendingXpub: askXpubFromLink, setPendingLocked, setSessionWalletGone, setConnect },
   );
 
-  // Back to the hash the sheet was opened over; a result shown there stays (no re-analysis)
+  // Back to the hash the sheet was opened over; a result shown there stays (no re-analysis).
+  // After the sheet's scan was cancelled that result is gone: the hash is routed again
+  // (a fresh load's "" resets, a #tx= is analyzed again).
   const closeConnect = useCallback(() => {
     const c = connectRef.current;
     if (!c) return;
-    if (c.returnHash && window.location.hash.slice(1) !== c.returnHash) skipNextHashChangeRef.current = true;
+    if (c.returnHash && !connectScannedRef.current && window.location.hash.slice(1) !== c.returnHash) skipNextHashChangeRef.current = true;
     setHash(c.returnHash, { replace: true });
     setConnect(null);
   }, [setConnect, skipNextHashChangeRef]);
@@ -188,6 +193,7 @@ export function useScanner() {
     // A wallet key never goes into the URL (history, session restore, a shared link): its placeholder does.
     // A session-only scan says so in the hash: Back re-scans it without saving
     const newHash = walletHash(input, !opts.persist);
+    if (connectRef.current) connectScannedRef.current = true;
     setSessionWalletGone(false);
     const oldHash = window.location.hash.slice(1);
     if (oldHash !== newHash) skipNextHashChangeRef.current = true;

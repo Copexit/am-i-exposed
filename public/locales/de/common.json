@@ -4562,5 +4562,7 @@
   "connect.storage.safariNote": "Safari löscht die gespeicherten Daten dieser Seite nach 7 Tagen ohne Besuch. Um diese Wallet länger zu behalten, nutze die App oder füge diese Seite zum Home-Bildschirm hinzu.",
   "connect.storage.save": "Speichern und synchronisieren",
   "connect.storage.sync": "Synchronisieren",
-  "connect.sync.title": "Wallet wird synchronisiert"
+  "connect.sync.title": "Wallet wird synchronisiert",
+  "connect.sync.locked": "Die Wallet-Sperre wurde während des Scans gesperrt. Entsperre sie, um diese Wallet zu speichern.",
+  "connect.sync.retry": "Erneut versuchen"
 }

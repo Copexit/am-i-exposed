@@ -4838,5 +4838,7 @@
   "connect.storage.safariNote": "Safari usuwa zapisane dane tej strony po 7 dniach bez wizyty. Aby dłużej zachować ten portfel, użyj aplikacji lub dodaj tę stronę do ekranu początkowego.",
   "connect.storage.save": "Zapisz i synchronizuj",
   "connect.storage.sync": "Synchronizuj",
-  "connect.sync.title": "Synchronizacja portfela"
+  "connect.sync.title": "Synchronizacja portfela",
+  "connect.sync.locked": "Blokada portfeli została włączona podczas skanowania. Odblokuj ją, aby zapisać ten portfel.",
+  "connect.sync.retry": "Spróbuj ponownie"
 }

@@ -4562,5 +4562,7 @@
   "connect.storage.safariNote": "Safari deletes this site's stored data after 7 days without a visit. To keep this wallet longer, use the app or add this site to the Home Screen.",
   "connect.storage.save": "Save and sync",
   "connect.storage.sync": "Sync",
-  "connect.sync.title": "Syncing the wallet"
+  "connect.sync.title": "Syncing the wallet",
+  "connect.sync.locked": "The wallet lock was locked during the scan. Unlock it to save this wallet.",
+  "connect.sync.retry": "Try again"
 }

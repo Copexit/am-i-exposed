@@ -30,7 +30,7 @@ import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
 import { rememberedFingerprint } from "@/components/wallet/sign/build";
 import { forgetFingerprint } from "@/lib/wallet/fingerprint-memory";
 import { bookmarkStore } from "@/hooks/useBookmarks";
-import { lockNow, vaultEntry, vaultStore } from "@/hooks/walletVault";
+import { disableLock, enableLock, lockNow, vaultEntry, vaultStore } from "@/hooks/walletVault";
 import { placeholderFor } from "@/lib/backup/wallet-vault";
 
 // PBKDF2 at 600k iterations when the storage step turns the lock on
@@ -71,14 +71,15 @@ const COMPLETE: Partial<ConnectWallet> = {
 function open(initialDevice: string | null = null) {
   const onClose = vi.fn();
   const onFinish = vi.fn();
+  const onCancelScan = vi.fn();
   const onStartScan = vi.fn();
   const view = (wallet: ConnectWallet) => (
-    <ConnectWalletSheet initialDevice={initialDevice} onClose={onClose} onFinish={onFinish} onStartScan={onStartScan} wallet={wallet} />
+    <ConnectWalletSheet initialDevice={initialDevice} onClose={onClose} onFinish={onFinish} onCancelScan={onCancelScan} onStartScan={onStartScan} wallet={wallet} />
   );
   const r = render(view(IDLE));
   /** The page's wallet scan moves on: the sheet watches its phase */
   const setWallet = (w: Partial<ConnectWallet>) => r.rerender(view({ ...IDLE, ...w }));
-  return { onClose, onFinish, onStartScan, setWallet };
+  return { onClose, onFinish, onCancelScan, onStartScan, setWallet };
 }
 
 /** Steps 3 and 4 with a typed fingerprint (or Skip), up to the storage step */
@@ -401,5 +402,70 @@ describe("ConnectWalletSheet", () => {
     setWallet(COMPLETE);
     expect(onFinish).not.toHaveBeenCalled();
     expect(bookmarkStore.getSnapshot()).toEqual([]);
+  });
+
+  it("session only with the lock on writes nothing; turning the lock off later stores no ami-signer-* for it", async () => {
+    expect(await enableLock("correct horse")).toBe(true);
+    const { onStartScan, setWallet, onFinish } = open("trezor");
+    paste(ZPUB);
+    await toStorage("deadbeef");
+    expect(screen.getByText("Saved under your wallet lock.")).toBeTruthy();
+    await sessionOnly();
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledWith(ZPUB, { persist: false, acknowledged: true, source: "connect" }));
+    await scan(onStartScan, setWallet, COMPLETE);
+    await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1));
+    expect(bookmarkStore.getSnapshot()).toEqual([]);
+    expect(vaultEntry(placeholderFor(ZPUB))).toBeNull();
+    expect(storedKeys()).toEqual([]);
+    expect(getSigner(ZPUB_ID)).toBe("trezor");
+    expect(await disableLock("correct horse")).toBe(true);
+    expect(storedKeys()).toEqual([]);
+  });
+
+  it("dismissed at step 6: the scan is cancelled and nothing is written, even if it completes meanwhile", async () => {
+    const { onStartScan, setWallet, onFinish, onClose, onCancelScan } = open("trezor");
+    paste(ZPUB);
+    await toStorage("deadbeef");
+    await rememberClear("Savings");
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledTimes(1));
+    setWallet({ phase: "fetching" });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onCancelScan).toHaveBeenCalledTimes(1);
+    setWallet(COMPLETE);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(bookmarkStore.getSnapshot()).toEqual([]);
+    expect(storedKeys()).toEqual([]);
+    expect(getSigner(ZPUB_ID)).toBeNull();
+  });
+
+  it("dismissed before the scan starts: no cancel, just the close", async () => {
+    const { onClose, onCancelScan } = open("xpub");
+    paste(ZPUB);
+    await toStorage(null);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onCancelScan).not.toHaveBeenCalled();
+  });
+
+  it("Lock now during the scan: the save at completion is refused, the sheet stays open with an alert, unlocking saves and closes", async () => {
+    const { onStartScan, setWallet, onFinish } = open("trezor");
+    paste(ZPUB);
+    await toStorage("deadbeef");
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse" } });
+    fireEvent.change(screen.getByLabelText("Repeat the password"), { target: { value: "correct horse" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and sync" }));
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledTimes(1), { timeout: 20_000 });
+    setWallet({ phase: "fetching" });
+    lockNow();
+    setWallet(COMPLETE);
+    expect((await screen.findByText("The wallet lock was locked during the scan. Unlock it to save this wallet.")).getAttribute("role")).toBe("alert");
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(bookmarkStore.getSnapshot()).toEqual([]);
+    fireEvent.change(screen.getByTestId("unlock-wallets-password"), { target: { value: "correct horse" } });
+    fireEvent.click(screen.getByTestId("unlock-wallets-submit"));
+    await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1), { timeout: 20_000 });
+    expect(bookmarkStore.getSnapshot()).toEqual([expect.objectContaining({ input: placeholderFor(ZPUB), locked: true })]);
+    await waitFor(() => expect(vaultEntry(placeholderFor(ZPUB))).toMatchObject({ input: ZPUB, fingerprint: "deadbeef", signer: "trezor" }));
   });
 });

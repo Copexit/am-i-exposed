@@ -59,7 +59,7 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
     if (busy || !ready) return;
     setBusy(true);
     setError(null);
-    const label = name.trim();
+    const label = remember ? name.trim() : "";
     try {
       if (newLock && !(await enableLock(pw))) throw new Error("enableLock");
       if (askUnlock) await unlock(pw);
@@ -80,13 +80,17 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
 
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void submit(); }} aria-busy={busy}>
-      <label className="block space-y-1">
-        <span className="text-[13px] text-muted">{t("connect.storage.name", { defaultValue: "Name (optional)" })}</span>
-        <input type="text" value={name} maxLength={40} onChange={(e) => setName(e.target.value.slice(0, 40))}
-          placeholder={t("connect.storage.namePlaceholder", { defaultValue: "My Coldcard" })} className={`${inputClass} min-h-[44px]`} />
-      </label>
+      {/* A name is kept only with a remembered wallet */}
+      {remember && (
+        <label className="block space-y-1">
+          <span className="text-[13px] text-muted">{t("connect.storage.name", { defaultValue: "Name (optional)" })}</span>
+          <input type="text" value={name} maxLength={40} onChange={(e) => setName(e.target.value.slice(0, 40))}
+            placeholder={t("connect.storage.namePlaceholder", { defaultValue: "My Coldcard" })} className={`${inputClass} min-h-[44px]`} />
+        </label>
+      )}
 
-      <div role="radiogroup" className="space-y-2">
+      <span id={`${id}-group`} className="sr-only">{t("connect.storage.title", { defaultValue: "Keep this wallet?" })}</span>
+      <div role="radiogroup" aria-labelledby={`${id}-group`} className="space-y-2">
         <div className={card(remember)}>
           <label className={radioRow}>
             <input type="radio" name={`${id}-kind`} checked={remember} onChange={() => setKind("remember")} className="accent-bitcoin w-4 h-4" />
@@ -122,7 +126,7 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
                   {(lock.on || encrypt) ? (
                     <p className={note}>{t("connect.storage.encryptedNote", { defaultValue: "Encrypted with your password. While unlocked, the key stays in this tab's memory and cannot be copied out, but code running on this page can still use it. Reloading the page locks it again." })}</p>
                   ) : (
-                    <p className="text-[13px] text-faint leading-relaxed">{t("connect.storage.clearWarning", { defaultValue: "Anyone using this browser profile can open this wallet and see its addresses and balance." })}</p>
+                    <p className={note}>{t("connect.storage.clearWarning", { defaultValue: "Anyone using this browser profile can open this wallet and see its addresses and balance." })}</p>
                   )}
                 </>
               ) : (

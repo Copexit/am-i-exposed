@@ -15,6 +15,8 @@ export type SignerDevice = (typeof SIGNER_DEVICES)[number];
 export const SIGNER_PREFIX = "ami-signer-";
 const key = (walletId: string) => SIGNER_PREFIX + walletId;
 const memory = new Map<string, SignerDevice>();
+/** Answers for "Only this session" wallets: never written to storage, not even when the lock is turned off */
+const sessionOnly = new Set<string>();
 
 export function getSigner(walletId: string): SignerDevice | null {
   const m = memory.get(walletId);
@@ -27,19 +29,25 @@ export function getSigner(walletId: string): SignerDevice | null {
   }
 }
 
-/** Memory only (the vault's answers at unlock, keys moved out of storage by the lock). */
-export function primeSigner(walletId: string, d: SignerDevice): void {
+/**
+ * Memory only (the vault's answers at unlock, keys moved out of storage by the lock).
+ * `session`: a session-only wallet's answer, which storeSignerMemory never stores.
+ */
+export function primeSigner(walletId: string, d: SignerDevice, { session = false }: { session?: boolean } = {}): void {
   memory.set(walletId, d);
+  if (session) sessionOnly.add(walletId);
+  else sessionOnly.delete(walletId);
 }
 
-/** Lock turned off: every answer kept in memory goes back to storage (bare xpubs without a vault entry included). */
+/** Lock turned off: every answer kept in memory goes back to storage (bare xpubs without a vault entry included), session-only ones excepted. */
 export function storeSignerMemory(): void {
-  for (const [id, d] of [...memory]) setSigner(id, d);
+  for (const [id, d] of [...memory]) if (!sessionOnly.has(id)) setSigner(id, d);
 }
 
 export function setSigner(walletId: string, d: SignerDevice): void {
   if (isLockOn()) return primeSigner(walletId, d);
   memory.delete(walletId);
+  sessionOnly.delete(walletId);
   try { storage.setItem(key(walletId), d); } catch { /* storage off: asked again next time */ }
 }
 
