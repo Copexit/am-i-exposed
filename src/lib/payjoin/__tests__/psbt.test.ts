@@ -31,12 +31,12 @@ function wallet(type: ScriptType): WalletKey {
   return walletKey(WRAP[type](`[${FP}/${PURPOSE[type]}h/1h/0h]${tpub}`), type);
 }
 
-function funding(address: string, value: number, salt: number) {
-  const tx = new btc.Transaction({ allowUnknownInputs: true });
+function funding(address: string, value: number, salt: number, version = 2) {
+  const tx = new btc.Transaction({ allowUnknownInputs: true, version, allowUnknownVersion: true });
   tx.addOutputAddress(address, BigInt(value), NET);
   tx.addInput({ txid: new Uint8Array(32).fill(salt), index: 0, finalScriptSig: new Uint8Array([0x51]) });
   const raw = tx.toBytes(true, false);
-  return { txid: btc.Transaction.fromRaw(raw, { allowUnknownInputs: true }).id, hex: bytesToHex(raw) };
+  return { txid: btc.Transaction.fromRaw(raw, { allowUnknownInputs: true, allowUnknownVersion: true }).id, hex: bytesToHex(raw) };
 }
 
 function scriptOf(key: WalletKey, chain: 0 | 1, index: number) {
@@ -49,9 +49,9 @@ function scriptOf(key: WalletKey, chain: 0 | 1, index: number) {
   }
 }
 
-function coin(key: WalletKey, chain: 0 | 1, index: number, value: number, salt: number): DraftCoin {
+function coin(key: WalletKey, chain: 0 | 1, index: number, value: number, salt: number, version?: number): DraftCoin {
   const address = scriptOf(key, chain, index).address!;
-  const f = funding(address, value, salt);
+  const f = funding(address, value, salt, version);
   return { txid: f.txid, vout: 0, value, address, chain, index, prevTxHex: f.hex };
 }
 
@@ -69,13 +69,13 @@ const CHANGE_INDEX = 3;
 const R_VALUE = 30_000;
 const CONTRIBUTION = 150;
 
-interface Opts { nOwn?: 1 | 2; rType?: "p2wpkh" | "p2tr"; ownUtxo?: boolean; recipientFinal?: boolean; rSighash?: number }
+interface Opts { nOwn?: 1 | 2; rType?: "p2wpkh" | "p2tr"; ownUtxo?: boolean; recipientFinal?: boolean; rSighash?: number; prevVersion?: number }
 
 /** A sender wallet's signed Original and a recipient's proposal (one recipient input at index 1, payment +R, change -contribution). */
 function scenario(type: ScriptType, opts: Opts = {}) {
   const { nOwn = 1, rType = "p2wpkh", ownUtxo = true, recipientFinal = true } = opts;
   const key = wallet(type);
-  const coins = nOwn === 2 ? [coin(key, 0, 0, 60_000, 1), coin(key, 1, 2, 50_000, 2)] : [coin(key, 0, 0, 110_000, 1)];
+  const coins = nOwn === 2 ? [coin(key, 0, 0, 60_000, 1), coin(key, 1, 2, 50_000, 2)] : [coin(key, 0, 0, 110_000, 1, opts.prevVersion)];
   const { psbt, draft } = buildPsbt({ key, coins, recipient: RECIPIENT, amount: 80_000, change: { value: 28_000, index: CHANGE_INDEX }, fee: 2_000, lockTime: 200_000, random: () => 0 });
   const unsignedB64 = toBase64(psbt);
   const signed = btc.Transaction.fromPSBT(psbt);
@@ -234,6 +234,16 @@ describe("rebuildMetadata", () => {
   it("restores own UTXO data when the proposal has none", () => {
     const s = scenario("p2wpkh", { ownUtxo: false });
     expect(signRebuilt(s).n).toBe(1);
+  });
+
+  it("p2tr: an own input carrying a previous tx of non-standard version (added by the recipient) is rebuilt, not refused", () => {
+    // Taproot coins are built without the previous tx, so its version is never checked at build
+    const s = scenario("p2tr", { prevVersion: 4 });
+    const withPrev = rawEdit(s.proposal, r => {
+      r.inputs[0]!.nonWitnessUtxo = btc.RawTx.decode(hexToBytes(s.coins[0]!.prevTxHex!)) as unknown as typeof r.inputs[number]["nonWitnessUtxo"];
+    });
+    const t = fromB64(rebuildMetadata(withPrev, s.key, s.own, CHANGE_INDEX, s.prevTxHex));
+    expect(t.sign(SIGNER)).toBe(1);
   });
 
   it("drops fields a recipient planted on own inputs and outputs", () => {

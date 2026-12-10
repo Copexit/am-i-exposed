@@ -228,7 +228,7 @@ export async function startReceive(
 }
 
 /** Stop from the UI: the machine decides (the Original goes out when one is held); the runner wakes to act on it. */
-export async function stopReceive(id: string, deps: ReceiveDeps): Promise<ReceiveRecord | null> {
+export async function stopReceive(id: string, deps: Pick<ReceiveDeps, "store" | "onChange" | "now">): Promise<ReceiveRecord | null> {
   const r = await commit(deps, id, null, { t: "stop" }, deps.now());
   // A long poll or post in flight is cut: nothing more leaves after a Stop
   inflight.get(id)?.abort();

@@ -4,8 +4,9 @@
  * localStorage lease { tab, until } refreshed every 10 s that expires after 30 s.
  * BroadcastChannel "aie-payjoin" carries the holder's state and the other tabs' actions.
  */
-import type { PayjoinLock } from "./store";
+import type { PayjoinLock, ReceiveLock } from "./store";
 import type { PjScreen } from "./machine";
+import type { RxScreen } from "./receive/machine";
 
 export const LEASE_REFRESH_MS = 10_000;
 export const LEASE_TTL_MS = 30_000;
@@ -87,6 +88,8 @@ export async function acquireLease(id: string, onLost: () => void): Promise<Leas
 
 export type ChannelMsg =
   | { type: "state"; id: string; lock: PayjoinLock; screen: PjScreen }
+  /** A receive session's stored state (any tab may write it: the newest updatedAt wins) */
+  | { type: "rx-state"; id: string; lock: ReceiveLock; screen: RxScreen }
   | { type: "removed"; id: string }
   /** A tab wrote to the session: the holder runs its next cycle now */
   | { type: "wake"; id: string };

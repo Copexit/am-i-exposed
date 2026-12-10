@@ -6,10 +6,23 @@ import { createElement, useEffect, type ReactNode } from "react";
 import * as btc from "@scure/btc-signer";
 import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
 import { deleteIdb, PAYJOIN_USED_KEY } from "@/lib/platform";
-import { payjoinStore, StoreUnavailable, type PayjoinLock, type PayjoinProgress, type PayjoinStore } from "@/lib/payjoin/store";
+import { payjoinStore, StoreUnavailable, type PayjoinLock, type PayjoinProgress, type PayjoinStore, type ReceiveLock, type ReceiveProgress } from "@/lib/payjoin/store";
 import type { ChannelMsg } from "@/lib/payjoin/lease";
 import { createFakeEngine } from "@/lib/payjoin/__tests__/fake-engine";
-import { PayjoinSessionsProvider, usePayjoinSessions, type ProviderDeps } from "../usePayjoinSessions";
+import { createFakeReceiveEngine } from "@/lib/payjoin/receive/__tests__/fake-receive-engine";
+import type { ReceiveDeps } from "@/lib/payjoin/receive/runner";
+import { RELAYS } from "@/lib/payjoin/relays";
+import type { WalletKey } from "@/lib/wallet/psbt-builder";
+import {
+  PayjoinSessionsProvider, receiveBroadcastResult, registerReceiveWallet, showingReceive, usePayjoinSessions, type ProviderDeps,
+} from "../usePayjoinSessions";
+
+/** Set by a test: replaces runReceive (the real one otherwise) to play the runner's writes. */
+const rx = vi.hoisted(() => ({ fake: null as null | ((id: string, deps: ReceiveDeps, signal: AbortSignal) => Promise<void>) }));
+vi.mock("@/lib/payjoin/receive/runner", async (orig) => {
+  const m = await orig<typeof import("@/lib/payjoin/receive/runner")>();
+  return { ...m, runReceive: (id: string, deps: ReceiveDeps, signal: AbortSignal) => (rx.fake ?? m.runReceive)(id, deps, signal) };
+});
 
 const T0 = Date.now();
 function session(id = "s1"): { lock: PayjoinLock; progress: PayjoinProgress } {
@@ -33,10 +46,33 @@ function parkedEngine() {
   return { resume, engine: createFakeEngine({ resume, nextRequest: () => new Promise(() => {}) }) };
 }
 
+const RX_ADDRESS = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+function receiveRec(id = "r1", over: Partial<ReceiveLock> = {}): { lock: ReceiveLock; progress: ReceiveProgress } {
+  return {
+    lock: {
+      role: "receive", id, network: "mainnet", walletId: "w1", address: RX_ADDRESS, directory: RELAYS[0]!,
+      uri: `bitcoin:${RX_ADDRESS}?pj=${RELAYS[0]}/M`, mailboxHash: "ab".repeat(32), state: "open", keySource: "bundled",
+      createdAt: T0 + 1, expiresAt: T0 + 86_400_000, updatedAt: T0, ...over,
+    },
+    progress: { id, events: ["created"], engineVersion: "1" },
+  };
+}
+
+/** A receive engine whose relay request never comes back: the runner stays parked in its first poll. */
+function parkedRx() {
+  const recvResume = vi.fn(async (_id: string, _events: string[]) => ({ state: "polling" as const, fallbackTxHex: null }));
+  return { recvResume, engine: createFakeReceiveEngine({ recvResume, recvNextRequest: () => new Promise(() => {}) }) };
+}
+
+/** Parks until the run is aborted (provider unmounted). */
+const untilAborted = (signal: AbortSignal) => new Promise<void>((r) => signal.addEventListener("abort", () => r(), { once: true }));
+
 function deps(over: Partial<ProviderDeps> = {}): Partial<ProviderDeps> {
   return {
     store: payjoinStore(),
     loadEngine: async () => parkedEngine().engine,
+    loadReceiveEngine: async () => parkedRx().engine,
+    addressTxs: async () => [],
     outspends: async () => [{ spent: false }],
     txStatus: async () => "not-found",
     relayPost: async () => ({ status: 200, bodyB64: "" }),
@@ -65,7 +101,10 @@ beforeEach(async () => {
   localStorage.clear();
   await deleteIdb("aie-payjoin");
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  rx.fake = null;
+});
 
 describe("usePayjoinSessions", () => {
   it("never used Payjoin (no flag): the store is not opened and nothing reads as untracked, even when it is broken", async () => {
@@ -314,6 +353,115 @@ describe("usePayjoinSessions", () => {
       await waitFor(() => expect(r2.result.current.sessions).toHaveLength(1));
       await act(async () => { got = await r2.result.current.chainCheck("s1"); });
       expect(got).toBe("error");
+    });
+  });
+
+  describe("receive sessions", () => {
+    it("a stored receive record resumes at start-up and its runner starts, once however often the store is read", async () => {
+      await payjoinStore().createReceive(receiveRec());
+      const p = parkedRx();
+      const loadReceiveEngine = vi.fn(async () => p.engine);
+      const d = deps({ loadReceiveEngine });
+      const a = renderHook(() => usePayjoinSessions(), { wrapper: wrap(d) });
+      // A second provider in the same tab (double mount): no second runner
+      const b = renderHook(() => usePayjoinSessions(), { wrapper: wrap(d) });
+      await waitFor(() => expect(a.result.current.receives).toHaveLength(1));
+      expect(a.result.current.receives[0]!.screen).toBe("connecting");
+      expect(a.result.current.sessions).toEqual([]);
+      expect(a.result.current.openCount).toBe(1);
+      await waitFor(() => expect(p.recvResume).toHaveBeenCalledWith("r1", ["created"]));
+      await waitFor(() => expect(b.result.current.receives).toHaveLength(1));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(p.recvResume).toHaveBeenCalledTimes(1);
+    });
+
+    it("one send and one receive count as two", async () => {
+      await payjoinStore().create(session());
+      await payjoinStore().createReceive(receiveRec());
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps()) });
+      await waitFor(() => expect(result.current.openCount).toBe(2));
+      expect(result.current.sessions.map((s) => s.lock.id)).toEqual(["s1"]);
+      expect(result.current.receives.map((r) => r.lock.id)).toEqual(["r1"]);
+    });
+
+    it("entering sign with its receive screen closed asks for the OS notification; with the screen up it does not", async () => {
+      rx.fake = async (id, d, signal) => {
+        const { loadReceive } = await import("@/lib/payjoin/receive/runner");
+        const r = (await loadReceive(d.store, id))!;
+        d.onChange?.({ ...r, lock: { ...r.lock, state: "sign", updatedAt: r.lock.updatedAt + 1 } });
+        await untilAborted(signal);
+      };
+      // Their own ids: a lease an earlier test's runner still holds cannot hold them up
+      await payjoinStore().createReceive(receiveRec("r3", { state: "contribute" }));
+      await payjoinStore().createReceive(receiveRec("r4", { state: "contribute", address: "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3" }));
+      const off = showingReceive("r4");
+      const notifySignatureNeeded = vi.fn();
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ notifySignatureNeeded })) });
+      await waitFor(() => expect(result.current.receives.map((r) => r.screen)).toEqual(["sign", "sign"]));
+      expect(notifySignatureNeeded).toHaveBeenCalledTimes(1);
+      off();
+    });
+
+    it("keeps the record with the highest updatedAt when changes cross", async () => {
+      rx.fake = async (id, d, signal) => {
+        const { loadReceive } = await import("@/lib/payjoin/receive/runner");
+        const r = (await loadReceive(d.store, id))!;
+        d.onChange?.({ ...r, lock: { ...r.lock, state: "sign", updatedAt: r.lock.updatedAt + 2 } });
+        d.onChange?.({ ...r, lock: { ...r.lock, state: "contribute", updatedAt: r.lock.updatedAt + 1 } });
+        await untilAborted(signal);
+      };
+      await payjoinStore().createReceive(receiveRec("r5", { state: "contribute" }));
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps()) });
+      await waitFor(() => expect(result.current.receives[0]?.screen).toBe("sign"));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(result.current.receives[0]!.screen).toBe("sign");
+    });
+
+    it("stopReceive: the machine's write is stored and shown", async () => {
+      await payjoinStore().createReceive(receiveRec());
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps()) });
+      await waitFor(() => expect(result.current.receives).toHaveLength(1));
+      await act(() => result.current.stopReceive("r1"));
+      expect((await payjoinStore().openReceive()).records[0]!.lock).toMatchObject({ state: "ended", endKind: "stopped" });
+      await waitFor(() => expect(result.current.receives[0]!.screen).toBe("ended"));
+    });
+
+    it("an outcome marked seen leaves the store and stays listed, closed", async () => {
+      await payjoinStore().createReceive(receiveRec("r1", { state: "received-plain", paidBy: "c".repeat(64) }));
+      const loadReceiveEngine = vi.fn(async () => parkedRx().engine);
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ loadReceiveEngine })) });
+      await waitFor(() => expect(result.current.receives).toHaveLength(1));
+      expect(result.current.openCount).toBe(1);
+      // Terminal: nothing to run
+      expect(loadReceiveEngine).not.toHaveBeenCalled();
+      await act(() => result.current.markReceiveSeen("r1"));
+      expect((await payjoinStore().openReceive()).records).toEqual([]);
+      expect(result.current.receives[0]!.lock.seenAt).toBeDefined();
+      expect(result.current.openCount).toBe(0);
+    });
+
+    it("receiveGap refreshes the registered wallet (null when it is not loaded)", async () => {
+      const refresh = vi.fn(async () => ({ utxos: [], infos: [], key: {} as WalletKey, frozen: new Set<string>() }));
+      const off = registerReceiveWallet("w1", refresh);
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps()) });
+      let got: Awaited<ReturnType<typeof result.current.receiveGap>> = null;
+      await act(async () => { got = await result.current.receiveGap("w1", "signet"); });
+      expect(got).toEqual({ run: 0, warn: false });
+      expect(refresh).toHaveBeenCalledWith("signet");
+      off();
+      await act(async () => { got = await result.current.receiveGap("w1", "signet"); });
+      expect(got).toBeNull();
+    });
+
+    it("a broadcast the node already has counts as accepted", () => {
+      const rejected = (message: string) => ({ kind: "rejected" as const, code: -26, message, reason: "policy" as const });
+      expect(receiveBroadcastResult({ kind: "sent", txid: "a", mismatch: false })).toBe("ok");
+      expect(receiveBroadcastResult({ kind: "already-confirmed", txid: "a" })).toBe("ok");
+      expect(receiveBroadcastResult(rejected("txn-already-in-mempool"))).toBe("ok");
+      expect(receiveBroadcastResult(rejected("txn-already-known"))).toBe("ok");
+      expect(receiveBroadcastResult(rejected("Transaction already in mempool"))).toBe("ok");
+      expect(receiveBroadcastResult(rejected("bad-txns-inputs-missingorspent"))).toBe("rejected");
+      expect(receiveBroadcastResult({ kind: "unknown" })).toBe("error");
     });
   });
 });

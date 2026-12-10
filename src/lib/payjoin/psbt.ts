@@ -55,7 +55,8 @@ export function prevoutOf(i: TxIn): Prevout | null {
  */
 export function checkedPrevout(i: TxIn): Prevout | null {
   if (!i.nonWitnessUtxo) return prevoutOf(i);
-  const ptx = btc.Transaction.fromRaw(btc.RawTx.encode(i.nonWitnessUtxo), RAW_OPTS);
+  // Any version: a coin funded by a non-standard-version tx is still spendable and its txid verifiable
+  const ptx = btc.Transaction.fromRaw(btc.RawTx.encode(i.nonWitnessUtxo), { ...RAW_OPTS, allowUnknownVersion: true });
   const o = ptx.id === bytesToHex(i.txid!) && i.index! < ptx.outputsLength ? ptx.getOutput(i.index!) : null;
   if (!o) throw new Error(`nonWitnessUtxo of ${outpointOf(i)} is not its previous transaction`);
   const prev = { script: o.script!, amount: o.amount! };
