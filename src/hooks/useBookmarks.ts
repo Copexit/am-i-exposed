@@ -9,6 +9,7 @@ import type { SavedGraph } from "@/lib/graph/saved-graph-types";
 import { parseXpub } from "@/lib/bitcoin/descriptor";
 import { downloadJson } from "@/lib/download";
 import { isLockOn, isPlaceholder, placeholderFor } from "@/lib/backup/wallet-vault";
+import { forgetFingerprint } from "@/lib/wallet/fingerprint-memory";
 
 export interface Bookmark {
   /** txid, address, or (type "wallet") the raw xpub/descriptor, stored only after an explicit opt-in */
@@ -140,6 +141,11 @@ export function bookmarkFingerprint(input: string): string | null {
 }
 
 /** Keeps a master fingerprint on the wallet bookmark of `input`; false when there is no such bookmark. */
+/** A removed wallet bookmark takes its remembered fingerprint's fallback entry with it. */
+export function forgetWalletFingerprints(removed: readonly Bookmark[]): void {
+  for (const b of removed) if (b.type === "wallet") forgetFingerprint(b.input);
+}
+
 export function setBookmarkFingerprint(input: string, fingerprint: string): boolean {
   const existing = store.getSnapshot();
   if (!existing.some((b) => b.type === "wallet" && matchesInput(b, input))) return false;
@@ -166,9 +172,7 @@ export function useBookmarks() {
       const existing = store.getSnapshot();
       // Remove duplicate if exists
       const filtered = existing.filter((b) => b.input !== bookmark.input);
-      // A re-save keeps the wallet's remembered master fingerprint
-      const fingerprint = bookmark.fingerprint ?? existing.find((b) => b.input === bookmark.input)?.fingerprint;
-      const updated = [{ ...bookmark, ...(fingerprint ? { fingerprint } : {}), savedAt: Date.now() }, ...filtered];
+      const updated = [{ ...bookmark, savedAt: Date.now() }, ...filtered];
       store.set(updated);
     },
     [],
@@ -177,7 +181,7 @@ export function useBookmarks() {
   const removeBookmark = useCallback((input: string) => {
     const existing = store.getSnapshot();
     const updated = existing.filter((b) => !matchesInput(b, input));
-    store.set(updated);
+    if (store.set(updated)) forgetWalletFingerprints(existing.filter((b) => matchesInput(b, input)));
   }, []);
 
   const updateLabel = useCallback((input: string, label: string) => {
@@ -189,11 +193,13 @@ export function useBookmarks() {
   }, []);
 
   const clearBookmarks = useCallback(() => {
+    forgetWalletFingerprints(store.getSnapshot());
     store.remove();
   }, []);
 
   const removeWalletBookmarks = useCallback(() => {
-    store.set(store.getSnapshot().filter((b) => b.type !== "wallet"));
+    const existing = store.getSnapshot();
+    if (store.set(existing.filter((b) => b.type !== "wallet"))) forgetWalletFingerprints(existing);
   }, []);
 
   /**

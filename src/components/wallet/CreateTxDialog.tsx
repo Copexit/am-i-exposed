@@ -101,6 +101,7 @@ export function CreateTxDialog({ plan, recipient, amount, query, scriptType, inf
     setError(null);
     try {
       setBuilt(await buildFromPlan({ plan, recipient, amount, key, fingerprint: origin.fingerprint, accountPath: origin.accountPath, infos, config, reserved: sessionReserved }));
+      origin.remember();
       setStep("sign");
     } catch (e) {
       setError(buildErrorText(e, t));

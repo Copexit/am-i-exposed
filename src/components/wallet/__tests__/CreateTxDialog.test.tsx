@@ -43,9 +43,15 @@ vi.mock("@/hooks/useWalletAnalysis", () => ({ fetchTipHeight: async () => 250_00
 const pjSessions = vi.hoisted(() => ({ list: [] as { lock: Record<string, unknown>; screen: string }[] }));
 vi.mock("@/hooks/usePayjoinSessions", () => ({ usePayjoinSessions: () => ({ sessions: pjSessions.list }) }));
 
-import { CreateTxDialog } from "../CreateTxDialog";
+/** The wallet lock's state, as fingerprint-memory and the bookmarks see it */
+const lock = vi.hoisted(() => ({ on: false }));
+vi.mock("@/lib/backup/wallet-vault", async (orig) => ({ ...(await orig<typeof import("@/lib/backup/wallet-vault")>()), isLockOn: () => lock.on }));
 
-afterEach(() => { cleanup(); localStorage.clear(); });
+import { CreateTxDialog } from "../CreateTxDialog";
+import { placeholderFor } from "@/lib/backup/wallet-vault";
+import { fingerprintStorageKey, forgetFingerprint } from "@/lib/wallet/fingerprint-memory";
+
+afterEach(() => { cleanup(); localStorage.clear(); forgetFingerprint(TPUB); lock.on = false; });
 
 const RECIPIENT = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
 const plan = {
@@ -182,11 +188,22 @@ describe("CreateTxDialog", () => {
     expect((screen.getByTestId("create-tx-build") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("remembers a bare xpub's fingerprint under a hash of the key, and prefills it read-only next time", async () => {
+  /** Fingerprint of every input's BIP32 derivation in an exported PSBT */
+  const derivationFps = (b64: string) => {
+    const tx = btc.Transaction.fromPSBT(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
+    return Array.from({ length: tx.inputsLength }, (_, i) => tx.getInput(i).bip32Derivation!.map(([, d]) => d.fingerprint)).flat();
+  };
+
+  it("remembers a bare xpub's fingerprint under a hash only once the PSBT is built, and uses it next time", async () => {
     open(TPUB);
     fireEvent.change(screen.getByTestId("create-tx-fingerprint"), { target: { value: FP.toUpperCase() } });
+    // Not on each keystroke
+    expect(Object.keys(localStorage)).toEqual([]);
+    await clickBuild();
+    await screen.findByTestId("psbt-tab-copy");
     const keys = Object.keys(localStorage);
-    expect(keys).toEqual([expect.stringMatching(/^ami-fingerprint-[0-9a-f]{16}$/)]);
+    expect(keys).toEqual([fingerprintStorageKey(TPUB)]);
+    expect(keys[0]).toMatch(/^ami-fingerprint-[0-9a-f]{16}$/);
     // Never the raw xpub, as key or value
     expect(keys.some(k => k.includes(TPUB) || localStorage.getItem(k)!.includes(TPUB))).toBe(false);
     expect(localStorage.getItem(keys[0]!)).toBe(FP);
@@ -194,15 +211,44 @@ describe("CreateTxDialog", () => {
     open(TPUB);
     expect(screen.queryByTestId("create-tx-fingerprint")).toBeNull();
     expect(screen.getByTestId("create-tx-fingerprint-known").textContent).toBe(FP);
-    await waitFor(() => expect((screen.getByTestId("create-tx-build") as HTMLButtonElement).disabled).toBe(false));
+    // The built PSBT carries the remembered fingerprint
+    expect(derivationFps(await buildAndCopy())).toEqual([parseInt(FP, 16)]);
   });
 
-  it("keeps the fingerprint on the wallet bookmark when one exists", async () => {
+  it("a descriptor's fingerprint wins over one remembered for the same xpub", () => {
+    const desc = `wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`;
+    localStorage.setItem(fingerprintStorageKey(TPUB), "deadbeef");
+    localStorage.setItem(fingerprintStorageKey(desc), "deadbeef");
+    open(desc);
+    expect(screen.getByTestId("create-tx-fingerprint-known").textContent).toBe(FP);
+  });
+
+  it("keeps the fingerprint on the wallet bookmark when one exists, and drops the fallback entry", async () => {
     const bookmark = { input: TPUB, type: "wallet", grade: "B", score: 70, savedAt: 1, scriptType: "p2wpkh", network: "signet" };
     localStorage.setItem("bookmarks", JSON.stringify([bookmark]));
+    localStorage.setItem(fingerprintStorageKey(TPUB), "deadbeef");
+    open(TPUB);
+    fireEvent.click(screen.getByTestId("create-tx-fingerprint-edit"));
+    fireEvent.change(screen.getByTestId("create-tx-fingerprint"), { target: { value: FP } });
+    await clickBuild();
+    await screen.findByTestId("psbt-tab-copy");
+    expect(JSON.parse(localStorage.getItem("bookmarks")!)[0].fingerprint).toBe(FP);
+    expect(localStorage.getItem(fingerprintStorageKey(TPUB))).toBeNull();
+    cleanup();
+    open(TPUB);
+    expect(screen.getByTestId("create-tx-fingerprint-known").textContent).toBe(FP);
+  });
+
+  it("with the wallet lock on, keeps the fingerprint in memory only, even for a locked bookmark", async () => {
+    lock.on = true;
+    const bookmark = { input: placeholderFor(TPUB), locked: true, type: "wallet", grade: "B", score: 70, savedAt: 1, scriptType: "p2wpkh", network: "signet" };
+    localStorage.setItem("bookmarks", JSON.stringify([bookmark]));
+    const before = localStorage.getItem("bookmarks");
     open(TPUB);
     fireEvent.change(screen.getByTestId("create-tx-fingerprint"), { target: { value: FP } });
-    expect(JSON.parse(localStorage.getItem("bookmarks")!)[0].fingerprint).toBe(FP);
+    await clickBuild();
+    await screen.findByTestId("psbt-tab-copy");
+    expect(localStorage.getItem("bookmarks")).toBe(before);
     expect(Object.keys(localStorage).some(k => k.startsWith("ami-fingerprint-"))).toBe(false);
     cleanup();
     open(TPUB);

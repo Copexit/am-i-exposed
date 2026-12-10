@@ -40,6 +40,13 @@ describe("wallet key lock", () => {
     expect(localStorage.getItem(VAULT_KEY)).toContain("am-i-exposed-sealed");
   });
 
+  it("enable drops a wallet's remembered fingerprint: none is kept beside a locked wallet", async () => {
+    bookmarkStore.set([{ ...wallet(), fingerprint: "a1b2c3d4" }]);
+    expect(await enableLock(PW)).toBe(true);
+    expect(bookmarkStore.getSnapshot()[0]).not.toHaveProperty("fingerprint");
+    expect(localStorage.getItem("bookmarks")).not.toContain("a1b2c3d4");
+  });
+
   it("unlock resolves; a wrong password fails; lock now and a reload lock again", async () => {
     bookmarkStore.set([wallet()]);
     await enableLock(PW);

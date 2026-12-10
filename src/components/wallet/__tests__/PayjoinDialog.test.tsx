@@ -250,12 +250,24 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("PayjoinDialog: remembered fingerprint", () => {
   it("prefills a bare xpub's remembered fingerprint read-only, as Create transaction does", async () => {
-    const { walletId, walletKey } = await import("@/lib/wallet/psbt-builder");
-    localStorage.setItem(`ami-fingerprint-${walletId(walletKey(TPUB, "p2wpkh"))}`, FP);
+    const { fingerprintStorageKey } = await import("@/lib/wallet/fingerprint-memory");
+    localStorage.setItem(fingerprintStorageKey(TPUB), FP);
     open({ query: TPUB });
     await screen.findByTestId("pj-review");
     expect(screen.queryByTestId("create-tx-fingerprint")).toBeNull();
     expect(screen.getByTestId("create-tx-fingerprint-known").textContent).toBe(FP);
+  });
+});
+
+describe("PayjoinDialog: fingerprint remembered after the build", () => {
+  it("stores a typed fingerprint of a bare xpub only once Create PSBT succeeded", async () => {
+    const { fingerprintStorageKey } = await import("@/lib/wallet/fingerprint-memory");
+    open({ query: TPUB });
+    fireEvent.change(await screen.findByTestId("create-tx-fingerprint"), { target: { value: FP } });
+    expect(localStorage.getItem(fingerprintStorageKey(TPUB))).toBeNull();
+    await review();
+    await screen.findByTestId("psbt-tab-copy");
+    expect(localStorage.getItem(fingerprintStorageKey(TPUB))).toBe(FP);
   });
 });
 

@@ -3,15 +3,15 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createApiClient } from "@/lib/api/client";
-import { storage } from "@/lib/platform";
 import { bookmarkFingerprint, setBookmarkFingerprint } from "@/hooks/useBookmarks";
+import { forgetFingerprint, keepInSessionIfLocked, storedFingerprint, storeFingerprint } from "@/lib/wallet/fingerprint-memory";
 import type { NetworkConfig } from "@/lib/bitcoin/networks";
 import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import type { CoinSelectionPlan } from "@/lib/analysis/coin-selection";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import {
   antiSnipingLockTime, buildPsbt, CHANGE_GAP, changeAddress, freshCoins, isFingerprint, nextChangeIndex, parsePath,
-  PsbtBuildError, reservedChange, StaleCoinsError, walletId, type WalletKey,
+  PsbtBuildError, reservedChange, StaleCoinsError, type WalletKey,
 } from "@/lib/wallet/psbt-builder";
 import type { Built } from "./SignStep";
 
@@ -71,26 +71,18 @@ export const ERR_EN: Record<PsbtBuildError["reason"], string> = {
 };
 
 /**
- * A bare xpub's master fingerprint, remembered per wallet: on its wallet bookmark when
- * one exists, otherwise under `ami-fingerprint-<walletId>` (a hash of the key, never the
- * xpub; the encrypted store in the apps, like `ami-signer-`).
+ * A bare xpub's master fingerprint, remembered per wallet: in memory only while the
+ * wallet lock is on; else on its wallet bookmark when one exists, otherwise in the
+ * hashed fallback entry (src/lib/wallet/fingerprint-memory.ts). `query` is the wallet as scanned.
  */
-const fpStorageKey = (key: WalletKey) => `ami-fingerprint-${walletId(key)}`;
-
-export function rememberedFingerprint(key: WalletKey, query: string): string | null {
-  const fromBookmark = bookmarkFingerprint(query);
-  if (fromBookmark) return fromBookmark;
-  try {
-    const v = storage.getItem(fpStorageKey(key));
-    return v && isFingerprint(v) ? v : null;
-  } catch {
-    return null;
-  }
+export function rememberedFingerprint(query: string): string | null {
+  return bookmarkFingerprint(query) ?? storedFingerprint(query);
 }
 
-export function rememberFingerprint(key: WalletKey, query: string, fingerprint: string): void {
-  if (setBookmarkFingerprint(query, fingerprint)) return;
-  try { storage.setItem(fpStorageKey(key), fingerprint); } catch { /* storage off or locked: asked again next time */ }
+export function rememberFingerprint(query: string, fingerprint: string): void {
+  if (keepInSessionIfLocked(query, fingerprint)) return;
+  if (setBookmarkFingerprint(query, fingerprint)) return forgetFingerprint(query);
+  storeFingerprint(query, fingerprint);
 }
 
 /**
@@ -98,24 +90,22 @@ export function rememberFingerprint(key: WalletKey, query: string, fingerprint: 
  * `query` (the wallet as scanned) finds a fingerprint remembered for a bare xpub.
  */
 export function useKeyOrigin(key: WalletKey | null, query?: string) {
-  const [remembered] = useState(() => (key && !key.fingerprint && query ? rememberedFingerprint(key, query) : null));
+  const [remembered] = useState(() => (key && !key.fingerprint && query ? rememberedFingerprint(query) : null));
   const knownFp = key?.fingerprint ?? remembered;
   const [fingerprint, setFp] = useState(knownFp ?? "");
   const [accountPath, setAccountPath] = useState(key?.accountPath ?? "");
   /** A known fingerprint (import or remembered) shows read-only until Edit */
   const [editFp, setEditFp] = useState(false);
   const fpOk = isFingerprint(fingerprint);
-  const setFingerprint = (v: string) => {
-    setFp(v);
-    if (key && !key.fingerprint && query && isFingerprint(v)) rememberFingerprint(key, query, v.toLowerCase());
-  };
   const pathOk = (() => { const p = parsePath(accountPath); return key !== null && p !== null && p.length === key.hdKey.depth; })();
   /** The path field shows when the path was guessed, is missing, or does not fit the key */
   const [askPath] = useState(() => !!key && (!key.fingerprint || key.accountPathGuessed || !key.accountPath || !pathOk));
   return {
-    fingerprint, setFingerprint, accountPath, setAccountPath, fpOk, pathOk, askPath,
+    fingerprint, setFingerprint: setFp, accountPath, setAccountPath, fpOk, pathOk, askPath,
     askFp: !!key && (!knownFp || editFp), knownFp, editFingerprint: () => setEditFp(true),
     ok: fpOk && pathOk,
+    /** After a PSBT was built with it: a typed fingerprint of a bare xpub is remembered for the wallet */
+    remember: () => { if (key && !key.fingerprint && query && fpOk) rememberFingerprint(query, fingerprint.trim().toLowerCase()); },
   };
 }
 

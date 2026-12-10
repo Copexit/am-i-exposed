@@ -580,7 +580,7 @@ export const SECURE_LOCAL_KEYS: readonly string[] = ["bookmarks", "recent-scans"
 export const PAYJOIN_USED_KEY = "ami-payjoin-used";
 /**
  * Key prefixes kept there too: `ami-signer-<walletId>` (which device signs a wallet, src/lib/payjoin/signer.ts)
- * and `ami-fingerprint-<walletId>` (a bare xpub's master fingerprint, src/components/wallet/sign/build.tsx).
+ * and `ami-fingerprint-<hash>` (a bare xpub's master fingerprint, src/lib/wallet/fingerprint-memory.ts).
  */
 export const SECURE_LOCAL_PREFIXES: readonly string[] = ["ami-signer-", "ami-fingerprint-"];
 /** "1" while the app lock is on (native). The key protection itself lives in Rust / the Android Keystore. */

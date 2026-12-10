@@ -425,6 +425,7 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
       } catch (e) {
         return fail(buildErrorText(e, t));
       }
+      origin.remember();
       const changeOut = b.draft.outputs.findIndex(o => o.changeIndex !== undefined);
       const opts: SendOptions = {
         feeContributionSat: feeHelp ? feeContribution(plan.change, b.changeAddr, feeRate, recipientScriptType(request.address)) : 0,

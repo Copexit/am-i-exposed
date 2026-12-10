@@ -270,14 +270,38 @@ describe("useBookmarks", () => {
       expect(result.current.bookmarks.map((b) => b.type)).toEqual(["txid", "address", "wallet"]);
     });
 
-    it("keeps a wallet's master fingerprint across a re-save", async () => {
+    it("keeps a wallet's master fingerprint across a re-save (saveWalletBookmark, lock off)", async () => {
       const m = await import("../useBookmarks");
-      const { result } = renderHook(() => m.useBookmarks());
+      const v = await import("../walletVault");
       expect(m.setBookmarkFingerprint(ZPUB, "a1b2c3d4")).toBe(false);
-      act(() => { result.current.addBookmark(wallet); });
+      expect(await v.saveWalletBookmark(wallet)).toBe("ok");
       expect(m.setBookmarkFingerprint(ZPUB, "a1b2c3d4")).toBe(true);
-      act(() => { result.current.addBookmark({ ...wallet, grade: "A" }); });
+      expect(await v.saveWalletBookmark({ ...wallet, grade: "A" })).toBe("ok");
       expect(m.bookmarkFingerprint(ZPUB)).toBe("a1b2c3d4");
+    });
+
+    it("removing a wallet bookmark deletes its fingerprint fallback entry; other wallets keep theirs", async () => {
+      const m = await import("../useBookmarks");
+      const v = await import("../walletVault");
+      const { fingerprintStorageKey } = await import("@/lib/wallet/fingerprint-memory");
+      await v.saveWalletBookmark(wallet);
+      localStorage.setItem(fingerprintStorageKey(ZPUB), "a1b2c3d4");
+      localStorage.setItem(fingerprintStorageKey("other"), "a1b2c3d4");
+      const { result } = renderHook(() => m.useBookmarks());
+      act(() => { result.current.removeBookmark(ZPUB); });
+      expect(localStorage.getItem(fingerprintStorageKey(ZPUB))).toBeNull();
+      expect(localStorage.getItem(fingerprintStorageKey("other"))).toBe("a1b2c3d4");
+    });
+
+    it("forgetLockedWallets deletes the fingerprint fallback of each locked wallet", async () => {
+      const { placeholderFor } = await import("@/lib/backup/wallet-vault");
+      const { fingerprintStorageKey } = await import("@/lib/wallet/fingerprint-memory");
+      const v = await import("../walletVault");
+      localStorage.setItem("bookmarks", JSON.stringify([{ ...wallet, input: placeholderFor(ZPUB), locked: true, savedAt: 1 }]));
+      localStorage.setItem(fingerprintStorageKey(ZPUB), "a1b2c3d4");
+      v.forgetLockedWallets();
+      expect(localStorage.getItem(fingerprintStorageKey(ZPUB))).toBeNull();
+      expect(JSON.parse(localStorage.getItem("bookmarks")!)).toEqual([]);
     });
 
     it("exports without wallets by default, with them only when asked", async () => {
