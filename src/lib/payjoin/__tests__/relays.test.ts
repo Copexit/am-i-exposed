@@ -16,6 +16,11 @@ describe("pickRelay", () => {
     expect(pickRelay("http://localhost:3502", "http://localhost:3502", [])).not.toBe("http://localhost:3502");
   });
 
+  it("test builds use the local relay of the e2e stack", () => {
+    vi.stubEnv("NEXT_PUBLIC_PAYJOIN_TEST", "1");
+    expect(pickRelay("http://localhost:3501", null)).toBe("http://localhost:3502");
+  });
+
   it("skips excluded relays", () => {
     const got = new Set<string>();
     for (let i = 0; i < 30; i++) got.add(pickRelay("https://payjo.in", null, [RELAYS[1]!], () => i / 30));

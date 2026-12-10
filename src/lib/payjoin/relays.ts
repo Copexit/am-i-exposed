@@ -7,6 +7,9 @@
 /** Built-in OHTTP relays. */
 export const RELAYS = ["https://pj.bobspacebkk.com", "https://pj.benalleng.com", "https://ohttp.achow101.com"] as const;
 
+/** Test builds (NEXT_PUBLIC_PAYJOIN_TEST=1, e2e against the local stack) use only the local relay. */
+const builtInRelays = (): readonly string[] => (process.env.NEXT_PUBLIC_PAYJOIN_TEST === "1" ? ["http://localhost:3502"] : RELAYS);
+
 /** localStorage key of the "Payjoin relay" setting (a URL, or absent). */
 export const RELAY_SETTING_KEY = "ami-payjoin-relay";
 
@@ -48,7 +51,7 @@ export function directoryOrigin(uri: string): string {
 export function pickRelay(directory: string, custom: string | null, exclude: readonly string[] = [], random: () => number = Math.random): string {
   const dir = originOf(directory);
   if (custom && isRelayUrl(custom) && originOf(custom) !== dir) return custom.trim();
-  const allowed = RELAYS.filter((r) => originOf(r) !== dir);
+  const allowed = builtInRelays().filter((r) => originOf(r) !== dir);
   const fresh = allowed.filter((r) => !exclude.some((e) => originOf(e) === r));
   const from = fresh.length > 0 ? fresh : allowed;
   return from[Math.min(from.length - 1, Math.floor(random() * from.length))]!;
