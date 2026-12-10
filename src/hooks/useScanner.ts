@@ -94,9 +94,9 @@ export function useScanner() {
     pendingScanRef.current = { persist: opts.persist, source: opts.source };
     setPendingXpub(input);
   }, []);
-  const askXpubFromLink = useCallback((input: string | null) => {
+  const askXpubFromLink = useCallback((input: string | null, persist = true) => {
     if (input === null) setPendingXpub(null);
-    else askXpub(input, { persist: true, source: "link" });
+    else askXpub(input, { persist, source: "link" });
   }, [askXpub]);
   /** A locked wallet's placeholder (bookmark or `#xpub=` hash) waiting for the wallet lock's password */
   const [pendingLocked, setPendingLocked] = useState<string | null>(null);
@@ -181,7 +181,8 @@ export function useScanner() {
   const startWalletScan = useCallback((input: string, opts: WalletScanOptions) => {
     if (!opts.acknowledged && isThirdPartyApi && !isXpubPrivacyAcked()) { askXpub(input, opts); return; }
     // A locked bookmark's key never goes into the URL (history, session restore): its placeholder does
-    const newHash = `xpub=${encodeURIComponent(lockedPlaceholder(input) ?? input)}`;
+    // A session-only scan says so in the hash: Back or a reload re-scans it without saving
+    const newHash = `xpub=${encodeURIComponent(lockedPlaceholder(input) ?? input)}${opts.persist ? "" : "&session=1"}`;
     const oldHash = window.location.hash.slice(1);
     if (oldHash !== newHash) skipNextHashChangeRef.current = true;
     setHash(newHash);

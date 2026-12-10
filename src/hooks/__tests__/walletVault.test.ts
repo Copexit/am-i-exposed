@@ -208,6 +208,17 @@ describe("wallet key lock", () => {
       expect(stored().format).toBe("am-i-exposed-vault");
     });
 
+    it("Lock now pressed while unlock derives the key wins", async () => {
+      bookmarkStore.set([wallet()]);
+      await enableLock(PW);
+      lockNow();
+      const u = unlock(PW);
+      lockNow();
+      await u;
+      expect(isUnlocked()).toBe(false);
+      expect(snapshotDek()).toBeNull();
+    });
+
     it("a tab left on v1 (migration kept conflicting) hands out no data key; its next write stores v2", async () => {
       seedV1();
       // Each migration commit finds the bookmarks changed: three conflicts, unlock gives up on migrating

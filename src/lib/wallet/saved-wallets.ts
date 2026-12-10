@@ -275,7 +275,17 @@ export async function listSavedWallets(): Promise<SavedWalletMeta[]> {
 
 /** How sealWithDek's output serializes: tells a sealed record from a clear snapshot without parsing megabytes. */
 const SEALED_PREFIX = '{"format":"am-i-exposed-dek"';
-const isSealedJson = (json: string) => json.startsWith(SEALED_PREFIX);
+/** Above this a json not starting with the prefix is taken as clear without parsing (sealWithDek's own output always has it). */
+const SEALED_PARSE_MAX = 64 * 1024;
+function isSealedJson(json: string): boolean {
+  if (json.startsWith(SEALED_PREFIX)) return true;
+  if (json.length > SEALED_PARSE_MAX || !json.includes('"am-i-exposed-dek"')) return false;
+  try {
+    return isDekSealed(JSON.parse(json));
+  } catch {
+    return false;
+  }
+}
 
 /** The record's key goes inside the sealed text, so a record moved to another wallet's slot does not open. */
 const seal = async (key: string, json: string, dek: DataKey) => JSON.stringify(await sealWithDek(`${key}\n${json}`, dek));
@@ -350,6 +360,8 @@ export async function saveSnapshot(
     await run(["meta", "data"], "readwrite", tx => {
       // Checked inside the transaction: a forget announced earlier wins, one queued later deletes this write
       if (epoch !== undefined && epoch !== savedEpoch(key)) { stale = true; return; }
+      // The lock turned on while this clear save was being prepared: it is not written
+      if (!dek && lockedOut(null)) { stale = true; return; }
       for (const k of evict) { tx.objectStore("meta").delete(k); tx.objectStore("data").delete(k); }
       tx.objectStore("meta").put(meta);
       tx.objectStore("data").put({ key, json });
@@ -451,7 +463,8 @@ export async function importSavedWallets(entries: unknown[]): Promise<number> {
 
 /** Web: rewrite every record whose json `f` maps to a new string; returns the count rewritten. */
 async function rewriteRecords(f: (key: string, json: string) => Promise<string | null>): Promise<number> {
-  if (IS_NATIVE || !enabled()) return 0;
+  // Not gated on the cache setting: records stored before it was turned off are sealed or opened too
+  if (IS_NATIVE || typeof indexedDB === "undefined" || indexedDB === null) return 0;
   const rows = await run<{ key: string; json: string }[]>(["data"], "readonly", tx => tx.objectStore("data").getAll());
   const out: { key: string; was: string; json: string }[] = [];
   for (const r of rows) {

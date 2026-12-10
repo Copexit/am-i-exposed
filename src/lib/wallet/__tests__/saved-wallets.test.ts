@@ -270,6 +270,34 @@ describe("saved wallets", () => {
       expect(await loadSnapshot(KEY, ZPUB, dek)).not.toBeNull();
     });
 
+    it("a clear save is dropped when the lock turns on before it lands", async () => {
+      const pending = saveSnapshot(KEY, ZPUB, BASE, snapshot());
+      lock.on = true;
+      expect(await pending).toBe(false);
+      lock.on = false;
+      expect(await listSavedWallets()).toEqual([]);
+      expect(await loadSnapshot(KEY, ZPUB)).toBeNull();
+    });
+
+    it("a sealed record serialized in another key order still counts as sealed", async () => {
+      lock.on = true;
+      await saveSnapshot(KEY, ZPUB, BASE, snapshot(), undefined, await dekOf("k1"));
+      const { format, ...rest } = JSON.parse((await rowOf(KEY))!.json) as Record<string, unknown>;
+      const db = await new Promise<IDBDatabase>((res) => { const r = indexedDB.open("aie-wallets"); r.onsuccess = () => res(r.result); });
+      await new Promise<void>((res) => {
+        const tx = db.transaction("data", "readwrite");
+        tx.objectStore("data").put({ key: KEY, json: JSON.stringify({ ...rest, format }) });
+        tx.oncomplete = () => res();
+      });
+      db.close();
+      lock.on = false;
+      // Not read as a clear (empty) snapshot, and forgotten with the sealed ones
+      expect(await loadSnapshot(KEY, ZPUB)).toBeNull();
+      expect(await sealClearSnapshots(await dekOf("k2"))).toBe(0);
+      await forgetSealedSnapshots();
+      expect(await listSavedWallets()).toEqual([]);
+    });
+
     it("forgetSealedSnapshots deletes sealed data and meta, keeps clear ones", async () => {
       await saveSnapshot(KEY, ZPUB, BASE, snapshot());
       await sealClearSnapshots(await dekOf("k1"));

@@ -37,7 +37,11 @@ const rawOf = (v: StoredVault | null) => (v ? JSON.stringify(v) : "");
 const vaultRaw = () => rawOf(vaultStore.getSnapshot());
 /** The unlocked state, dropped (data key included) once another tab rewrote the vault it opened. */
 const current = (): Unlocked | null => {
-  if (mem && mem.raw !== vaultRaw()) mem = null;
+  if (mem && mem.raw !== vaultRaw()) {
+    mem = null;
+    // Deferred: current() may run while a component renders
+    queueMicrotask(() => listeners.forEach((l) => l()));
+  }
   return mem;
 };
 /** Bumped by Lock now: a write or unlock already running does not unlock again. */
@@ -159,13 +163,15 @@ export async function enableLock(password: string): Promise<boolean> {
  * next write or unlock migrates it.
  */
 export async function unlock(password: string): Promise<void> {
+  // Lock now pressed at any point of this unlock (an open, a retry) wins
+  const gen = lockGen;
   for (let i = 0; i < 3; i++) {
     const stored = vaultStore.getSnapshot();
     if (!stored) return; // turned off meanwhile
     const { vault, dek, entries } = await openVault(stored, password);
+    if (gen !== lockGen) return;
     if (vaultRaw() !== rawOf(stored)) continue; // rewritten while opening: open the new one
     setMem({ dek, vault, entries, raw: rawOf(stored) });
-    const gen = lockGen;
     const r = await withUnlocked((u, base) => {
       const needed = u.raw !== rawOf(u.vault) /* not yet stored as v2 */ ||
         base.list.some((b) => b.type === "wallet" && b.locked !== true) ||

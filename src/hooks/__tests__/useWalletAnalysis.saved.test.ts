@@ -21,7 +21,8 @@ const detect = vi.hoisted(() => vi.fn(async () => "signet"));
 vi.mock("@/lib/api/detect-network", () => ({ detectAddressNetwork: detect }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
 
-import { resetWalletStoreForTests, useWalletAnalysis } from "../useWalletAnalysis";
+import { resetWalletStoreForTests, useWalletAnalysis, walletScanPersists } from "../useWalletAnalysis";
+import { useHashRouting } from "../useHashRouting";
 import { enableLock, lockNow, vaultStore } from "../walletVault";
 import { bookmarkStore } from "../useBookmarks";
 import { VAULT_KEY } from "@/lib/backup/wallet-vault";
@@ -183,6 +184,35 @@ describe("useWalletAnalysis saved wallets", () => {
       act(() => { r.current.setLabels([{ type: "addr", ref: addr(0, 0), label: "x" }]); });
       await new Promise((res) => setTimeout(res, 20));
       expect(await listSavedWallets()).toEqual([]);
+    });
+
+    it("a session-only wallet's gap and full rescans write nothing", async () => {
+      const r = await scan({ persist: false });
+      await act(async () => { await r.current.analyze(ZPUB, undefined, 100); });
+      expect(r.current.phase).toBe("complete");
+      await act(async () => { await r.current.analyze(ZPUB, undefined, undefined, { fullRescan: true }); });
+      expect(r.current.phase).toBe("complete");
+      expect(await listSavedWallets()).toEqual([]);
+      expect(walletScanPersists(ZPUB)).toBe(false);
+    });
+
+    it("session-only scan, open a tx, Back: the hash re-scan writes nothing", async () => {
+      const hook = renderHook(() => useWalletAnalysis());
+      await act(async () => { await hook.result.current.analyze(ZPUB, undefined, undefined, { persist: false }); });
+      let running: Promise<void> | undefined;
+      const callbacks = {
+        analyze: vi.fn(async () => {}), reset: vi.fn(), walletReset: hook.result.current.reset, isThirdPartyApi: false,
+        setPendingXpub: vi.fn(), setPendingLocked: vi.fn(), setConnect: vi.fn(),
+        walletAnalyze: vi.fn((...a: Parameters<typeof hook.result.current.analyze>) => (running = hook.result.current.analyze(...a))),
+      };
+      renderHook(() => useHashRouting(callbacks));
+      const go = (hash: string) => { window.history.replaceState(null, "", `/#${hash}`); window.dispatchEvent(new HashChangeEvent("hashchange")); };
+      act(() => { go(`tx=${"a".repeat(64)}`); });
+      // Back to a hash without the session mark (as an older entry would be): this tab's memory decides
+      await act(async () => { go(`xpub=${ZPUB}`); await running; });
+      expect(callbacks.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: false });
+      expect(await listSavedWallets()).toEqual([]);
+      window.history.replaceState(null, "", "/");
     });
 
     it("persist false on a saved wallet: shown at once, its refresh writes nothing", async () => {

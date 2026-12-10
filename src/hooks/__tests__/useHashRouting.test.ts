@@ -64,6 +64,30 @@ describe("useHashRouting", () => {
     expect(open.setPendingLocked).not.toHaveBeenCalled();
   }, 30_000);
 
+  it("a session-only #xpub= hash, or a raw key under the wallet lock, scans without saving", async () => {
+    localStorage.clear(); bookmarkStore.remove(); vaultStore.remove(); lockNow();
+    net.apiReady = true;
+    window.history.replaceState(null, "", `/#xpub=${ZPUB}&session=1`);
+    const session = { ...makeCallbacks(), isThirdPartyApi: false };
+    renderHook(() => useHashRouting(session));
+    expect(session.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: false });
+    cleanup();
+
+    // Behind the warning: the confirm keeps it session only
+    const warned = makeCallbacks();
+    renderHook(() => useHashRouting(warned));
+    expect(warned.setPendingXpub).toHaveBeenCalledWith(ZPUB, false);
+    cleanup();
+
+    // Lock on, raw key in the hash (no saved wallet's placeholder): no proof it was saved
+    expect(await enableLock("correct horse battery")).toBe(true);
+    window.history.replaceState(null, "", `/#xpub=${ZPUB}`);
+    const raw = { ...makeCallbacks(), isThirdPartyApi: false };
+    renderHook(() => useHashRouting(raw));
+    expect(raw.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: false });
+    vaultStore.remove(); lockNow();
+  }, 30_000);
+
   it("#connect opens the sheet at the grid", () => {
     window.history.replaceState(null, "", "/#connect");
     net.apiReady = true;

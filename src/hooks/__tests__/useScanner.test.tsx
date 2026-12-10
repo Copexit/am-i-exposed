@@ -9,7 +9,7 @@ const m = vi.hoisted(() => ({
   acked: true,
   setHash: vi.fn(),
   skip: { current: false },
-  hr: null as null | { setConnect: (c: { deviceId: string | null; returnHash: string } | null) => void; setPendingXpub: (x: string | null) => void },
+  hr: null as null | { setConnect: (c: { deviceId: string | null; returnHash: string } | null) => void; setPendingXpub: (x: string | null, persist?: boolean) => void },
   act: vi.fn(async () => null),
   local: null as null | { payjoin: { claim: { inputs: ("s" | "r")[]; outputs: ("s" | "r")[] }; sessionId: string; sent: "original" | "payjoin" }; txid: string },
 }));
@@ -233,6 +233,13 @@ describe("useScanner.startWalletScan", () => {
     expect(m.walletAnalyze).toHaveBeenCalledWith(XPUB, undefined, undefined, { persist: true });
   });
 
+  it("a session-only scan marks its hash, so Back or a reload re-scans it without saving", () => {
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.startWalletScan(ZPUB, { persist: false, acknowledged: true, source: "connect" }); });
+    expect(m.setHash).toHaveBeenCalledWith(`xpub=${ZPUB}&session=1`);
+    expect(m.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: false });
+  });
+
   it("a session-only scan behind the warning stays session-only once confirmed", () => {
     const { result } = renderHook(() => useScanner());
     act(() => { result.current.startWalletScan(ZPUB, { persist: false, acknowledged: false, source: "connect" }); });
@@ -245,7 +252,7 @@ describe("useScanner.startWalletScan", () => {
     const { result } = renderHook(() => useScanner());
     act(() => { result.current.startWalletScan(ZPUB, { persist: false, acknowledged: false, source: "connect" }); });
     act(() => { result.current.handleXpubCancel(); });
-    act(() => { m.hr!.setPendingXpub(XPUB); });
+    act(() => { m.hr!.setPendingXpub(XPUB, true); });
     expect(result.current.pendingXpub).toBe(XPUB);
     act(() => { result.current.handleXpubConfirm(); });
     expect(m.walletAnalyze).toHaveBeenCalledWith(XPUB, undefined, undefined, { persist: true });

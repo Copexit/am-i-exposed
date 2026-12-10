@@ -160,6 +160,12 @@ const abortRef: { current: AbortController | null } = { current: null };
 /** The saved snapshot behind the shown results (labels are written through it) */
 const savedRef: { current: { key: string; xpub: string; backend: string; snap: WalletSnapshot; epoch: string; persist: boolean } | null } = { current: null };
 
+/** Whether each wallet query scanned in this tab saves (false: session only). Module memory: a reload forgets it. */
+const scanPersists = new Map<string, boolean>();
+
+/** How this tab last scanned `query`: true saved, false session only, undefined not scanned here. */
+export const walletScanPersists = (query: string): boolean | undefined => scanPersists.get(query);
+
 /** The wallet query whose scan is running or shown, so a returning Scan page reattaches to it. */
 export function activeWalletQuery(): string | null {
   return walletState.phase === "idle" || walletState.phase === "error" ? null : walletState.query;
@@ -171,6 +177,7 @@ export function resetWalletStoreForTests(): void {
   abortRef.current = null;
   savedRef.current = null;
   walletState = INITIAL_STATE;
+  scanPersists.clear();
 }
 
 // ---------- Hook ----------
@@ -181,8 +188,9 @@ export function useWalletAnalysis() {
   const { network, setNetwork, config, configFor, customApiUrl, isUmbrel, isCustomApi, networkUnverified } = useNetwork();
 
   const analyze = useCallback(
-    /** `persist: false` (session only): no snapshot and no response cache is written. */
-    async (input: string, scriptTypeOverride?: ScriptType, gapLimitOverride?: number, { fullRescan = false, persist = true }: { fullRescan?: boolean; persist?: boolean } = {}) => {
+    /** `persist: false` (session only): no snapshot and no response cache is written. Unset: as this tab last scanned the query (a rescan stays session only). */
+    async (input: string, scriptTypeOverride?: ScriptType, gapLimitOverride?: number, { fullRescan = false, persist = scanPersists.get(input) ?? true }: { fullRescan?: boolean; persist?: boolean } = {}) => {
+      scanPersists.set(input, persist);
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
