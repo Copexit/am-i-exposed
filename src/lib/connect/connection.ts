@@ -1,5 +1,4 @@
-import { backendClass, endpointHost } from "@/lib/api/backend-class";
-import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
+import { backendClass, isPublicOnion } from "@/lib/api/backend-class";
 import type { Setup } from "@/lib/native-backend";
 
 export type ConnectionRow = "hosted-public" | "tor-public" | "hosted-own" | "self-hosted" | "app-public" | "app-tor" | "app-own";
@@ -18,11 +17,6 @@ const SEVERITY: Record<ConnectionRow, "high" | "medium" | "good"> = {
   "hosted-own": "good", "self-hosted": "good", "app-own": "good",
 };
 
-function isMempoolOnion(url: string): boolean {
-  const host = endpointHost(url);
-  return Object.values(NETWORK_CONFIG).some((c) => c.mempoolOnionUrl && endpointHost(c.mempoolOnionUrl) === host);
-}
-
 export function connectionGrade(ctx: ConnectionCtx): ConnectionGrade {
   let row: ConnectionRow;
   if (ctx.app) {
@@ -32,7 +26,7 @@ export function connectionGrade(ctx: ConnectionCtx): ConnectionGrade {
   }
   if (ctx.isUmbrel) row = "self-hosted";
   else if (backendClass(ctx) === "self-hosted") row = "hosted-own";
-  else if (ctx.onionPage || ctx.tor === true || (ctx.customApiUrl && isMempoolOnion(ctx.customApiUrl))) row = "tor-public";
+  else if (ctx.onionPage || ctx.tor === true || (ctx.customApiUrl && isPublicOnion(ctx.customApiUrl))) row = "tor-public";
   else if (ctx.tor === "checking") return { row: "checking", severity: null };
   else row = "hosted-public";
   return { row, severity: SEVERITY[row], electrum: false };

@@ -9,7 +9,7 @@ export type BackendClass = "self-hosted" | "public";
  * on public hostnames are public: lookups there need the user's consent.
  */
 /** mempool.space's own onion is a public service, even as a custom URL. */
-function isPublicOnion(url: string): boolean {
+export function isPublicOnion(url: string): boolean {
   const host = endpointHost(url);
   return Object.values(NETWORK_CONFIG).some((c) => c.mempoolOnionUrl && endpointHost(c.mempoolOnionUrl) === host);
 }
