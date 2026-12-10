@@ -3945,6 +3945,7 @@
   "native.updates.title": "Procurar atualizações",
   "native.updates.desc": "Ao iniciar e no máximo a cada 6 horas, pergunta ao GitHub qual é a versão mais recente, pelo proxy quando houver um configurado. Desligado: o app nunca contata o GitHub.",
   "native.updates.available": "A versão {{version}} está disponível",
+  "native.updates.dismiss": "Ocultar até a próxima versão",
   "native.updates.button": "Atualizar para {{version}}",
   "native.updates.progressBytes": "{{done}} de {{total}} MB · {{percent}}%",
   "native.updates.progressSize": "{{done}} MB",

@@ -27,7 +27,7 @@ import { SheetPanel } from "./SheetPanel";
 import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
 import { NativeBackendSettings, savedSetup, torScreenRequest, useSavedSetup, useTorStatus } from "./BackendSetup";
 import { useNativeMenu, type MenuActions } from "./useNativeMenu";
-import { UpdateDot, UpdatePrompt, UpdatesSetting, useUpdateChecker, useUpdateOffer } from "./Updates";
+import { UpdateBanner, UpdateDot, UpdatePrompt, UpdatesSetting, useUpdateChecker, useUpdateOffer } from "./Updates";
 import { PayjoinPill } from "@/components/wallet/payjoin/PayjoinPill";
 
 const SECTIONS = [
@@ -436,6 +436,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
           </div>
 
           <UpdatePrompt />
+          <UpdateBanner />
           <main ref={paneRef} id="main-content" className="native-pane flex-1 min-h-0 flex flex-col">
             {children}
           </main>

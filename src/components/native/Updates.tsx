@@ -2,7 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, X } from "lucide-react";
 import tauriConf from "../../../src-tauri/tauri.conf.json";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
 import { androidInstaller, detectOs, type DownloadProgress, downloadAndroidUpdate, installAndroidUpdate, installDesktopUpdate, nativeBundleType, openExternal } from "@/lib/platform";
@@ -33,6 +33,9 @@ const optInStore = createLocalStorageStore<"on" | "off" | null>(
   (raw) => (raw === "on" || raw === "off" ? raw : null),
   (v) => v ?? "",
 );
+
+/** Version whose banner was dismissed: the banner shows once per version. */
+const dismissedStore = createLocalStorageStore<string>("ami-update-dismissed", "", (raw) => raw, (v) => v);
 
 interface UpdateState {
   latest: LatestRelease | null;
@@ -177,6 +180,73 @@ export function UpdatePrompt() {
   );
 }
 
+type T = ReturnType<typeof useTranslation>["t"];
+
+/** The update button's label, the same in Settings and the banner. */
+function updateLabel(t: T, s: UpdateState, version: string): string {
+  return s.phase === "working"
+    ? t("native.updates.working", { defaultValue: "Downloading..." })
+    : s.route === "download"
+      ? s.bundle === "deb"
+        ? t("native.updates.downloadDeb", { defaultValue: "Download .deb" })
+        : t("native.updates.openRelease", { defaultValue: "Open the release page" })
+      : s.phase === "permission"
+        ? t("native.updates.install", { defaultValue: "Install" })
+        : t("native.updates.button", { version, defaultValue: "Update to {{version}}" });
+}
+
+/**
+ * Visible notice of an offered update (the phone has no status bar, only the Settings dot):
+ * its button does what the Settings entry does; dismissed, it stays hidden until the next version.
+ */
+export function UpdateBanner() {
+  const { t } = useTranslation();
+  const s = useSyncExternalStore(subscribe, () => state, () => state);
+  const offer = useUpdateOffer();
+  const dismissed = useSyncExternalStore(dismissedStore.subscribe, dismissedStore.getSnapshot, () => "");
+  if (!offer || dismissed === offer.version) return null;
+  const version = offer.version;
+  return (
+    <div role="status" data-testid="update-banner" className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 border-b border-hairline bg-surface-1/60 text-[13px]">
+      <UpdateDot className="shrink-0" />
+      <div className="flex-1 min-w-[12rem] space-y-1">
+        <p className="font-medium text-foreground">{t("native.updates.available", { version, defaultValue: "Version {{version}} is available" })}</p>
+        {s.route === "android" && s.phase === "permission" && (
+          <p className="text-muted">{t("native.updates.permissionNow", { defaultValue: "Allow installs from am-i.exposed in the screen that opened, then come back and tap Install." })}</p>
+        )}
+        {s.phase === "error" && (
+          <p role="alert" className="text-severity-high">{t("native.updates.failed", { defaultValue: "The update could not be completed. The current version keeps running." })}</p>
+        )}
+        {s.phase === "working" && s.progress && <DownloadBar p={s.progress} />}
+      </div>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          data-testid="update-banner-apply"
+          onClick={() => void applyUpdate()}
+          disabled={s.phase === "working"}
+          className="inline-flex items-center gap-2 rounded-lg px-3 min-h-[44px] sm:min-h-[32px] font-semibold bg-bitcoin text-black hover:bg-bitcoin-hover disabled:opacity-70 cursor-pointer"
+        >
+          {s.phase === "working" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+          {updateLabel(t, s, version)}
+        </button>
+        {s.phase !== "working" && (
+          <button
+            type="button"
+            data-testid="update-banner-dismiss"
+            onClick={() => dismissedStore.set(version)}
+            aria-label={t("native.updates.dismiss", { defaultValue: "Hide until the next version" })}
+            title={t("native.updates.dismiss", { defaultValue: "Hide until the next version" })}
+            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg text-muted hover:text-foreground cursor-pointer"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 /** Download progress under the update button: a bar, MB so far of the total, and the percent. */
@@ -221,16 +291,7 @@ export function UpdatesSetting() {
   if (!UPDATES_ENABLED || s.hidden) return null;
   const on = optIn === "on";
   const version = offer?.version ?? "";
-  const label =
-    s.phase === "working"
-      ? t("native.updates.working", { defaultValue: "Downloading..." })
-      : s.route === "download"
-        ? s.bundle === "deb"
-          ? t("native.updates.downloadDeb", { defaultValue: "Download .deb" })
-          : t("native.updates.openRelease", { defaultValue: "Open the release page" })
-        : s.phase === "permission"
-          ? t("native.updates.install", { defaultValue: "Install" })
-          : t("native.updates.button", { version, defaultValue: "Update to {{version}}" });
+  const label = updateLabel(t, s, version);
   return (
     <div className="rounded-xl border border-card-border bg-surface-inset/60">
       <button
