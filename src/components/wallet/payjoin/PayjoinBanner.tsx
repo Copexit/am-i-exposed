@@ -102,6 +102,16 @@ export function usePayjoinMode({ request, walletType, walletId, mailboxKey }: {
   };
 }
 
+/** Small pill: Payjoin sending is not yet tested against real recipient wallets or hardware */
+export function ExperimentalBadge() {
+  const { t } = useTranslation();
+  return (
+    <span data-testid="pj-experimental" className="inline-block shrink-0 rounded-full border border-severity-medium/40 bg-severity-medium/10 px-2 py-0.5 text-[11px] font-medium leading-none text-severity-medium">
+      {t("wallet.payjoin.experimental", { defaultValue: "Experimental" })}
+    </span>
+  );
+}
+
 const LINE = "flex items-start gap-2 text-[13px] leading-relaxed";
 const LINK = "text-bitcoin hover:text-bitcoin-hover underline-offset-2 hover:underline cursor-pointer";
 
@@ -167,7 +177,7 @@ export function PayjoinBanner({ state }: { state: ReturnType<typeof usePayjoinMo
       <div data-testid="payjoin-banner" className="flex flex-col sm:flex-row sm:items-start gap-3 rounded-lg border border-bitcoin/30 bg-bitcoin/5 px-4 py-3">
         <ArrowLeftRight size={16} className="hidden sm:block mt-0.5 shrink-0 text-bitcoin" aria-hidden="true" />
         <div className="min-w-0 flex-1 space-y-0.5">
-          <p className="text-sm font-medium text-foreground">{t("wallet.payjoin.accepts", { defaultValue: "This recipient accepts Payjoin." })}</p>
+          <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">{t("wallet.payjoin.accepts", { defaultValue: "This recipient accepts Payjoin." })}<ExperimentalBadge /></p>
           <p className="text-[13px] text-muted leading-relaxed">
             {t("wallet.payjoin.signsWith", { device: name(mode.signer), defaultValue: "Signs with {{device}}." })} {changeDevice}
           </p>

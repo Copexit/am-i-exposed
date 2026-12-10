@@ -31,6 +31,7 @@ import { customRelay, directoryOrigin, pickRelay } from "@/lib/payjoin/relays";
 import { payjoinStore, storageIsPersistent, type PayjoinLock, type PayjoinProgress, type PayjoinRecord } from "@/lib/payjoin/store";
 import type { PjInfo, SendOptions } from "@/lib/payjoin/types";
 import { getSigner } from "@/lib/payjoin/signer";
+import { ExperimentalBadge } from "./PayjoinBanner";
 import type { PayjoinClaim } from "@/lib/view/payjoin-claim";
 import type { ScanPayjoin } from "@/lib/analysis/detect-input";
 import { changeAddress, isOwnAddress, matchSigned, toBase64, walletId, walletKey, type Draft, type WalletKey } from "@/lib/wallet/psbt-builder";
@@ -282,7 +283,7 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
         <div className="sticky top-0 z-10 px-5 sm:px-7 pt-[max(1rem,env(safe-area-inset-top))] pb-3 bg-surface-elevated border-b border-hairline space-y-3">
           <div className="flex items-center justify-between gap-3">
             <h2 id="payjoin-dialog-title" className="flex items-center gap-2 text-[17px] font-semibold text-foreground">
-              <ArrowLeftRight size={16} className="text-bitcoin" aria-hidden="true" />{title}
+              <ArrowLeftRight size={16} className="text-bitcoin" aria-hidden="true" />{title}<ExperimentalBadge />
             </h2>
             {!busy && (
               <button type="button" onClick={() => void close()} aria-label={t("common.close", { defaultValue: "Close" })} className="p-2 -mr-2 text-muted hover:text-foreground cursor-pointer">
@@ -376,6 +377,8 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
   const [feeHelp, setFeeHelp] = useState(plan.change > 0);
   const [lockOutput, setLockOutput] = useState(true);
   const [confirmed, setConfirmed] = useState<string | null>(null);
+  const [experimentalOk, setExperimentalOk] = useState(false);
+  const mainnet = network === "mainnet";
   const [error, setError] = useState<string | null>(null);
   const [built, setBuilt] = useState<{ b: Built; opts: SendOptions; pj: PjInfo } | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -615,11 +618,22 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
         </div>
       )}
 
+      {mainnet && (
+        <div data-testid="pj-experimental-warning" className="rounded-lg border border-severity-medium/40 bg-severity-medium/10 px-4 py-3 space-y-2">
+          <p className="flex gap-2 text-foreground"><AlertTriangle size={15} className="shrink-0 mt-0.5 text-severity-medium" aria-hidden="true" />
+            {t("wallet.payjoin.experimentalWarning", { defaultValue: "Payjoin sending is experimental. Try it on testnet4 or signet first, and start with a small amount." })}</p>
+          <label className="flex items-center gap-2 text-foreground cursor-pointer min-h-[44px]">
+            <input type="checkbox" data-testid="pj-confirm-experimental" checked={experimentalOk} onChange={e => setExperimentalOk(e.target.checked)} className="accent-bitcoin size-4" />
+            {t("wallet.payjoin.experimentalConfirm", { defaultValue: "I understand this is experimental" })}
+          </label>
+        </div>
+      )}
+
       {error && <p role="alert" className="text-severity-critical">{error}</p>}
 
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
         <button type="button" onClick={onCancel} className={GHOST}>{t("common.cancel", { defaultValue: "Cancel" })}</button>
-        <button type="button" data-testid="pj-build" onClick={() => void review()} disabled={busy || fastest === null || !origin.ok || !warningsOk} className={PRIMARY}>
+        <button type="button" data-testid="pj-build" onClick={() => void review()} disabled={busy || fastest === null || !origin.ok || !warningsOk || (mainnet && !experimentalOk)} className={PRIMARY}>
           {busy && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
           {busy ? t("wallet.payjoin.reviewing", { defaultValue: "Checking..." }) : t("wallet.psbt.build", { defaultValue: "Create PSBT" })}
         </button>

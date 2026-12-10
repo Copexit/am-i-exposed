@@ -139,6 +139,7 @@ describe("Payjoin entry", () => {
     expect((screen.getByLabelText("Amount (sats)") as HTMLInputElement).value).toBe("50000");
     expect(screen.getByText("Label: Shop")).toBeTruthy();
     expect(await banner()).toBeTruthy();
+    expect(screen.getByTestId("pj-experimental").textContent).toBe("Experimental");
     expect(h.loads).toBe(1);
   });
 

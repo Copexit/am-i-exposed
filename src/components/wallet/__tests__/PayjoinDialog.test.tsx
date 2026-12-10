@@ -248,6 +248,31 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+describe("PayjoinDialog: experimental", () => {
+  it("shows the Experimental badge; signet has no warning or checkbox", async () => {
+    open();
+    await screen.findByTestId("pj-review");
+    expect(screen.getByTestId("pj-experimental").textContent).toBe("Experimental");
+    expect(screen.queryByTestId("pj-confirm-experimental")).toBeNull();
+    expect(screen.queryByTestId("pj-experimental-warning")).toBeNull();
+  });
+
+  it("mainnet: warns and keeps Create PSBT disabled until the box is ticked (unticked on every open)", async () => {
+    netEnv.network = "mainnet";
+    open();
+    const build = await screen.findByTestId("pj-build") as HTMLButtonElement;
+    expect(screen.getByTestId("pj-experimental-warning").textContent).toContain("Payjoin sending is experimental. Try it on testnet4 or signet first, and start with a small amount.");
+    const box = screen.getByTestId("pj-confirm-experimental") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    await new Promise(r => setTimeout(r, 50));
+    expect(build.disabled).toBe(true);
+    fireEvent.click(box);
+    await waitFor(() => expect(build.disabled).toBe(false));
+    fireEvent.click(box);
+    expect(build.disabled).toBe(true);
+  });
+});
+
 describe("PayjoinDialog: Review", () => {
   it("shows the stepper, the two-signature line, the backend line, the persistence line, endpoint host and expiry", async () => {
     open();
