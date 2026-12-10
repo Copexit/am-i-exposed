@@ -136,9 +136,15 @@ describe("receive machine", () => {
     expect(r.patch).toEqual({ state: "expired" });
     expect(r.screen).toBe("expired");
     expect(r.broadcast).toBe(false);
-    const h = apply(held("checking", { signDeadline: end + SIGN_WINDOW_MS }), { t: "tick" }, end);
+    const h = apply(held("sign", { signDeadline: end + SIGN_WINDOW_MS }), { t: "tick" }, end);
     expect(h.patch).toEqual({ state: "fallback", sent: "original" });
     expect(h.broadcast).toBe(true);
+    // In checking, expiry waits for the check result
+    const c = apply(held("checking", { signDeadline: end + SIGN_WINDOW_MS }), { t: "tick" }, end);
+    expect(c.patch).toEqual({});
+    const ok = apply(c.lock, { t: "checked" }, end + 1);
+    expect(ok.patch).toEqual({ state: "fallback", sent: "original" });
+    expect(ok.broadcast).toBe(true);
   });
 
   it("stop in open: ended without broadcast", () => {
@@ -148,11 +154,76 @@ describe("receive machine", () => {
   });
 
   it("stop with the Original held: fallback with broadcast", () => {
-    for (const s of ["checking", "contribute", "sign", "posting", "posted"] as const) {
+    for (const s of ["contribute", "sign", "posting", "posted"] as const) {
       const r = apply(held(s), { t: "stop" });
       expect(r.patch).toEqual({ state: "fallback", sent: "original", endKind: "stopped" });
       expect(r.broadcast).toBe(true);
     }
+  });
+
+  it("give-up in checking waits for the checks: checked broadcasts, check-failed never does", () => {
+    for (const [t, endKind] of [["stop", "stopped"], ["unreachable", "unreachable"], ["key-rejected", "key-rejected"]] as const) {
+      const r = apply(held("checking"), { t });
+      expect(r.patch).toEqual({ endKind });
+      expect(r.broadcast).toBe(false);
+      const ok = apply(r.lock, { t: "checked" });
+      expect(ok.patch).toEqual({ state: "fallback", sent: "original" });
+      expect(ok.broadcast).toBe(true);
+    }
+    const stopped = apply(held("checking"), { t: "stop" }).lock;
+    const failed = apply(stopped, { t: "check-failed" });
+    expect(failed.patch).toEqual({ state: "ended", endKind: "check-failed" });
+    expect(failed.broadcast).toBe(false);
+    // Terminal now: nothing later broadcasts it
+    for (const t of ["tick", "stop", "checked", "dropped", "replay-failed"] as const) {
+      expect(stepReceive(failed.lock, { t }, T0 + SESSION_SECS * 1000).broadcastOriginal).toBe(false);
+    }
+  });
+
+  it("checking: replay-failed ends, the sign window over ends, both without broadcast", () => {
+    const r = apply(held("checking"), { t: "replay-failed" });
+    expect(r.patch).toEqual({ state: "ended" });
+    expect(r.broadcast).toBe(false);
+    expect(apply(held("checking"), { t: "tick" }, T0 + SIGN_WINDOW_MS - 1).patch).toEqual({});
+    const w = apply(held("checking"), { t: "tick" }, T0 + SIGN_WINDOW_MS);
+    expect(w.patch).toEqual({ state: "ended" });
+    expect(w.broadcast).toBe(false);
+  });
+
+  it("broadcast-rejected with nothing paying: ended, coin released", () => {
+    const l = held("fallback", { sent: "original" });
+    expect(coinsLockedReceive(l)).toBe(true);
+    const r = apply(l, { t: "broadcast-rejected" });
+    expect(r.patch).toEqual({ state: "ended" });
+    expect(r.screen).toBe("ended");
+    expect(coinsLockedReceive(r.lock)).toBe(false);
+    expect(apply(held("posted"), { t: "broadcast-rejected" }).patch).toEqual({});
+  });
+
+  it("stop in confirming without an Original, then dropped: ended, no polling again", () => {
+    const c = lock({ state: "confirming", watching: OTHER });
+    const r = apply(c, { t: "stop" });
+    expect(r.patch).toEqual({ endKind: "stopped" });
+    expect(r.screen).toBe("waiting");
+    const d = apply(r.lock, { t: "dropped" });
+    expect(d.patch).toEqual({ state: "ended", watching: undefined });
+    expect(d.broadcast).toBe(false);
+  });
+
+  it("seen-tx in contribute or sign: confirming", () => {
+    for (const s of ["contribute", "sign"] as const) {
+      const r = apply(held(s), { t: "seen-tx", txid: ORIG, kind: "fallback", confirmed: false });
+      expect(r.patch).toEqual({ state: "confirming", watching: ORIG });
+      expect(r.broadcast).toBe(false);
+    }
+  });
+
+  it("a re-step after a CAS conflict asks for the broadcast again (the runner's broadcast is idempotent)", () => {
+    const l = held("sign");
+    const a = stepReceive(l, { t: "stop" }, T0 + 1000);
+    const b = stepReceive(l, { t: "stop" }, T0 + 1001);
+    expect([a.broadcastOriginal, b.broadcastOriginal]).toEqual([true, true]);
+    expect(b.lock).toEqual(a.lock);
   });
 
   it("stop in fallback marks it stopped, no second broadcast", () => {
