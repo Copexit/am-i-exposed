@@ -71,3 +71,33 @@ describe("signer", () => {
     for (const d of ["ledger", "coldcard", "jade", "keepkey", "software"] as const) expect(signerSupport(d)).toBe("ok");
   });
 });
+
+describe("sessionChangeIndexes (the Payjoin change address survives a reload)", () => {
+  it("reserves the change index an open session's original pays, so the next normal payment skips it", async () => {
+    const btc = await import("@scure/btc-signer");
+    const { bytesToHex, hexToBytes } = await import("@/lib/bitcoin/hex");
+    const { nextChangeIndex } = await import("@/lib/wallet/psbt-builder");
+    const { sessionChangeIndexes } = await import("../plans");
+    const pub = (b: string) => hexToBytes(b);
+    const ch = [0, 1, 2].map((i) => btc.p2wpkh(pub(["0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798", "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5", "02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9"][i]!), btc.TEST_NETWORK));
+    const info = (index: number, used: boolean) => ({
+      derived: { address: ch[index]!.address!, index, isChange: true },
+      addressData: { chain_stats: { tx_count: used ? 1 : 0 }, mempool_stats: { tx_count: 0 } }, txs: [], utxos: [],
+    }) as unknown as import("@/lib/analysis/wallet-audit").WalletAddressInfo;
+    const infos = [info(0, true), info(1, false), info(2, false)];
+    const orig = new btc.Transaction({ allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true });
+    orig.addInput({ txid: "c".repeat(64), index: 0 });
+    orig.addOutput({ script: btc.OutScript.encode({ type: "wpkh", hash: new Uint8Array(20).fill(7) }), amount: 10_000n });
+    orig.addOutput({ script: ch[1]!.script, amount: 39_000n });
+    const lock = (over: Partial<PayjoinLock>): { lock: PayjoinLock } => ({ lock: {
+      id: "s1", network: "testnet4", outpoints: ["c".repeat(64) + ":0"], recipient: { address: "tb1q", amount: 1 }, mailboxHash: "ab",
+      originalTx: bytesToHex(orig.toBytes(true, false)), originalTxid: orig.id, state: "waiting", createdAt: 1, expiresAt: 2, updatedAt: 1, ...over,
+    } });
+    expect(nextChangeIndex(infos)).toBe(1);
+    const reserved = sessionChangeIndexes([lock({})], infos);
+    expect(reserved).toEqual([1]);
+    expect(nextChangeIndex(infos, reserved)).toBe(2);
+    // A finished session reserves nothing
+    expect(sessionChangeIndexes([lock({ state: "paid-payjoin" })], infos)).toEqual([]);
+  });
+});

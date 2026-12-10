@@ -50,7 +50,7 @@ describe("payjoin session machine", () => {
 
   it("fatal after the first POST attempt -> stop screen, coins stay locked", () => {
     const r = apply(lock(), { t: "fatal", error: "x" });
-    expect(r.patch).toEqual({ state: "stopped", stopKind: "stop" });
+    expect(r.patch).toEqual({ state: "stopped", stopKind: "stop", closed: true });
     expect(r.screen).toBe("stop");
     expect(coinsLocked(r.lock)).toBe(true);
   });
@@ -123,14 +123,47 @@ describe("payjoin session machine", () => {
     expect(apply(lock({ state: "confirming", sent: "payjoin", payjoinTxid: PJ }), { t: "spent", by: "original", confirmed: true }).lock.state).toBe("paid-fallback");
   });
 
-  it("spent by another transaction -> spent-elsewhere, terminal, every coin unlocked", () => {
+  it("spent by another transaction -> spent-elsewhere; coins stay locked until that spend confirms", () => {
     for (const state of ["waiting", "confirming", "stopped"] as const) {
-      const r = apply(lock({ state }), { t: "spent", by: "other", confirmed: false });
+      const r = apply(lock({ state }), { t: "spent", by: "other", txid: OTHER, confirmed: false });
       expect(r.lock.state).toBe("stopped");
+      expect(r.lock.spentTxid).toBe(OTHER);
       expect(r.screen).toBe("spent-elsewhere");
-      expect(coinsLocked(r.lock)).toBe(false);
+      expect(coinsLocked(r.lock)).toBe(true);
       expect(step(r.lock, { t: "keep-waiting" }, T0 + 2000).lock).toEqual({});
+      const c = apply(r.lock, { t: "spent", by: "other", txid: OTHER, confirmed: true });
+      expect(c.screen).toBe("spent-elsewhere");
+      expect(coinsLocked(c.lock)).toBe(false);
     }
+    expect(coinsLocked(apply(lock(), { t: "spent", by: "other", txid: OTHER, confirmed: true }).lock)).toBe(false);
+  });
+
+  it("an unconfirmed other spend that drops (two misses 10 minutes apart) -> back to the stop screen", () => {
+    const r = apply(lock(), { t: "spent", by: "other", txid: OTHER, confirmed: false }).lock;
+    const first = apply(r, { t: "miss" }, T0);
+    expect(first.patch).toEqual({ missedAt: T0 });
+    expect(first.screen).toBe("spent-elsewhere");
+    expect(step(first.lock, { t: "miss" }, T0 + DROP_AFTER_MS - 1).lock).toEqual({});
+    const dropped = apply(first.lock, { t: "miss" }, T0 + DROP_AFTER_MS);
+    expect(dropped.screen).toBe("stop");
+    expect(dropped.lock.spentTxid).toBeUndefined();
+    expect(coinsLocked(dropped.lock)).toBe(true);
+    // A confirmed other spend never drops
+    const conf = apply(r, { t: "spent", by: "other", txid: OTHER, confirmed: true }).lock;
+    expect(step(conf, { t: "miss" }, T0).lock).toEqual({});
+  });
+
+  it("spent by the Payjoin before act(signed) stored it: payjoinTxid is recorded from the spend", () => {
+    const r = apply(lock({ state: "proposal" }), { t: "spent", by: "payjoin", txid: PJ, confirmed: false });
+    expect(r.lock).toMatchObject({ state: "confirming", sent: "payjoin", payjoinTxid: PJ });
+  });
+
+  it("a fatal engine error closes the session: Keep waiting is refused from then on", () => {
+    const r = apply(lock(), { t: "fatal", error: "x" });
+    expect(r.lock.closed).toBe(true);
+    expect(step(r.lock, { t: "keep-waiting" }, T0 + 2000).lock).toEqual({});
+    const w = apply(r.lock, { t: "cancel-in-wallet" });
+    expect(step(w.lock, { t: "keep-waiting" }, T0 + 2000).lock).toEqual({});
   });
 
   it("a repeated chain observation writes nothing", () => {

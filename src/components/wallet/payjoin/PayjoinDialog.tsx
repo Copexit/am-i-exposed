@@ -21,7 +21,7 @@ import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { PaymentRequest } from "@/lib/payjoin/bip21";
 import { loadPayjoinEngine, PayjoinEngineError } from "@/lib/payjoin/engine";
 import { isOutcome, screenOf, type PjScreen } from "@/lib/payjoin/machine";
-import { recipientScriptType } from "@/lib/payjoin/plans";
+import { recipientScriptType, sessionChangeIndexes } from "@/lib/payjoin/plans";
 import {
   checkSign2, claimFromSession, feeContribution, finalizedPsbt, originalFeeRate, PJ_MAX_ORIGINAL_BYTES, prevoutsOfPsbt, prevoutsOfTxs,
   rawToFinalizedPsbt, stripForPayjoin, type OwnInput,
@@ -380,6 +380,7 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
   const [built, setBuilt] = useState<{ b: Built; opts: SendOptions; pj: PjInfo } | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const signer = useMemo(() => getSigner(walletId(key)), [key]);
+  const { sessions } = usePayjoinSessions();
 
   useEffect(() => {
     let live = true;
@@ -415,7 +416,7 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
       if (used) return fail(t("wallet.payjoin.reason.used", { defaultValue: "This payment request was already used. Ask the recipient for a new one." }));
       let b: Built;
       try {
-        b = await buildFromPlan({ plan, recipient: request.address, amount: plan.paymentAmount, key, fingerprint: origin.fingerprint, accountPath: origin.accountPath, infos, config });
+        b = await buildFromPlan({ plan, recipient: request.address, amount: plan.paymentAmount, key, fingerprint: origin.fingerprint, accountPath: origin.accountPath, infos, config, reserved: sessionChangeIndexes(sessions, infos) });
       } catch (e) {
         return fail(buildErrorText(e, t));
       }

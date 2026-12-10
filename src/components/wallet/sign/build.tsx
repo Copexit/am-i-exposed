@@ -22,6 +22,8 @@ type T = ReturnType<typeof useTranslation>["t"];
 export async function buildFromPlan(p: {
   plan: CoinSelectionPlan; recipient: string; amount: number; key: WalletKey; fingerprint: string; accountPath: string;
   infos: readonly WalletAddressInfo[]; config: NetworkConfig;
+  /** More change indexes to skip: open Payjoin sessions' change (plans.ts sessionChangeIndexes) */
+  reserved?: readonly number[];
 }): Promise<Built> {
   const { plan, key, infos, config } = p;
   const byAddress = new Map(infos.map(i => [i.derived.address, i.derived]));
@@ -36,7 +38,7 @@ export async function buildFromPlan(p: {
     fetchTipHeight(config.mempoolBaseUrl, AbortSignal.timeout(30_000)),
   ]);
   if (tip === null) throw new Error("tip");
-  let changeIndex = plan.change > 0 ? nextChangeIndex(infos, reservedChange(key)) : null;
+  let changeIndex = plan.change > 0 ? nextChangeIndex(infos, [...reservedChange(key), ...(p.reserved ?? [])]) : null;
   // Another wallet on the same key may have used the next change address since the scan.
   for (let n = 0; changeIndex !== null && n < CHANGE_GAP; n++, changeIndex++) {
     const a = await fresh.getAddress(changeAddress(key, changeIndex));

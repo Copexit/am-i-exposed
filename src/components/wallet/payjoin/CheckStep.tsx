@@ -87,8 +87,9 @@ export function explainProposal(rebuilt: string, rec: PayjoinRecord, network: Bi
     try { address = btc.Address(net).encode(btc.OutScript.decode(o.script!)); } catch { /* non-standard */ }
     if (claim.outputs[i] === "s") { sOut += v; change = { address, sats: v }; continue; }
     rOut += v;
-    if (bytesToHex(o.script!) === pay) paysRequest = true;
-    if (!payment) payment = { address, sats: v };
+    // The output paying the request's script; the first recipient output only when the address was substituted
+    if (bytesToHex(o.script!) === pay) { paysRequest = true; payment = { address, sats: v }; }
+    else if (!paysRequest && !payment) payment = { address, sats: v };
   }
   if (!paysRequest) substituted = payment?.address ?? "";
   // The sender's cost in the Original: own coins minus own outputs (anything but the payment)

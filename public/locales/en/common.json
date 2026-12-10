@@ -4197,6 +4197,8 @@
   "wallet.payjoin.reason.p2pkh": "Legacy (P2PKH) wallets cannot pay with Payjoin; you can pay normally.",
   "wallet.payjoin.reason.signer": "This device cannot sign Payjoin transactions.",
   "wallet.payjoin.reason.used": "This payment request was already used. Ask the recipient for a new one.",
+  "wallet.payjoin.payAnyway": "Pay this address anyway",
+  "wallet.payjoin.payAgainConfirm": "You may have paid this request already. Pay again?",
   "wallet.payjoin.reason.store": "Payjoin payments cannot be saved on this device right now; you can pay normally.",
   "wallet.payjoin.reason.invalid": "This Payjoin request cannot be read; you can pay normally.",
   "wallet.payjoin.uriInvalid": "This payment request cannot be read.",

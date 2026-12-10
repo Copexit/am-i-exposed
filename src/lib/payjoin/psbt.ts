@@ -88,6 +88,33 @@ export function stripForPayjoin(psbtB64: string): string {
   return toBase64(RawPSBTV0.encode(p));
 }
 
+/**
+ * The txid the proposal's Payjoin gets once signed, so a broadcast seen before Sign 2
+ * was saved is still recognised. Txids exclude witnesses, but not scriptSigs: the
+ * recipient's inputs keep their final scriptSig from the proposal, own inputs take the
+ * one of the signed original (the redeem script push for P2SH-P2WPKH, empty for native
+ * segwit; Sign 2 must sign the same unsigned transaction). Null when it cannot be known.
+ */
+export function payjoinTxidOf(proposalB64: string, originalTxHex: string): string | null {
+  try {
+    const orig = btc.Transaction.fromRaw(hexToBytes(originalTxHex), RAW_OPTS);
+    const own = new Map(ins(orig).map(i => [outpointOf(i), i.finalScriptSig]));
+    const tx = fromB64(proposalB64);
+    for (let i = 0; i < tx.inputsLength; i++) {
+      const inp = tx.getInput(i);
+      if (isFinal(inp)) continue;
+      const op = outpointOf(inp);
+      // Neither finalized by the recipient nor one of ours: its scriptSig is unknown
+      if (!own.has(op)) return null;
+      const sig = own.get(op);
+      if (sig?.length) tx.updateInput(i, { finalScriptSig: sig }, true);
+    }
+    return tx.id;
+  } catch {
+    return null;
+  }
+}
+
 export type Sign2Mismatch = "inputs" | "outputs" | "locktime" | "version" | "sequence" | "unsigned-own-input" | "not-tx";
 
 /** Differences between two unsigned transactions: outpoints in order, sequences, outputs (script, value) in order, locktime, version. */

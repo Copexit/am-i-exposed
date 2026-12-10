@@ -18,7 +18,7 @@ export type PjEvent =
   | { t: "replay-failed" }
   | { t: "signed"; tx: string }
   | { t: "broadcast"; txid: string }
-  | { t: "spent"; by: "original" | "payjoin" | "other"; confirmed: boolean }
+  | { t: "spent"; by: "original" | "payjoin" | "other"; confirmed: boolean; txid?: string }
   | { t: "miss" } // the sent tx was found nowhere on one chain check
   | { t: "dropped" }
   | { t: "stop" }
@@ -49,16 +49,22 @@ export function screenOf(lock: PayjoinLock, hasProgress = true): PjScreen {
 /** Final outcomes: once shown (seenAt) and confirmed, the records may go. */
 export const isOutcome = (s: PjScreen) => s === "paid-payjoin" || s === "paid-fallback" || s === "spent-elsewhere";
 
-/** The session's coins are kept out of new payments. */
+/** The session's coins are kept out of new payments. Spent elsewhere: only once that spend confirmed (it may still drop). */
 export function coinsLocked(lock: PayjoinLock): boolean {
-  return lock.state !== "paid-payjoin" && lock.state !== "paid-fallback" && lock.stopKind !== "spent-elsewhere" && lock.stopKind !== "not-sent";
+  if (lock.stopKind === "spent-elsewhere") return !lock.spentConfirmed;
+  return lock.state !== "paid-payjoin" && lock.state !== "paid-fallback" && lock.stopKind !== "not-sent";
 }
+
+/** Spent elsewhere by a transaction not yet confirmed: watched for a drop like a sent one. */
+const otherPending = (lock: PayjoinLock) => lock.state === "stopped" && lock.stopKind === "spent-elsewhere" && !lock.spentConfirmed;
 
 function txidOf(hex: string): string {
   return btc.Transaction.fromRaw(hexToBytes(hex), { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true }).id;
 }
 
 const STOP = { state: "stopped", stopKind: "stop" } as const;
+/** The sent (or the other) transaction left the mempool unconfirmed: back to the stop screen */
+const DROPPED = { ...STOP, sent: undefined, missedAt: undefined, spentTxid: undefined } as const;
 
 function patchFor(lock: PayjoinLock, e: PjEvent, now: number): Partial<PayjoinLock> {
   const s = lock.state;
@@ -73,7 +79,8 @@ function patchFor(lock: PayjoinLock, e: PjEvent, now: number): Partial<PayjoinLo
       return s === "waiting" ? { state: "proposal" } : {};
     case "fatal":
       if (s !== "waiting") return {};
-      return lock.attemptedAt === undefined ? { state: "stopped", stopKind: "not-sent" } : STOP;
+      // The library session is over: Keep waiting cannot bring it back
+      return lock.attemptedAt === undefined ? { state: "stopped", stopKind: "not-sent" } : { ...STOP, closed: true };
     case "expired":
       return s === "waiting" ? { state: "expired" } : {};
     case "replay-failed":
@@ -86,21 +93,25 @@ function patchFor(lock: PayjoinLock, e: PjEvent, now: number): Partial<PayjoinLo
       return sent ? { state: "confirming", sent, stopKind: undefined, missedAt: undefined } : {};
     }
     case "spent":
-      if (e.by === "other") return { state: "stopped", stopKind: "spent-elsewhere", missedAt: undefined };
-      if (e.by === "payjoin") return { state: e.confirmed ? "paid-payjoin" : "confirming", sent: "payjoin", stopKind: undefined, missedAt: undefined };
+      if (e.by === "other") {
+        return { state: "stopped", stopKind: "spent-elsewhere", missedAt: undefined, spentConfirmed: e.confirmed || undefined, ...(e.txid ? { spentTxid: e.txid } : {}) };
+      }
+      if (e.by === "payjoin") {
+        return { state: e.confirmed ? "paid-payjoin" : "confirming", sent: "payjoin", stopKind: undefined, missedAt: undefined, payjoinTxid: lock.payjoinTxid ?? e.txid };
+      }
       // Unconfirmed: the original may still leave the mempool, so coins stay locked and drop detection runs
       if (e.confirmed) return { state: "paid-fallback", stopKind: undefined, missedAt: undefined };
       return s === "paid-fallback" || s === "paid-payjoin" ? {} : { state: "confirming", sent: "original", stopKind: undefined, missedAt: undefined };
     case "miss":
-      if (s !== "confirming") return {};
+      if (s !== "confirming" && !otherPending(lock)) return {};
       if (lock.missedAt === undefined) return { missedAt: now };
-      return now - lock.missedAt >= DROP_AFTER_MS ? { ...STOP, sent: undefined, missedAt: undefined } : {};
+      return now - lock.missedAt >= DROP_AFTER_MS ? DROPPED : {};
     case "dropped":
-      return s === "confirming" ? { ...STOP, sent: undefined, missedAt: undefined } : {};
+      return s === "confirming" || otherPending(lock) ? DROPPED : {};
     case "stop":
       return pre || (s === "stopped" && lock.stopKind === "watching") ? STOP : {};
     case "keep-waiting":
-      return stopScreen && now < lock.expiresAt ? { state: "waiting", stopKind: undefined } : {};
+      return stopScreen && !lock.closed && now < lock.expiresAt ? { state: "waiting", stopKind: undefined } : {};
     case "cancel-in-wallet":
       return pre || s === "expired" || (s === "stopped" && lock.stopKind === "stop") ? { state: "stopped", stopKind: "watching" } : {};
   }

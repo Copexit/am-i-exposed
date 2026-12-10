@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as btc from "@scure/btc-signer";
-import { hexToBytes } from "@/lib/bitcoin/hex";
+import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
 import { toBase64 } from "@/lib/wallet/psbt-builder";
 import { deleteIdb } from "@/lib/platform";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
@@ -368,12 +368,12 @@ describe("runSession: chain watch", () => {
     expect(h.clock.now - first.lock.missedAt!).toBeGreaterThanOrEqual(DROP_AFTER_MS);
   });
 
-  it("a seen not-sent session is removed without a confirmation; the mailbox mark stays", async () => {
+  it("a seen not-sent session is removed without a confirmation; nothing was POSTed, so the request is free again", async () => {
     await store.create(session({ state: "stopped", stopKind: "not-sent", seenAt: T0 }));
     const h = harness(store, simEngine().engine, { sleepBudget: 3 });
     await drive("s1", h);
     expect(await loadRecord(store, "s1")).toBeNull();
-    expect(await store.isMailboxUsed("ab".repeat(32))).toBe(true);
+    expect(await store.isMailboxUsed("ab".repeat(32))).toBe(false);
   });
 
   it("outspends by the Payjoin: paid-payjoin once confirmed", async () => {
@@ -390,6 +390,60 @@ describe("runSession: chain watch", () => {
     expect(seen.at(-1)!.screen).toBe("paid-payjoin");
   });
 
+  it("an unconfirmed other spend keeps the coins locked; it dropping (two misses 10 minutes apart) returns to the stop screen", async () => {
+    await store.create(session({ attemptedAt: T0 }));
+    let calls = 0;
+    const h = harness(store, simEngine().engine, {
+      sleepBudget: 40,
+      outspends: async () => (calls++ === 0 ? spentBy(OTHER) : [{ spent: false }]),
+    });
+    const seen = await drive("s1", h, (s) => s.screen === "stop");
+    const other = seen.find((s) => s.screen === "spent-elsewhere")!;
+    expect(other.lock.spentTxid).toBe(OTHER);
+    expect(coinsLocked(other.lock)).toBe(true);
+    const first = seen.find((s) => s.lock.missedAt !== undefined)!;
+    expect(first.screen).toBe("spent-elsewhere");
+    expect(seen.at(-1)!.screen).toBe("stop");
+    expect(h.clock.now - first.lock.missedAt!).toBeGreaterThanOrEqual(DROP_AFTER_MS);
+  });
+
+  it("an unconfirmed other spend still in the mempool (outspends lagging) is no drop", async () => {
+    await store.create(session({ state: "stopped", stopKind: "spent-elsewhere", spentTxid: OTHER }));
+    const h = harness(store, simEngine().engine, { status: { [OTHER]: "mempool" }, sleepBudget: 20 });
+    const seen = await drive("s1", h);
+    expect(seen.every((s) => s.screen === "spent-elsewhere" && s.lock.missedAt === undefined)).toBe(true);
+  });
+
+  it("the Payjoin broadcast elsewhere before act(signed): its txid matches the stored proposal, so it is the Payjoin (P2SH-P2WPKH own input)", async () => {
+    const redeem = btc.p2wpkh(PUB).script;
+    const nested = btc.p2sh(btc.p2wpkh(PUB));
+    const ownScriptSig = btc.Script.encode([redeem]);
+    const witness = [new Uint8Array(71).fill(1), PUB];
+    // Signed original: the own input with its scriptSig
+    const orig = new btc.Transaction({ allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true });
+    orig.addOutput({ script: btc.p2wpkh(PUB).script, amount: 40_000n });
+    orig.addInput({ txid: PARENT_A, index: 0, finalScriptSig: ownScriptSig, finalScriptWitness: witness });
+    // Proposal: own input unsigned, the recipient's input finalized (native segwit)
+    const prop = new btc.Transaction({ allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true });
+    prop.addOutput({ script: btc.p2wpkh(PUB).script, amount: 70_000n });
+    prop.addInput({ txid: PARENT_A, index: 0, witnessUtxo: { script: nested.script, amount: 50_000n } });
+    prop.addInput({ txid: PARENT_B, index: 1, witnessUtxo: { script: btc.p2wpkh(PUB).script, amount: 30_000n }, finalScriptWitness: witness });
+    // The final Payjoin as broadcast: every input signed
+    const fin = new btc.Transaction({ allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true });
+    fin.addOutput({ script: btc.p2wpkh(PUB).script, amount: 70_000n });
+    fin.addInput({ txid: PARENT_A, index: 0, finalScriptSig: ownScriptSig, finalScriptWitness: witness });
+    fin.addInput({ txid: PARENT_B, index: 1, finalScriptWitness: witness }, true);
+    const finTxid = fin.id;
+    await store.create(session(
+      { state: "proposal", attemptedAt: T0, originalTx: bytesToHex(orig.toBytes(true, true)), originalTxid: orig.id },
+      { proposal: toBase64(prop.toPSBT(0)) },
+    ));
+    const h = harness(store, simEngine().engine, { outs: { [PARENT_A]: spentBy(finTxid) } });
+    const seen = await drive("s1", h, (s) => s.lock.state === "confirming");
+    expect(seen.at(-1)!.lock).toMatchObject({ state: "confirming", sent: "payjoin", payjoinTxid: finTxid });
+    expect(seen.at(-1)!.screen).toBe("paid-payjoin");
+  });
+
   it("outspends by another tx: spent-elsewhere", async () => {
     await store.create(session());
     const h = harness(store, simEngine().engine, { outs: { [PARENT_A]: spentBy(OTHER) } });
@@ -397,9 +451,9 @@ describe("runSession: chain watch", () => {
     expect(seen.at(-1)!.lock.stopKind).toBe("spent-elsewhere");
   });
 
-  it("one own input spent by a third tx: spent-elsewhere, every coin unlocked", async () => {
+  it("one own input spent by a third tx: spent-elsewhere, every coin unlocked once it confirms", async () => {
     await store.create(session({ outpoints: [`${PARENT_A}:0`, `${PARENT_B}:1`] }));
-    const h = harness(store, simEngine().engine, { outs: { [PARENT_B]: [{ spent: false }, ...spentBy(OTHER)] } });
+    const h = harness(store, simEngine().engine, { outs: { [PARENT_B]: [{ spent: false }, ...spentBy(OTHER, true)] } });
     const seen = await drive("s1", h, (s) => s.screen === "spent-elsewhere");
     expect(coinsLocked(seen.at(-1)!.lock)).toBe(false);
     expect(h.outspendCalls.map(([, t]) => t).sort()).toEqual([PARENT_A, PARENT_B]);

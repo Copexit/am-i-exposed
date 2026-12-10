@@ -34,7 +34,8 @@ export function StopScreen({ lock, busy, onSendOriginal, onKeepWaiting, onCancel
   }
 
   const watching = lock.state === "stopped" && lock.stopKind === "watching";
-  const canWait = lock.state === "stopped" && (lock.stopKind === "stop" || watching) && now < lock.expiresAt;
+  // Not once the library session ended (fatal engine error): nothing to wait for
+  const canWait = lock.state === "stopped" && (lock.stopKind === "stop" || watching) && !lock.closed && now < lock.expiresAt;
   const until = when(lock.expiresAt, i18n.language);
 
   if (watching) {

@@ -47,6 +47,7 @@ vi.mock("@/hooks/usePayjoinSessions", async (orig) => ({
   ...(await orig<typeof import("@/hooks/usePayjoinSessions")>()),
   usePayjoinSessions: (): Partial<PayjoinSessionsValue> => ({ sessions: h.sessions as PayjoinSessionsValue["sessions"], openCount: h.sessions.length, status: "ok" }),
 }));
+vi.mock("../CreateTxDialog", () => ({ CreateTxDialog: () => <div data-testid="create-tx-dialog" /> }));
 vi.mock("@/components/QrScanner", () => ({
   QrScanner: ({ onResult, onClose }: { onResult: (t: string) => void; onClose: () => void }) => (
     <button type="button" onClick={() => { onResult(h.qrText); onClose(); }}>fake-scan</button>
@@ -188,6 +189,26 @@ describe("Payjoin entry", () => {
     paste(s.field, URI);
     expect(await screen.findByText("Payjoin payments cannot be saved on this device right now; you can pay normally.")).toBeTruthy();
     expect(screen.queryByText("This recipient accepts Payjoin.")).toBeNull();
+  });
+
+  it("a used request blocks Create; Pay this address anyway opens the normal payment only after the confirm", async () => {
+    h.mailboxUsed = async () => true;
+    const { field } = setup();
+    paste(field, URI);
+    await screen.findAllByText("This payment request was already used. Ask the recipient for a new one.");
+    suggest();
+    const create = screen.getAllByTestId("plan-create-tx")[0] as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    fireEvent.click(create);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const anyway = screen.getAllByRole("button", { name: "Pay this address anyway" })[0]!;
+    fireEvent.click(anyway);
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith("You may have paid this request already. Pay again?"));
+    expect(screen.queryByTestId("create-tx-dialog")).toBeNull();
+    confirm.mockReturnValue(true);
+    fireEvent.click(anyway);
+    expect(await screen.findByTestId("create-tx-dialog")).toBeTruthy();
+    confirm.mockRestore();
   });
 
   it("asks which device signs once per wallet, and the answer is editable from the banner", async () => {

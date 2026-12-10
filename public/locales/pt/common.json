@@ -4203,6 +4203,8 @@
   "wallet.payjoin.reason.p2pkh": "Carteiras legadas (P2PKH) não podem pagar com Payjoin; você pode pagar normalmente.",
   "wallet.payjoin.reason.signer": "Este dispositivo não consegue assinar transações Payjoin.",
   "wallet.payjoin.reason.used": "Esta solicitação de pagamento já foi usada. Peça uma nova ao destinatário.",
+  "wallet.payjoin.payAnyway": "Pagar a este endereço mesmo assim",
+  "wallet.payjoin.payAgainConfirm": "Pode ser que você já tenha pago esta solicitação. Pagar novamente?",
   "wallet.payjoin.reason.store": "Pagamentos Payjoin não podem ser salvos neste dispositivo agora; você pode pagar normalmente.",
   "wallet.payjoin.reason.invalid": "Não foi possível ler esta solicitação de Payjoin; você pode pagar normalmente.",
   "wallet.payjoin.uriInvalid": "Não foi possível ler esta solicitação de pagamento.",

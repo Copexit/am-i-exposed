@@ -5,7 +5,7 @@ import { act, cleanup, render, renderHook, waitFor } from "@testing-library/reac
 import { createElement, useEffect, type ReactNode } from "react";
 import * as btc from "@scure/btc-signer";
 import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
-import { deleteIdb } from "@/lib/platform";
+import { deleteIdb, PAYJOIN_USED_KEY } from "@/lib/platform";
 import { payjoinStore, StoreUnavailable, type PayjoinLock, type PayjoinProgress, type PayjoinStore } from "@/lib/payjoin/store";
 import type { ChannelMsg } from "@/lib/payjoin/lease";
 import { createFakeEngine } from "@/lib/payjoin/__tests__/fake-engine";
@@ -68,7 +68,33 @@ beforeEach(async () => {
 afterEach(() => cleanup());
 
 describe("usePayjoinSessions", () => {
+  it("never used Payjoin (no flag): the store is not opened and nothing reads as untracked, even when it is broken", async () => {
+    const open = vi.fn(() => Promise.reject(new StoreUnavailable()));
+    const store = { ...payjoinStore(), open } as PayjoinStore;
+    const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ store })) });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(open).not.toHaveBeenCalled();
+    expect(result.current.status).toBe("ok");
+    expect(indexedDB.databases ? (await indexedDB.databases()).some((d) => d.name === "aie-payjoin") : false).toBe(false);
+  });
+
+  it("store.create sets the used flag", async () => {
+    await payjoinStore().create(session());
+    expect(localStorage.getItem(PAYJOIN_USED_KEY)).toBe("1");
+  });
+
+  it("register opens the store without the flag", async () => {
+    const open = vi.fn(() => payjoinStore().open());
+    const store = { ...payjoinStore(), open } as PayjoinStore;
+    const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ store })) });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(open).not.toHaveBeenCalled();
+    act(() => result.current.register("s9"));
+    await waitFor(() => expect(open).toHaveBeenCalled());
+  });
+
   it("StoreUnavailable: status unavailable, not an empty list", async () => {
+    localStorage.setItem(PAYJOIN_USED_KEY, "1");
     const store = { ...payjoinStore(), open: () => Promise.reject(new StoreUnavailable()) } as PayjoinStore;
     const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ store })) });
     await waitFor(() => expect(result.current.status).toBe("unavailable"));
@@ -234,6 +260,7 @@ describe("usePayjoinSessions", () => {
 
   it("lists unreadable records and discards one on request", async () => {
     const discardCorrupt = vi.fn(async (_id: string) => {});
+    localStorage.setItem(PAYJOIN_USED_KEY, "1");
     let corrupt = ["bad"];
     const store = {
       ...payjoinStore(),

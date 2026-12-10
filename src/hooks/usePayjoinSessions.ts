@@ -4,7 +4,8 @@
  * Open Payjoin payments (spec section 8): loaded at start-up, driven in the tab that
  * holds each session's lease, mirrored in the others. Mounted once in AppShell; in
  * the apps inside the lock gate, so the first load waits for the store unlock.
- * Everything Payjoin (store, runner, engine) loads lazily: the engine only when a
+ * Everything Payjoin (store, runner, engine) loads lazily: nothing at all on a device
+ * that never created a session (no PAYJOIN_USED_KEY flag), the engine only when a
  * record exists or a session is registered.
  */
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -15,6 +16,7 @@ import type { RunnerDeps, SessionView } from "@/lib/payjoin/runner";
 import { isOutcome, type PjEvent } from "@/lib/payjoin/machine";
 import { acquireLease, LEASE_REFRESH_MS, openChannel, type ChannelMsg, type Lease } from "@/lib/payjoin/lease";
 import type { ScanPayjoin } from "@/lib/analysis/detect-input";
+import { PAYJOIN_USED_KEY, storage } from "@/lib/platform";
 
 // Inlined per module: the bundler folds the env check
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -90,7 +92,12 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
   let unavailable = false;
   let disposed = false;
   let lastLoad = 0;
-  const runnerMod = import("@/lib/payjoin/runner");
+  // Loaded when first needed: a device that never used Payjoin never loads the runner (and its PSBT code)
+  let runnerP: Promise<typeof import("@/lib/payjoin/runner")> | null = null;
+  const runnerMod = () => (runnerP ??= import("@/lib/payjoin/runner"));
+  /** Set by register(): a session is being created here, so the records are read even before the flag exists. */
+  let armed = false;
+  const used = () => armed || storage.getItem(PAYJOIN_USED_KEY) === "1";
 
   const channel = openChannel((m: ChannelMsg) => {
     if (m.type === "wake") {
@@ -116,7 +123,7 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
   async function load(): Promise<void> {
     lastLoad = Date.now();
     const d = await getDeps();
-    const { sessionView } = await runnerMod;
+    const { sessionView } = await runnerMod();
     let opened;
     try {
       opened = await d.store.open();
@@ -193,7 +200,7 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
     void (async () => {
       let ended = false;
       try {
-        const { runSession } = await runnerMod;
+        const { runSession } = await runnerMod();
         for await (const v of runSession(id, { ...d, engine, sleep }, ctrl.signal)) {
           if (ctrl.signal.aborted) break;
           on.set(id, v);
@@ -220,16 +227,18 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
   // Takeover after another tab closes; a store that was unavailable is read again; a periodic reload as a backstop
   const tick = setInterval(() => {
+    // Never used Payjoin on this device: no records to read (another tab creating one sets the flag)
+    if (!used()) return;
     if (unavailable || Date.now() - lastLoad >= RELOAD_MS) void load();
     for (const id of known) if (!runners.has(id)) void claim(id);
   }, LEASE_REFRESH_MS);
 
-  void load();
+  if (used()) void load();
 
   /** Applied here with the store's compare-and-set (any tab may write), then the driving runner is woken. */
   async function act(id: string, e: PjEvent): Promise<SessionView | null> {
     const d = await getDeps();
-    const { applyEvent } = await runnerMod;
+    const { applyEvent } = await runnerMod();
     const out = await applyEvent(d.store, id, e, d.now());
     if (!out) return null;
     const v = { lock: out.lock, screen: out.screen };
@@ -243,16 +252,18 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
 
   return {
     register(id: string) {
+      armed = true;
+      if (lastLoad === 0) void load();
       known.add(id);
       void claim(id);
     },
     act,
     async chainCheck(id: string): Promise<ChainCheck> {
       const d = await getDeps();
-      const { loadRecord, findSpend } = await runnerMod;
+      const { loadRecord, findSpend } = await runnerMod();
       const r = await loadRecord(d.store, id);
       if (!r) return "error";
-      const spend = await findSpend(d, r.lock);
+      const spend = await findSpend(d, r.lock, r.progress?.proposal);
       if (spend === null) return "error";
       if (spend === undefined) return "none";
       await act(id, { t: "spent", ...spend });
@@ -260,7 +271,7 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
     },
     async markSeen(id: string): Promise<void> {
       const d = await getDeps();
-      const { loadRecord, sessionView } = await runnerMod;
+      const { loadRecord, sessionView } = await runnerMod();
       const now = d.now();
       for (let i = 0; i < 10; i++) {
         const r = await loadRecord(d.store, id);

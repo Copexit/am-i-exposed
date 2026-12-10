@@ -110,6 +110,7 @@ vi.mock("@/hooks/usePayjoinSessions", async () => {
 });
 
 import { PayjoinDialog } from "../payjoin/PayjoinDialog";
+import { StopScreen } from "../payjoin/StopScreen";
 import { payjoinStore, type PayjoinLock } from "@/lib/payjoin/store";
 import { applyEvent, loadRecord, sessionView } from "@/lib/payjoin/runner";
 import { originalFeeRate } from "@/lib/payjoin/psbt";
@@ -389,6 +390,22 @@ describe("PayjoinDialog: waiting and stop", () => {
     expect(screen.getByTestId("pj-expiry")).toBeTruthy();
     expect(await screen.findByTestId("pj-relay")).toBeTruthy();
     expect(screen.getByTestId("pj-relay").textContent).toMatch(/pj\.bobspacebkk\.com|pj\.benalleng\.com|ohttp\.achow101\.com/);
+  });
+
+  it("after a fatal engine error (lock.closed) the stop screen hides Keep waiting", () => {
+    const base: PayjoinLock = {
+      id: "s1", network: "signet", outpoints: [], recipient: { address: "tb1q", amount: 1 }, mailboxHash: "ab", originalTx: "", originalTxid: "",
+      state: "stopped", stopKind: "stop", createdAt: 1, expiresAt: Date.now() + 3_600_000, updatedAt: 1,
+    };
+    const noop = () => {};
+    const props = { busy: false, onSendOriginal: noop, onKeepWaiting: noop, onCancelInWallet: noop, onClose: noop };
+    const r = render(<StopScreen lock={base} {...props} />);
+    expect(screen.queryByTestId("pj-keep-waiting")).toBeTruthy();
+    r.rerender(<StopScreen lock={{ ...base, closed: true }} {...props} />);
+    expect(screen.queryByTestId("pj-keep-waiting")).toBeNull();
+    r.rerender(<StopScreen lock={{ ...base, stopKind: "watching", closed: true }} {...props} />);
+    expect(screen.getByTestId("pj-watching")).toBeTruthy();
+    expect(screen.queryByTestId("pj-keep-waiting")).toBeNull();
   });
 
   it("Stop leads to the stop screen with three choices; keep waiting and cancel-in-wallet work", async () => {

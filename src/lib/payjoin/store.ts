@@ -21,7 +21,7 @@
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import type { OwnInput } from "@/lib/payjoin/psbt";
 import { RawPSBTV0 } from "@scure/btc-signer/psbt.js";
-import { nativeStore, type RawStore } from "@/lib/platform";
+import { nativeStore, PAYJOIN_USED_KEY, storage, type RawStore } from "@/lib/platform";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
@@ -45,8 +45,13 @@ export interface PayjoinLock {          // always stored, no xpub
   attemptedAt?: number;
   /** With state "stopped": which stop. "not-sent" = ended before the first POST attempt (coins free) */
   stopKind?: "stop" | "watching" | "spent-elsewhere" | "not-sent";
-  /** First chain check (while confirming) that found the sent transaction nowhere */
+  /** First chain check (while confirming, or spent elsewhere unconfirmed) that found the transaction nowhere */
   missedAt?: number;
+  /** With stopKind "spent-elsewhere": the spending transaction, and whether it confirmed (only then are the coins free) */
+  spentTxid?: string;
+  spentConfirmed?: boolean;
+  /** The library session ended (fatal engine error): Keep waiting is not offered */
+  closed?: boolean;
 }
 
 export interface PayjoinProgress {      // protocol state, no xpub
@@ -80,7 +85,10 @@ export interface PayjoinStore {
    * lockPatch.updatedAt, or max(now, expected + 1); it must be greater than expectedUpdatedAt.
    */
   transition(id: string, expectedUpdatedAt: number, lockPatch: Partial<PayjoinLock>, progressPatch?: Partial<PayjoinProgress>): Promise<TransitionResult>;
-  /** Deletes lock and progress; refused unless the state is terminal ("not-terminal") and lock.seenAt is set ("not-seen"). The mailbox mark stays. */
+  /**
+   * Deletes lock and progress; refused unless the state is terminal ("not-terminal") and lock.seenAt is set ("not-seen").
+   * The mailbox mark stays, except for a not-sent session that never attempted a POST (cleared in the same write).
+   */
   remove(id: string): Promise<void>;
   /**
    * Drops the unreadable rows of a session: only the progress when the lock is fine (the
@@ -194,6 +202,9 @@ function checkRemovable(lock: unknown, id: string): lock is PayjoinLock {
   return true;
 }
 
+/** Ended before any POST was attempted: the recipient never saw the request used, so its mailbox mark goes with the records. */
+const neverSent = (lock: PayjoinLock) => lock.stopKind === "not-sent" && lock.attemptedAt === undefined;
+
 /** Ids open() reported as corrupt in this tab: the only ones discardCorrupt takes. */
 const reportedCorrupt = new Set<string>();
 function report<T extends { corrupt: string[] }>(r: T): T {
@@ -214,6 +225,11 @@ function serial<T>(id: string, fn: () => Promise<T>): Promise<T> {
   queues.set(id, tail);
   void tail.then(() => { if (queues.get(id) === tail) queues.delete(id); });
   return p;
+}
+
+/** Marks this device as one that used Payjoin (the provider opens the records at start-up only then). */
+function markUsed(): void {
+  try { storage.setItem(PAYJOIN_USED_KEY, "1"); } catch { /* storage unavailable: register() still opens the records */ }
 }
 
 // ---------- Web: IndexedDB ----------
@@ -311,6 +327,7 @@ const webStore: PayjoinStore = {
         tx.objectStore(PROGRESS).add(s.progress);
         mailboxes.add({ hash: s.lock.mailboxHash });
       });
+      markUsed();
     } catch (e) {
       throw e instanceof DOMException && e.name === "ConstraintError" ? new Error("session-exists", { cause: e }) : e;
     }
@@ -327,11 +344,12 @@ const webStore: PayjoinStore = {
     })),
 
   remove: (id) => serial(id, () =>
-    inTx([LOCKS, PROGRESS], "readwrite", async (tx) => {
+    inTx([LOCKS, PROGRESS, MAILBOXES], "readwrite", async (tx) => {
       const [lock] = await webRows(tx, id);
       if (!checkRemovable(lock, id)) return;
       tx.objectStore(LOCKS).delete(id);
       tx.objectStore(PROGRESS).delete(id);
+      if (neverSent(lock)) tx.objectStore(MAILBOXES).delete(lock.mailboxHash);
     })),
 
   discardCorrupt: (id) => serial(id, () =>
@@ -407,6 +425,7 @@ const native: PayjoinStore = {
         [mailboxKey(s.lock.mailboxHash), "1"],
       ]);
     });
+    markUsed();
   }),
 
   transition: (id, expected, lockPatch, progressPatch) => writable(() => serial(id, () =>
@@ -424,7 +443,7 @@ const native: PayjoinStore = {
     nativeStore.exclusive(async (raw) => {
       const [lock] = await nativeRows(raw, id);
       if (!checkRemovable(lock, id)) return;
-      await raw.write(NS, [[lockKey(id), null], [progressKey(id), null]]);
+      await raw.write(NS, [[lockKey(id), null], [progressKey(id), null], ...(neverSent(lock) ? [[mailboxKey(lock.mailboxHash), null] as [string, null]] : [])]);
     }))),
 
   discardCorrupt: (id) => writable(() => serial(id, () =>

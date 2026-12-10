@@ -9,7 +9,7 @@ import type { MempoolOutspend } from "@/lib/api/types";
 import type { PayjoinEngine, relayPost as RelayPost } from "./engine";
 import { PayjoinEngineError } from "./engine-error";
 import { screenOf, step, type PjEvent, type PjScreen } from "./machine";
-import { stripForPayjoin } from "./psbt";
+import { payjoinTxidOf, stripForPayjoin } from "./psbt";
 import { nextRelayFor } from "./relays";
 import type { PayjoinLock, PayjoinProgress, PayjoinRecord, PayjoinStore } from "./store";
 
@@ -96,10 +96,13 @@ export async function applyEvent(store: PayjoinStore, id: string, e: PjEvent, no
   return out && { ...sessionView(out), progress: out.progress };
 }
 
-export type Spend = { by: "original" | "payjoin" | "other"; confirmed: boolean };
+export type Spend = { by: "original" | "payjoin" | "other"; confirmed: boolean; txid: string };
 
-/** Outspends of every own outpoint (one call per parent tx). Null when the backend did not answer, undefined when nothing is spent. */
-export async function findSpend(deps: Pick<RunnerDeps, "outspends">, lock: PayjoinLock): Promise<Spend | null | undefined> {
+/**
+ * Outspends of every own outpoint (one call per parent tx). Null when the backend did not answer, undefined when nothing is spent.
+ * `proposal` (the stored one): before payjoinTxid is saved, a spend by the proposal's txid is the Payjoin, not "elsewhere".
+ */
+export async function findSpend(deps: Pick<RunnerDeps, "outspends">, lock: PayjoinLock, proposal?: string): Promise<Spend | null | undefined> {
   const byParent = new Map<string, number[]>();
   for (const op of lock.outpoints) {
     const [txid, vout] = op.split(":");
@@ -117,10 +120,12 @@ export async function findSpend(deps: Pick<RunnerDeps, "outspends">, lock: Payjo
   } catch {
     return null;
   }
-  const classify = (txid: string): Spend["by"] => (txid === lock.payjoinTxid ? "payjoin" : txid === lock.originalTxid ? "original" : "other");
+  const pjTxid = lock.payjoinTxid
+    ?? (proposal && (lock.state === "proposal" || lock.state === "signed") ? payjoinTxidOf(proposal, lock.originalTx) : null);
+  const classify = (txid: string): Spend["by"] => (txid === pjTxid ? "payjoin" : txid === lock.originalTxid ? "original" : "other");
   // One input spent elsewhere kills the original and the Payjoin
   const s = spends.find((x) => classify(x.txid) === "other") ?? spends.find((x) => classify(x.txid) === "payjoin") ?? spends[0];
-  return s ? { by: classify(s.txid), confirmed: s.confirmed } : undefined;
+  return s ? { by: classify(s.txid), confirmed: s.confirmed, txid: s.txid } : undefined;
 }
 
 /**
@@ -130,7 +135,7 @@ export async function findSpend(deps: Pick<RunnerDeps, "outspends">, lock: Payjo
  */
 async function watch(deps: RunnerDeps, rec: PayjoinRecord): Promise<PayjoinRecord | { removed: PayjoinRecord } | null> {
   const { lock } = rec;
-  const spend = await findSpend(deps, lock);
+  const spend = await findSpend(deps, lock, rec.progress?.proposal);
   let e: PjEvent | null = null;
   let confirmed = false;
   if (spend) {
@@ -142,6 +147,13 @@ async function watch(deps: RunnerDeps, rec: PayjoinRecord): Promise<PayjoinRecor
     if (st === "mempool" || st === "confirmed") {
       confirmed = st === "confirmed";
       e = { t: "spent", by: lock.sent === "original" ? "original" : "payjoin", confirmed };
+    } else if (st === "not-found") e = { t: "miss" };
+  } else if (spend === undefined && lock.stopKind === "spent-elsewhere" && !lock.spentConfirmed) {
+    // The other spend is no longer seen on the coins: still in the mempool, confirmed, or dropped
+    const st = lock.spentTxid ? await deps.txStatus(lock.network, lock.spentTxid).catch(() => "error" as const) : "not-found";
+    if (st === "mempool" || st === "confirmed") {
+      confirmed = st === "confirmed";
+      e = { t: "spent", by: "other", confirmed, txid: lock.spentTxid };
     } else if (st === "not-found") e = { t: "miss" };
   }
   const next = e ? await commit(deps.store, lock.id, rec, e, deps.now()) : rec;

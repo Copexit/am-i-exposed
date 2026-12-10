@@ -40,6 +40,7 @@ import type { PayjoinHandOff } from "./payjoin/PayjoinDialog";
 import { coinsLocked } from "@/lib/payjoin/machine";
 import { lockedOutpoints, payjoinFit, rankForPayjoin, recipientScriptType, type PayjoinFit } from "@/lib/payjoin/plans";
 import { PayjoinBanner, usePayjoinMode } from "./payjoin/PayjoinBanner";
+import { confirmDialog } from "@/lib/platform";
 
 const CreateTxDialog = lazy(() => import("./CreateTxDialog").then(m => ({ default: m.CreateTxDialog })));
 
@@ -128,6 +129,8 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
     walletId: onPayjoin ? wid : null,
     mailboxKey: sessions.map(s => s.lock.mailboxHash).sort().join(),
   });
+  /** The request was already paid or attempted: Create is blocked, "Pay this address anyway" behind a confirm */
+  const usedRequest = pj.mode.kind === "off" && pj.mode.reason === "used";
   /** A URI being typed by hand: no error and no rewrite until paste, blur or submit */
   const typingUri = /^bitcoin:/i.test(recipient) && uriError === null;
   /** The plan being turned into a transaction, with the inputs it was computed for (a snapshot: a refresh does not change it) */
@@ -163,6 +166,16 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
     if (c.request && address.trim() !== c.request.address) c.setRequest(null);
     const a = address.trim();
     return { to: a !== "" && validRecipient(a, network) ? a : null, amount: c.amount };
+  }
+
+  /** "Pay this address anyway" on a used request: the normal payment, only after the confirm */
+  async function payAgain(plan: CoinSelectionPlan) {
+    if (!submitted?.recipient) return;
+    const ok = await confirmDialog(
+      t("wallet.payjoin.payAgainConfirm", { defaultValue: "You may have paid this request already. Pay again?" }),
+      t("wallet.payjoin.payAnyway", { defaultValue: "Pay this address anyway" }),
+    );
+    if (ok) setCreating({ plan, recipient: submitted.recipient, amount: submitted.amount, feeRate: submitted.feeRate });
   }
 
   /** Keystrokes: a URI is kept as typed (parsed on blur or submit), anything else as before. */
@@ -509,6 +522,8 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
                 create={spend && fits?.get(plan)?.fitsSize !== false ? {
                   blocked: sameAddress
                     ? t("wallet.payjoin.sameAddress", { defaultValue: "A Payjoin payment to this address is in progress." })
+                    : usedRequest
+                    ? t("wallet.payjoin.reason.used", { defaultValue: "This payment request was already used. Ask the recipient for a new one." })
                     : pj.mode.kind === "checking"
                     ? t("wallet.payjoin.blockedChecking", { defaultValue: "Checking the Payjoin request first." })
                     : pj.mode.kind === "ask"
@@ -521,6 +536,8 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
                         ? t("wallet.psbt.blockedStale", { defaultValue: "The recipient, amount or fee rate changed. Suggest a selection again to create the transaction." })
                         : null,
                   payjoin: fits !== null,
+                  // Paying a used request again is possible, behind a confirm (it may pay twice)
+                  anyway: usedRequest && singleSig && formMatches ? () => { void payAgain(plan); } : undefined,
                   onCreate: () => {
                     if (!submitted?.recipient) return;
                     if (fits && request && onPayjoin) onPayjoin(plan, request, submitted.feeRate);
@@ -753,7 +770,7 @@ function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, fit, create
   /** Payjoin mode: how well the plan suits a Payjoin */
   fit?: PayjoinFit;
   /** "Create transaction" ("Pay with Payjoin" in Payjoin mode): blocked carries the reason it is not available */
-  create?: { blocked: string | null; payjoin?: boolean; onCreate: () => void };
+  create?: { blocked: string | null; payjoin?: boolean; onCreate: () => void; anyway?: () => void };
   ref?: React.Ref<HTMLElement>;
 }) {
   const { t } = useTranslation();
@@ -883,6 +900,11 @@ function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, fit, create
             {create.payjoin ? t("wallet.payjoin.create", { defaultValue: "Pay with Payjoin" }) : t("wallet.psbt.create", { defaultValue: "Create transaction" })}
           </button>
           {create.blocked && <span className="text-[13px] text-muted">{create.blocked}</span>}
+          {create.anyway && (
+            <button type="button" onClick={create.anyway} className="text-[13px] text-bitcoin hover:text-bitcoin-hover underline-offset-2 hover:underline min-h-[44px] cursor-pointer self-start sm:self-auto">
+              {t("wallet.payjoin.payAnyway", { defaultValue: "Pay this address anyway" })}
+            </button>
+          )}
         </div>
       )}
     </section>

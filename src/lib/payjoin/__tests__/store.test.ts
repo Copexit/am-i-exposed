@@ -171,6 +171,18 @@ function shared(get: () => StoreModule, corruptRow: (kind: "lock" | "progress", 
     expect(await store().isMailboxUsed(s.lock.mailboxHash)).toBe(true);
   });
 
+  it("removing a not-sent session that never POSTed frees its request (mailbox mark cleared); one that did keeps it", async () => {
+    await store().create(session("s1", "a1".repeat(32)));
+    expect((await store().transition("s1", T0, { state: "stopped", stopKind: "not-sent", seenAt: T0 + 1, updatedAt: T0 + 1 })).status).toBe("ok");
+    await store().remove("s1");
+    expect(await store().isMailboxUsed("a1".repeat(32))).toBe(false);
+
+    await store().create(session("s2", "a2".repeat(32)));
+    expect((await store().transition("s2", T0, { state: "stopped", stopKind: "not-sent", attemptedAt: T0, seenAt: T0 + 1, updatedAt: T0 + 1 })).status).toBe("ok");
+    await store().remove("s2");
+    expect(await store().isMailboxUsed("a2".repeat(32))).toBe(true);
+  });
+
   it("refuses a record carrying an xpub or a derivation path, and a stored record has neither", async () => {
     const s = session();
     await expect(store().create({ ...s, lock: { ...s.lock, recipient: { ...s.lock.recipient, label: XPUB } } })).rejects.toThrow();
@@ -405,7 +417,7 @@ describe("payjoin store (native, nativeStore)", () => {
     await m.payjoinStore().create(session());
     invoke.mockClear();
     await m.payjoinStore().transition("s1", T0, { state: "proposal", updatedAt: T0 + 1 }, { proposal: psbt() });
-    expect(invoke.mock.calls.filter(([c]) => c === "store_write")).toHaveLength(1);
+    expect(invoke.mock.calls.filter(([c, a]) => c === "store_write" && a?.ns === "payjoin-sessions")).toHaveLength(1);
   });
 
   it("the compare-and-set runs in the write queue: a queued write is seen before the compare", async () => {
@@ -441,6 +453,18 @@ describe("payjoin store (native, nativeStore)", () => {
     p._resetStoreForTest([]);
     invoke.mockImplementationOnce(async () => { throw "locked"; });
     await expect(m.payjoinStore().open()).rejects.toBeInstanceOf(m.StoreUnavailable);
+  });
+
+  it("create sets the Payjoin-used flag in the encrypted store; wipe removes it", async () => {
+    localStorage.clear();
+    await m.payjoinStore().create(session());
+    expect(p.storage.getItem(p.PAYJOIN_USED_KEY)).toBe("1");
+    await p.nativeStore.write("flush", []);
+    expect(ns("local").get(p.PAYJOIN_USED_KEY)).toBe("1");
+    expect(localStorage.getItem(p.PAYJOIN_USED_KEY)).toBeNull();
+    await p.wipeNativeData();
+    expect(db.size).toBe(0);
+    expect(p.storage.getItem(p.PAYJOIN_USED_KEY)).toBeNull();
   });
 
   it("storageIsPersistent is true", async () => {

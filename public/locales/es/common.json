@@ -4203,6 +4203,8 @@
   "wallet.payjoin.reason.p2pkh": "Los monederos heredados (P2PKH) no pueden pagar con Payjoin; puedes pagar normalmente.",
   "wallet.payjoin.reason.signer": "Este dispositivo no puede firmar transacciones Payjoin.",
   "wallet.payjoin.reason.used": "Esta solicitud de pago ya se usó. Pide una nueva al destinatario.",
+  "wallet.payjoin.payAnyway": "Pagar a esta dirección de todos modos",
+  "wallet.payjoin.payAgainConfirm": "Puede que ya hayas pagado esta solicitud. ¿Pagar otra vez?",
   "wallet.payjoin.reason.store": "Ahora mismo no se pueden guardar pagos Payjoin en este dispositivo; puedes pagar normalmente.",
   "wallet.payjoin.reason.invalid": "No se puede leer esta solicitud de Payjoin; puedes pagar normalmente.",
   "wallet.payjoin.uriInvalid": "No se puede leer esta solicitud de pago.",

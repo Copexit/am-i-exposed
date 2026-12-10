@@ -10,6 +10,10 @@ import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import { coinsLocked } from "./machine";
 import { estimateSignedOriginalBytes, PJ_MAX_ORIGINAL_BYTES } from "./psbt";
 import type { PayjoinLock } from "./store";
+import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
+import * as btc from "@scure/btc-signer";
+import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
+import { btcNetwork } from "@/lib/wallet/psbt-builder";
 
 export interface PayjoinFit { sameType: boolean; oneInput: boolean; hasChange: boolean; fitsSize: boolean; roundAmount: boolean; score: number }
 
@@ -41,4 +45,27 @@ export function recipientScriptType(address: string): ScriptType {
 /** Outpoints kept out of new payments by open sessions. */
 export function lockedOutpoints(sessions: readonly { lock: PayjoinLock }[]): Set<string> {
   return new Set(sessions.filter((s) => coinsLocked(s.lock)).flatMap((s) => s.lock.outpoints));
+}
+
+/**
+ * Change indexes of this wallet that open sessions pay change to, read from each
+ * session's signed original (the Payjoin keeps the sender's change output): passed
+ * with reservedChange so a normal payment never reuses one, after a reload too.
+ */
+export function sessionChangeIndexes(sessions: readonly { lock: PayjoinLock }[], infos: readonly WalletAddressInfo[]): number[] {
+  const out: number[] = [];
+  for (const { lock } of sessions) {
+    if (!coinsLocked(lock)) continue;
+    try {
+      const net = btcNetwork(lock.network);
+      const change = new Map(infos.filter((i) => i.derived.isChange)
+        .map((i) => [bytesToHex(btc.OutScript.encode(btc.Address(net).decode(i.derived.address))), i.derived.index]));
+      const tx = btc.Transaction.fromRaw(hexToBytes(lock.originalTx), { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true });
+      for (let i = 0; i < tx.outputsLength; i++) {
+        const idx = change.get(bytesToHex(tx.getOutput(i).script!));
+        if (idx !== undefined) out.push(idx);
+      }
+    } catch { /* unreadable original or another network's wallet: nothing to reserve */ }
+  }
+  return out;
 }

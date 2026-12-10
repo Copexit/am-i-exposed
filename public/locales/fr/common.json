@@ -4203,6 +4203,8 @@
   "wallet.payjoin.reason.p2pkh": "Les portefeuilles hérités (P2PKH) ne peuvent pas payer avec Payjoin ; vous pouvez payer normalement.",
   "wallet.payjoin.reason.signer": "Cet appareil ne peut pas signer de transactions Payjoin.",
   "wallet.payjoin.reason.used": "Cette demande de paiement a déjà été utilisée. Demandez-en une nouvelle au destinataire.",
+  "wallet.payjoin.payAnyway": "Payer cette adresse quand même",
+  "wallet.payjoin.payAgainConfirm": "Vous avez peut-être déjà payé cette demande. Payer à nouveau ?",
   "wallet.payjoin.reason.store": "Les paiements Payjoin ne peuvent pas être enregistrés sur cet appareil pour le moment ; vous pouvez payer normalement.",
   "wallet.payjoin.reason.invalid": "Cette demande Payjoin est illisible ; vous pouvez payer normalement.",
   "wallet.payjoin.uriInvalid": "Cette demande de paiement est illisible.",

@@ -4463,6 +4463,8 @@
   "wallet.payjoin.reason.p2pkh": "Portfele starszego typu (P2PKH) nie mogą płacić przez Payjoin; możesz zapłacić normalnie.",
   "wallet.payjoin.reason.signer": "To urządzenie nie może podpisywać transakcji Payjoin.",
   "wallet.payjoin.reason.used": "To żądanie płatności zostało już użyte. Poproś odbiorcę o nowe.",
+  "wallet.payjoin.payAnyway": "Zapłać na ten adres mimo to",
+  "wallet.payjoin.payAgainConfirm": "Ta prośba mogła już zostać opłacona. Zapłacić ponownie?",
   "wallet.payjoin.reason.store": "Płatności Payjoin nie mogą być teraz zapisane na tym urządzeniu; możesz zapłacić normalnie.",
   "wallet.payjoin.reason.invalid": "Nie można odczytać tego żądania Payjoin; możesz zapłacić normalnie.",
   "wallet.payjoin.uriInvalid": "Nie można odczytać tego żądania płatności.",

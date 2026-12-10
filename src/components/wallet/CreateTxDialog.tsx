@@ -12,7 +12,7 @@ import { fmtN } from "@/lib/format";
 import { confirmDialog } from "@/lib/platform";
 import { outpointOf, type CoinSelectionPlan } from "@/lib/analysis/coin-selection";
 import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
-import { lockedOutpoints } from "@/lib/payjoin/plans";
+import { lockedOutpoints, sessionChangeIndexes } from "@/lib/payjoin/plans";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import { isOwnAddress, nextChangeIndex, reserveChange, reservedChange, walletKey } from "@/lib/wallet/psbt-builder";
@@ -53,6 +53,8 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
   const { sessions } = usePayjoinSessions();
   /** A coin of the plan went into a Payjoin payment since the plan was made: never build it */
   const lockedCoin = useMemo(() => { const l = lockedOutpoints(sessions); return plan.selected.some(c => l.has(outpointOf(c))); }, [sessions, plan]);
+  /** Change addresses open Payjoin payments pay to: never reused here, after a reload too */
+  const sessionReserved = useMemo(() => sessionChangeIndexes(sessions, infos), [sessions, infos]);
   // A change index is taken only once its PSBT left the app, so abandoned drafts reserve nothing.
   const reservedFor = useRef<Built | null>(null);
   const markExported = useCallback(() => {
@@ -85,7 +87,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
     return () => document.removeEventListener("keydown", onKey);
   }, [busy, close]);
 
-  const changeIndexPreview = plan.change > 0 ? nextChangeIndex(infos, reservedChange(key)) : null;
+  const changeIndexPreview = plan.change > 0 ? nextChangeIndex(infos, [...reservedChange(key), ...sessionReserved]) : null;
 
   const warnings = buildWarnings(t, { fastest, feeRate, fee: plan.fee, amount, own: isOwnAddress(infos, recipient), frozen: plan.selected.some(c => c.frozen) });
   // The confirm covers exactly the warnings shown when it was ticked
@@ -97,7 +99,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
     setBusy(true);
     setError(null);
     try {
-      setBuilt(await buildFromPlan({ plan, recipient, amount, key, fingerprint: origin.fingerprint, accountPath: origin.accountPath, infos, config }));
+      setBuilt(await buildFromPlan({ plan, recipient, amount, key, fingerprint: origin.fingerprint, accountPath: origin.accountPath, infos, config, reserved: sessionReserved }));
       setStep("sign");
     } catch (e) {
       setError(buildErrorText(e, t));
