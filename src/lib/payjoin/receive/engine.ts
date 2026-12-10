@@ -1,8 +1,8 @@
 /**
  * Receive engine facade: camelCase over the Rust `recv_*` JSON API. Conversion to and from
- * the snake_case wire JSON happens only here. Native only until the web worker has it.
+ * the snake_case wire JSON happens only here. Apps: Tauri commands; website: the Payjoin worker
+ * (public/workers/payjoin.worker.js), the same one sending uses.
  */
-import { PayjoinEngineError } from "../engine-error";
 import { run, type JsonCall } from "../json-engine";
 import type { HttpReq } from "../types";
 import type {
@@ -124,15 +124,18 @@ const COMMANDS: Record<string, (a: unknown[]) => [string, Record<string, unknown
 
 let engine: Promise<ReceiveEngine> | null = null;
 
-/** Native: Tauri commands, loaded on first use. Web: unsupported until the worker has receive. */
+/** Loaded on first use: native Tauri commands, or on the website the worker (engine-web, by dynamic import only). */
 export function loadReceiveEngine(): Promise<ReceiveEngine> {
-  if (!IS_NATIVE) return Promise.reject(new PayjoinEngineError("unsupported", "receiving needs the desktop or Android app"));
-  engine ??= Promise.resolve(
-    createReceiveEngine(async (fn, args) => {
+  engine ??= (IS_NATIVE
+    ? Promise.resolve(createReceiveEngine(async (fn, args) => {
       const { invoke } = await import("@tauri-apps/api/core");
       const [cmd, a] = COMMANDS[fn]!(args);
       return invoke<string>(cmd, a);
-    }),
-  );
+    }))
+    : import("../engine-web").then((m) => createReceiveEngine(m.workerCall))
+  ).catch((e: unknown) => {
+    engine = null; // let a later call retry the load
+    throw e;
+  });
   return engine;
 }

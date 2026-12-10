@@ -186,6 +186,13 @@ jobs:
 
       - run: bash scripts/build-payjoin-wasm.sh
 
+      # The built engine (with the recv_* exports), to commit into public/wasm/payjoin/ when it changed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payjoin-wasm
+          path: public/wasm/payjoin/
+          retention-days: 14
+
   # Tauri app crate (src-tauri): store, entity parity vectors, HTTP, Boltzmann bridge.
   # generate_context! embeds ../out at compile time; these tests do not need the UI,
   # so a placeholder page stands in for the frontend build.
@@ -264,12 +271,18 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y clang
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: payjoin-send-rs
           key: payjoin-e2e
           cache-bin: true
+
+      # The test build runs the engine built from source (receiving needs the recv_* exports)
+      - run: command -v wasm-pack || cargo install wasm-pack --locked
+      - run: bash scripts/build-payjoin-wasm.sh
 
       - name: Install payjoin-mailroom (pinned rev)
         run: cargo install --git https://github.com/payjoin/rust-payjoin --rev 4cb8471d7d6ef618ba4ba1812d6afbd4544c999d payjoin-mailroom --locked
@@ -290,7 +303,7 @@ jobs:
 
       - run: pnpm test:e2e
 
-      - run: PAYJOIN_MAILROOM_BIN="$HOME/.cargo/bin/payjoin-mailroom" pnpm exec playwright test e2e/payjoin-send.spec.ts e2e/bundle-split.spec.ts
+      - run: PAYJOIN_MAILROOM_BIN="$HOME/.cargo/bin/payjoin-mailroom" pnpm exec playwright test e2e/payjoin-send.spec.ts e2e/payjoin-receive.spec.ts e2e/bundle-split.spec.ts --workers=1
         env:
           PAYJOIN_E2E: "1"
           BITCOIND_SKIP_DOWNLOAD: "1"

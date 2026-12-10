@@ -110,4 +110,21 @@ test.describe("Payjoin stays out until it is needed", () => {
     expect(loaded).toContain("/workers/payjoin.worker.js");
     expect(loaded.some((o) => o.endsWith("(loadPayjoinEngine)"))).toBe(true);
   });
+
+  // Positive control for the receive engine: turning on Payjoin on the Receive screen loads it (and the worker)
+  test("turning on Payjoin on the Receive screen loads the receive engine", async ({ page }) => {
+    await mockWallet(page);
+    const loaded = await payjoinLoaded(page, async () => {
+      await page.goto(`/#xpub=${encodeURIComponent(DESCRIPTOR)}`);
+      await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
+      await page.getByTestId("receive-open").click();
+      const rs = page.getByTestId("receive-screen");
+      await rs.getByTestId("pj-receive-switch").click();
+      await rs.getByTestId("pj-receive-confirm-experimental").check();
+      await rs.getByTestId("pj-receive-accept").click();
+      await rs.getByTestId("payjoin-signer").getByRole("button", { name: "Sparrow or other software" }).click();
+    });
+    expect(loaded).toContain("/workers/payjoin.worker.js");
+    expect(loaded.some((o) => o.endsWith("(loadReceiveEngine)"))).toBe(true);
+  });
 });

@@ -21,7 +21,7 @@ const ReceiveSign = lazy(() => import("./ReceiveSign").then((m) => ({ default: m
 // Status and outcome (they read the record's PSBT for the amounts): only once a payment is arriving
 const ReceiveOutcome = lazy(() => import("./ReceiveOutcome").then((m) => ({ default: m.ReceiveOutcome })));
 
-// Inlined per module: the bundler folds the env check (the website gets receiving in Phase 3)
+// Inlined per module: the bundler folds the env check
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
 export interface ReceivePayjoinProps {
@@ -36,14 +36,10 @@ export interface ReceivePayjoinProps {
   hidePlain: (hidden: boolean) => void;
 }
 
-/** The Payjoin option of the Receive screen (its payjoinSlot): apps only until the website's phase. */
-export function ReceivePayjoin(props: ReceivePayjoinProps) {
-  return IS_NATIVE ? <PayjoinOption {...props} /> : null;
-}
-
 type Problem = "cap" | "unreachable" | "addressGiven" | "blocked" | "stopFailed";
 
-function PayjoinOption({ walletId, network, address, addressIndex, amount, hidePlain }: ReceivePayjoinProps) {
+/** The Payjoin option of the Receive screen (its payjoinSlot): apps and website. */
+export function ReceivePayjoin({ walletId, network, address, addressIndex, amount, hidePlain }: ReceivePayjoinProps) {
   const { t, i18n } = useTranslation();
   const id = useId();
   const { receives, startReceive, stopReceive, receiveGap } = usePayjoinSessions();
@@ -167,6 +163,8 @@ function PayjoinOption({ walletId, network, address, addressIndex, amount, hideP
 
       {step === "consent" && (
         <ReceiveConsent
+          web={!IS_NATIVE}
+          warning={!IS_NATIVE && network === "mainnet"}
           onAccept={() => { setReceiveConsent(walletId, true); withSigner(getSigner(walletId)); }}
           onDecline={() => setStep("off")}
         />

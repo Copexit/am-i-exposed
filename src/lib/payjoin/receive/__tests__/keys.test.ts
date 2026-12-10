@@ -51,6 +51,16 @@ describe("keyOrder", () => {
     expect(keyOrder(true)).toEqual(["relay", "repo", "bundled"]);
     expect(keyOrder(false)).toEqual(["repo", "bundled"]);
   });
+
+  it("on the website: the repo file, then the bundled one, never a relay call", async () => {
+    const d = deps({ fetchText: vi.fn(async () => null) });
+    const got = [];
+    for (const source of keyOrder(false)) got.push(await keysFor(DIRECTORIES[0]!, source, d));
+    const bundled = parseKeyFile(JSON.stringify(bundledJson))!.directories.find((x) => x.url === DIRECTORIES[0])!.keys;
+    expect(got).toEqual([null, bundled]);
+    expect(d.fetchText).toHaveBeenCalledExactlyOnceWith(KEYS_URL);
+    expect(d.viaRelay).not.toHaveBeenCalled();
+  });
 });
 
 describe("keysFor", () => {

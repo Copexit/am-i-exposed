@@ -259,11 +259,41 @@ describe("ReceivePayjoin", () => {
     );
   });
 
-  it("the web build (before the website phase) shows no switch", async () => {
+  it("on the website: the switch shows and the consent also says the session key stays in this browser for up to 24 h", async () => {
     const ReceivePayjoin = await load(false);
-    const { container } = render(<ReceivePayjoin walletId="w1" network="signet" address={ADDR} hidePlain={() => {}} />);
-    expect(container.innerHTML).toBe("");
-    expect(screen.queryByTestId("pj-receive-switch")).toBeNull();
+    render(<ReceivePayjoin walletId="w1" network="signet" address={ADDR} hidePlain={() => {}} />);
+    toggle();
+    const consent = screen.getByTestId("pj-receive-consent");
+    expect(consent.textContent).toContain("session key is stored unencrypted in this browser on this device for up to 24 hours");
+    // Not mainnet: no experimental warning, Turn on as in the apps
+    expect(screen.queryByTestId("pj-receive-experimental-warning")).toBeNull();
+    fireEvent.click(screen.getByTestId("pj-receive-accept"));
+    expect(getReceiveConsent("w1")).toBe(true);
+  });
+
+  it("on the website on mainnet: the experimental warning as for sending, Turn on only once it is confirmed", async () => {
+    const ReceivePayjoin = await load(false);
+    localStorage.setItem("ami-signer-w1", "ledger");
+    render(<ReceivePayjoin walletId="w1" network="mainnet" address={ADDR} hidePlain={() => {}} />);
+    toggle();
+    expect(screen.getByTestId("pj-receive-experimental-warning").textContent).toContain("Payjoin receiving on the website is experimental. Try it on testnet4 or signet first");
+    const accept = screen.getByTestId("pj-receive-accept") as HTMLButtonElement;
+    expect(accept.disabled).toBe(true);
+    fireEvent.click(accept);
+    expect(pj.start).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("pj-receive-confirm-experimental"));
+    expect(accept.disabled).toBe(false);
+    fireEvent.click(accept);
+    expect(pj.start).toHaveBeenCalledWith({ walletId: "w1", network: "mainnet", address: ADDR });
+  });
+
+  it("in the apps: no website line and no website warning, even on mainnet", async () => {
+    const ReceivePayjoin = await load(true);
+    render(<ReceivePayjoin walletId="w1" network="mainnet" address={ADDR} hidePlain={() => {}} />);
+    toggle();
+    expect(screen.getByTestId("pj-receive-consent").textContent).not.toContain("in this browser");
+    expect(screen.queryByTestId("pj-receive-experimental-warning")).toBeNull();
+    expect((screen.getByTestId("pj-receive-accept") as HTMLButtonElement).disabled).toBe(false);
   });
 });
 

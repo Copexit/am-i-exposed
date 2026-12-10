@@ -75,13 +75,34 @@ describe("createReceiveEngine", () => {
   });
 });
 
-describe("loadReceiveEngine", () => {
-  afterEach(() => vi.unstubAllEnvs());
+/** A stand-in for public/workers/payjoin.worker.js: replies `{ ok: <fn name> }` to every request. */
+class StubWorker {
+  static made: { url: string; got: { id: number; fn: string; args: unknown[] }[] }[] = [];
+  onmessage: ((e: { data: { id: number; result: string } }) => void) | null = null;
+  onerror: ((e: { message: string }) => void) | null = null;
+  private got: { id: number; fn: string; args: unknown[] }[] = [];
+  constructor(url: string) { StubWorker.made.push({ url, got: this.got }); }
+  postMessage(m: { id: number; fn: string; args: unknown[] }) {
+    this.got.push(m);
+    const ok = m.fn === "recv_resume" ? { state: "polling", fallback_tx_hex: null } : m.fn;
+    queueMicrotask(() => this.onmessage?.({ data: { id: m.id, result: JSON.stringify({ ok }) } }));
+  }
+  terminate() {}
+}
 
-  it("rejects unsupported on the web", async () => {
+describe("loadReceiveEngine on the website", () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); StubWorker.made = []; });
+
+  it("resolves through the Payjoin worker, the same one (and engine) sending uses", async () => {
     vi.resetModules();
+    vi.stubGlobal("Worker", StubWorker);
     const { loadReceiveEngine } = await import("../engine");
-    await expect(loadReceiveEngine()).rejects.toMatchObject({ kind: "unsupported" });
+    const { loadPayjoinEngine } = await import("../../engine");
+    const rx = await loadReceiveEngine();
+    expect(await rx.recvResume("i", ["e"])).toEqual({ state: "polling", fallbackTxHex: null });
+    expect(await (await loadPayjoinEngine()).version()).toBe("version");
+    expect(StubWorker.made.map((w) => w.url)).toEqual(["/workers/payjoin.worker.js"]);
+    expect(StubWorker.made[0]!.got.map(({ fn, args }) => [fn, args])).toEqual([["recv_resume", ["i", '["e"]']], ["version", []]]);
   });
 });
 

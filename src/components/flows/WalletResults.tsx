@@ -196,15 +196,15 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
         <Suspense fallback={null}>
           <ReceiveScreen key={receiving.address ?? "new"} walletId={receiveId} network={network} walletKey={receiveKey} infos={addressInfos}
             address={receiving.address} initialAmount={receiving.amount} onLabel={labelAddress} onClose={() => setReceiving(false)}
-            payjoinSlot={IS_NATIVE ? ({ address, addressIndex, amount, hidePlain }) => (
+            payjoinSlot={({ address, addressIndex, amount, hidePlain }) => (
               <Suspense fallback={null}>
                 <ReceivePayjoin walletId={receiveId} network={network} address={address} addressIndex={addressIndex} amount={amount} hidePlain={hidePlain} />
               </Suspense>
-            ) : undefined} />
+            )} />
         </Suspense>
       )}
       {/* One banner per receive session of this wallet (Open shows its Receive screen) */}
-      {IS_NATIVE && receiveId && receives.some(r => r.lock.walletId === receiveId) && (
+      {receiveId && receives.some(r => r.lock.walletId === receiveId) && (
         <Suspense fallback={null}>
           <ReceiveBanners walletId={receiveId} network={network} onOpen={l => setReceiving({ address: l.address, amount: l.amount })} />
         </Suspense>

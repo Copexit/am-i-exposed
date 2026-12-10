@@ -10,8 +10,8 @@ import { chainMock, senderMode, senderOriginal, senderPay, senderReset, senderSt
  * Payjoin receiving with the real engine (the `recv_*` WASM exports) against the local
  * BIP77 stack (scripts/payjoin-test-stack.sh: two payjoin-mailroom instances and the
  * pj-test-sender bot on 3511). Needs PAYJOIN_E2E=1 and the NEXT_PUBLIC_PAYJOIN_TEST=1 build
- * in out-payjoin/ (see playwright.config.ts); the website gets receiving with the web phase
- * (receive plan Task 21), which adds this file to the CI Payjoin step.
+ * in out-payjoin/ (see playwright.config.ts) with the `recv_*` exports built from source (the CI
+ * Payjoin step runs scripts/build-payjoin-wasm.sh first).
  * The key file comes from the "repo": KEYS_URL answered with the stack's own keys
  * (src/lib/payjoin/__tests__/ohttp-keys.local.json, written by the stack script).
  * The sender bot is shared state: run with --workers=1.
@@ -115,7 +115,8 @@ async function storedUri(page: Page, address: string): Promise<string> {
 }
 
 /**
- * Receive -> Payjoin switch (consent and signer the first time for this wallet) -> the request
+ * Receive -> Payjoin switch (consent, with the website's mainnet warning confirmed, and signer the
+ * first time for this wallet) -> the request
  * shows once the gateway answered. Returns the address and the stored URI.
  */
 async function startRequest(page: Page, w: Watch, first: boolean): Promise<{ address: string; uri: string }> {
@@ -125,6 +126,7 @@ async function startRequest(page: Page, w: Watch, first: boolean): Promise<{ add
   w.started ??= w.requests.length;
   await rs.getByTestId("pj-receive-switch").click();
   if (first) {
+    await rs.getByTestId("pj-receive-confirm-experimental").check();
     await rs.getByTestId("pj-receive-accept").click();
     await rs.getByTestId("payjoin-signer").getByRole("button", { name: "Sparrow or other software" }).click();
   }
