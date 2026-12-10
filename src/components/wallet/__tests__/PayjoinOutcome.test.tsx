@@ -46,6 +46,17 @@ describe("Outcome", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("the fee-bump note shows only while the Payjoin is confirming", () => {
+    show("paid-payjoin", "confirming");
+    expect(screen.getByTestId("pj-rbf-note").textContent).toMatch(/cannot be fee-bumped by the sender alone/);
+    cleanup();
+    show("paid-payjoin", "paid-payjoin");
+    expect(screen.queryByTestId("pj-rbf-note")).toBeNull();
+    cleanup();
+    show("paid-fallback", "confirming");
+    expect(screen.queryByTestId("pj-rbf-note")).toBeNull();
+  });
+
   it("paid normally while confirming shows the original txid and waiting state", () => {
     show("paid-fallback", "confirming");
     expect(screen.getByText("Waiting for confirmation")).toBeTruthy();

@@ -309,6 +309,29 @@ describe("PayjoinDialog: Review", () => {
     expect(screen.queryByText(/Closing this window loses track of this payment/)).toBeNull();
   });
 
+  it("bounds the fee at the plan fee plus the fee help limit, and notes the recipient's coin", async () => {
+    open();
+    const help = (await screen.findByText(/may take up to [\d,]+ sats from your change/)).textContent!;
+    const limit = Number(/up to ([\d,]+) sats/.exec(help)![1]!.replace(/,/g, ""));
+    expect(limit).toBeGreaterThan(0);
+    expect(screen.getByTestId("pj-fee-bound").textContent).toBe(`Fee: up to ${(1_410 + limit).toLocaleString("en-US")} sats`);
+    expect(screen.getByTestId("pj-recipient-coin").textContent).toMatch(/add one of their own coins as an input/);
+    fireEvent.click(screen.getByTestId("pj-fee-help"));
+    expect(screen.getByTestId("pj-fee-bound").textContent).toBe("Fee: up to 1,410 sats");
+  });
+
+  it("What is Payjoin? opens and closes the explainer", async () => {
+    open();
+    const toggle = await screen.findByTestId("pj-about-toggle");
+    expect(screen.queryByTestId("pj-about")).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(within(screen.getByTestId("pj-about")).getAllByRole("listitem")).toHaveLength(6);
+    expect(screen.getByText(/A Payjoin is not a CoinJoin/)).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId("pj-about")).toBeNull();
+  });
+
   it("warns when the browser storage is not persistent", async () => {
     env.persistent = false;
     open();
