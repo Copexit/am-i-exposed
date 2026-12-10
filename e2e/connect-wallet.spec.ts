@@ -16,10 +16,13 @@ test.beforeEach(async ({ page }, testInfo) => {
   await mockMempoolApi(page);
 });
 
-/** The connection step (public mempool.space here): its Continue ends the sheet and starts the scan */
+/** The connection step (public mempool.space here), then the storage step: session only starts the scan */
 async function continueConnection(sheet: Locator) {
   await expect(sheet.getByRole("heading", { name: "Who sees this wallet" })).toBeVisible();
   await sheet.getByRole("button", { name: /^Continue( anyway)?$/ }).click();
+  await expect(sheet.getByRole("heading", { name: "Keep this wallet?" })).toBeVisible();
+  await sheet.getByRole("radio", { name: /Only this session/ }).check();
+  await sheet.getByRole("button", { name: "Sync" }).click();
 }
 
 test("connect from the landing: Coldcard Mk4, wallet file, results", async ({ page }) => {
@@ -40,8 +43,21 @@ test("connect from the landing: Coldcard Mk4, wallet file, results", async ({ pa
     buffer: Buffer.from(json),
   });
   await sheet.getByRole("button", { name: "Yes, continue" }).click();
-  await continueConnection(sheet);
-  await expect(page.getByTestId("wallet-results")).toBeVisible({ timeout: 20_000 });
+  await expect(sheet.getByRole("heading", { name: "Who sees this wallet" })).toBeVisible();
+  await sheet.getByRole("button", { name: /^Continue( anyway)?$/ }).click();
+  // Storage: remembered, encrypted (the default), under a new wallet lock
+  await expect(sheet.getByRole("heading", { name: "Keep this wallet?" })).toBeVisible();
+  await sheet.getByPlaceholder("My Coldcard").fill("Savings");
+  await sheet.getByLabel("Password", { exact: true }).fill("correct horse");
+  await sheet.getByLabel("Repeat the password").fill("correct horse");
+  await sheet.getByRole("button", { name: "Save and sync" }).click();
+  // The sheet closes as the scan completes, over the results; the hash keeps the placeholder
+  await expect(page.getByTestId("wallet-results")).toBeVisible({ timeout: 30_000 });
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(/#xpub=wallet-locked:[0-9a-f]{16}$/);
+  const stored = await page.evaluate(() => ({ vault: localStorage.getItem("ami-wallet-vault"), all: JSON.stringify(localStorage) }));
+  expect(stored.vault).not.toBeNull();
+  expect(stored.all).not.toContain("Savings");
 });
 
 test("deep link opens the right device", async ({ page }) => {
@@ -87,7 +103,7 @@ test("Escape from the header menu sheet keeps the tx result, without a second an
   expect(txRequests.length).toBe(before);
 });
 
-test("bare xpub + fingerprint, then Create transaction does not ask for it", async ({ page }) => {
+test("origin-less key + fingerprint, session only, then Create transaction does not ask for it", async ({ page }) => {
   await mockWallet(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Connect a wallet" }).click();

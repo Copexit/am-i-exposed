@@ -21,7 +21,7 @@ import { BitcoinHandlerSetting, ClipboardClearSetting, useNativeLinks } from "./
 import { AppLockSettings, WipeButton } from "./AppLock";
 import { WalletWatchSettings, useWalletWatcher } from "./WalletWatch";
 import { TipDetails } from "@/components/TipJar";
-import { OPEN_SUPPORT_EVENT } from "./SupportCard";
+import { OPEN_SETTINGS_EVENT, OPEN_SUPPORT_EVENT } from "./SupportCard";
 import { COINOS_PAY_URL } from "@/lib/constants";
 import { SheetPanel } from "./SheetPanel";
 import { dataTargetAt, urlRevealsData, type DataTarget } from "./data-target";
@@ -318,6 +318,13 @@ export function NativeShell({ children }: { children: ReactNode }) {
     const open = () => setSupportOpen(true);
     window.addEventListener(OPEN_SUPPORT_EVENT, open);
     return () => window.removeEventListener(OPEN_SUPPORT_EVENT, open);
+  }, []);
+
+  // The connect sheet's "Turn on app lock" opens the settings, where the app lock lives
+  useEffect(() => {
+    const open = () => setSettingsOpen(true);
+    window.addEventListener(OPEN_SETTINGS_EVENT, open);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, open);
   }, []);
 
   const actions: MenuActions = {

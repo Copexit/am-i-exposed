@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useReducer, useRef, type JSX } from "react";
+import { useEffect, useId, useReducer, useRef, type JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, X } from "lucide-react";
@@ -8,49 +8,85 @@ import { SheetPanel } from "@/components/native/SheetPanel";
 import { useModal } from "@/components/native/top-modal";
 import { useNetwork } from "@/context/NetworkContext";
 import { deviceById, type DeviceSpec } from "@/lib/connect/devices";
-import { connectReducer, initialConnect, type ConnectState } from "@/lib/connect/state";
+import { connectReducer, initialConnect, type ConnectState, type StorageChoice } from "@/lib/connect/state";
 import { rememberFingerprint, rememberSigner } from "@/components/wallet/sign/build";
+import { primeFingerprint } from "@/lib/wallet/fingerprint-memory";
+import { primeSigner } from "@/lib/payjoin/signer";
+import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
+import { saveWalletBookmark } from "@/hooks/walletVault";
+import { PHASES } from "@/components/flows/WalletLoading";
 import type { WalletPayloadResult } from "@/lib/connect/payload";
 import type { WalletScanOptions } from "@/hooks/useScanner";
+import type { useWalletAnalysis } from "@/hooks/useWalletAnalysis";
 import { ConfirmStep } from "./ConfirmStep";
 import { ConnectionStep } from "./ConnectionStep";
 import { DeviceGrid, deviceName } from "./DeviceGrid";
 import { ImportStep } from "./ImportStep";
+import { StorageStep } from "./StorageStep";
+import { SyncStep } from "./SyncStep";
 
 const TOTAL_STEPS = 7;
+
+/** The page's wallet scan, as the sheet reads it: its phase list, and what the bookmark is written from at completion */
+export type ConnectWallet = Pick<ReturnType<typeof useWalletAnalysis>, "phase" | "result" | "descriptor" | "saved" | "snapshotKey" | "progress" | "traceProgress">;
 
 export interface ConnectWalletSheetProps {
   /** From the hash: device to open at, or null for the grid */
   initialDevice: string | null;
+  /** Dismissed by the user (close, Escape, backdrop): page.tsx restores the hash the sheet was opened over */
   onClose: () => void;
-  /** The confirmed single-sig payload after the connection step; page.tsx passes startWalletScan */
+  /** The first scan ended (complete or error): the sheet closes over its results, the hash stays */
+  onFinish: () => void;
+  /** The confirmed single-sig payload after the storage step; page.tsx passes startWalletScan (the sheet stays open) */
   onStartScan: (payload: string, opts: WalletScanOptions) => void;
+  wallet: ConnectWallet;
 }
 
 /**
  * Remember what the confirm card learned: a typed fingerprint for a bare xpub (descriptors carry
- * their own) and the signer device answer, so Create transaction does not ask again.
+ * their own) and the signer device answer, so Create transaction does not ask again. "remember"
+ * writes them (beside the saved bookmark; into its vault entry while the lock is on); "session"
+ * keeps them in this tab's memory only. The signer answer follows the device picked on the grid,
+ * Skip on the confirm card included: Skip only skips the fingerprint.
  */
-export function commitConnectChoices(s: ConnectState, spec: DeviceSpec | null): void {
+export function commitConnectChoices(s: ConnectState, spec: DeviceSpec | null, storage: StorageChoice["kind"]): void {
   if (!s.payload || !s.parsed) return;
-  if (s.fingerprint && !s.parsed.fingerprint) rememberFingerprint(s.payload, s.fingerprint);
+  const fingerprint = s.fingerprint && !s.parsed.fingerprint ? s.fingerprint : null;
+  if (storage === "session") {
+    if (fingerprint) primeFingerprint(s.payload, fingerprint);
+    if (spec?.signer) primeSigner(walletId(walletKey(s.payload, s.parsed.scriptType)), spec.signer);
+    return;
+  }
+  if (fingerprint) rememberFingerprint(s.payload, fingerprint);
   if (spec?.signer) rememberSigner(s.payload, s.parsed.scriptType, spec.signer);
 }
 
+const BUSY: readonly string[] = PHASES;
+
 /** Guided watch-only import: pick a device, follow its export steps, hand over the payload. */
-export function ConnectWalletSheet({ initialDevice, onClose, onStartScan }: ConnectWalletSheetProps): JSX.Element {
+export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onStartScan, wallet }: ConnectWalletSheetProps): JSX.Element {
   const { t } = useTranslation();
   const { network } = useNetwork();
   const [s, dispatch] = useReducer(connectReducer, initialDevice, (deviceId) => connectReducer(initialConnect, { type: "open", deviceId }));
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef<(() => void) | null>(null);
   const handedOver = useRef(false);
+  /** The scan started here has reported a running phase: a complete or error after it is its end */
+  const scanRunning = useRef(false);
+  /** Set once the scan ended: the close animation then ends in onFinish, not onClose */
+  const finished = useRef(false);
   const titleId = useId();
   const close = () => (closeRef.current ? closeRef.current() : onClose());
+  const dismissed = () => (finished.current ? onFinish() : onClose());
+  const finish = () => (closeRef.current ? closeRef.current() : onFinish());
   useModal(ref, true, close);
 
   const spec = s.step === 2 ? deviceById(s.deviceId) : null;
-  const title = s.step === 4
+  const title = s.step === 6
+    ? t("connect.sync.title", { defaultValue: "Syncing the wallet" })
+    : s.step === 5
+    ? t("connect.storage.title", { defaultValue: "Keep this wallet?" })
+    : s.step === 4
     ? t("connect.connection.title", { defaultValue: "Who sees this wallet" })
     : s.step === 3
     ? t("connect.confirm.title", { defaultValue: "Check the wallet" })
@@ -64,17 +100,42 @@ export function ConnectWalletSheet({ initialDevice, onClose, onStartScan }: Conn
 
   const confirm = (fingerprint: string | null, accountPath: string | null) => dispatch({ type: "confirm", fingerprint, accountPath });
 
-  // Phase 3: Continue on the connection step ends the sheet (no storage step yet), handed over once.
-  // The step told the user who sees the wallet: that counts as the xpub warning.
-  const connectionOk = () => {
+  // The connection step told the user who sees the wallet: that counts as the xpub warning
+  const connectionOk = () => dispatch({ type: "connectionOk" });
+
+  // The storage step settled the lock (turned on or unlocked): the scan starts, handed over once,
+  // and the sheet stays open through it. Nothing about the wallet is written until it completes.
+  const storageChosen = (choice: StorageChoice) => {
     if (handedOver.current || !s.payload) return;
     handedOver.current = true;
-    dispatch({ type: "connectionOk" });
-    commitConnectChoices(s, deviceById(s.deviceId));
-    onStartScan(s.payload, { persist: true, acknowledged: true, source: "connect" });
-    close();
+    dispatch({ type: "storage", choice });
+    onStartScan(s.payload, { persist: choice.kind === "remember", acknowledged: true, source: "connect" });
   };
-  const canGoBack = s.step >= 2 && s.step <= 4;
+
+  // The end of the scan: complete writes the bookmark (remember) or primes memory (session), then
+  // the sheet closes over the results. An error writes nothing and closes (the page shows it).
+  useEffect(() => {
+    if (s.step !== 6 || !s.storage || finished.current) return;
+    if (BUSY.includes(wallet.phase)) { scanRunning.current = true; return; }
+    if (!scanRunning.current || (wallet.phase !== "complete" && wallet.phase !== "error")) return;
+    finished.current = true;
+    if (wallet.phase === "error" || !s.payload || !wallet.result || !wallet.descriptor) { finish(); return; }
+    const storage = s.storage;
+    const spec = deviceById(s.deviceId);
+    if (storage.kind === "session") { commitConnectChoices(s, spec, "session"); finish(); return; }
+    void saveWalletBookmark({
+      input: s.payload, type: "wallet", grade: wallet.result.grade, score: wallet.result.score,
+      scriptType: wallet.descriptor.scriptType, network,
+      ...(storage.name ? { label: storage.name } : {}),
+      // A partial scan (or Persist cache off) saved no snapshot: no key to point at
+      ...(wallet.saved && wallet.snapshotKey ? { snapshotKey: wallet.snapshotKey } : {}),
+    }).then((r) => {
+      // Not saved (locked meanwhile, storage full): the answers still hold for this tab
+      commitConnectChoices(s, spec, r === "ok" ? "remember" : "session");
+      finish();
+    });
+  });
+  const canGoBack = s.step >= 2 && s.step <= 5;
 
   const iconBtn = "shrink-0 h-11 w-11 flex items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none";
 
@@ -89,7 +150,7 @@ export function ConnectWalletSheet({ initialDevice, onClose, onStartScan }: Conn
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onDismiss={onClose}
+        onDismiss={dismissed}
         closeRef={closeRef}
         header={
           <div className="px-5 sm:px-6 pt-1 sm:pt-4 pb-3">
@@ -123,7 +184,11 @@ export function ConnectWalletSheet({ initialDevice, onClose, onStartScan }: Conn
               exit={{ opacity: 0, x: -12 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
             >
-              {s.step === 4 ? (
+              {s.step === 6 ? (
+                <SyncStep wallet={wallet} />
+              ) : s.step === 5 ? (
+                <StorageStep onSubmit={storageChosen} />
+              ) : s.step === 4 ? (
                 <ConnectionStep onContinue={connectionOk} />
               ) : s.step === 3 ? (
                 <ConfirmStep state={s} appNetwork={network} onConfirm={confirm} onBack={() => dispatch({ type: "back" })} />

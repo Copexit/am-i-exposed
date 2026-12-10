@@ -130,6 +130,9 @@ export function useScanner() {
     setConnect(null);
   }, [setConnect, skipNextHashChangeRef]);
 
+  // The sheet's first scan ended: it closes over the results, and the hash the scan wrote stays
+  const finishConnect = useCallback(() => setConnect(null), [setConnect]);
+
   // Register service worker
   useEffect(() => {
     // Native apps ship their files: no offline cache layer (entity data updates go through the app)
@@ -319,6 +322,7 @@ export function useScanner() {
     sessionWalletGone,
     connect,
     closeConnect,
+    finishConnect,
     startWalletScan,
     xpubAddressCount,
     apiEndpoint,

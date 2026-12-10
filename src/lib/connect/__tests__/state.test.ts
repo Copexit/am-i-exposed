@@ -82,4 +82,18 @@ describe("connectReducer", () => {
     const at4 = connectReducer(connectReducer(at2, { type: "imported", result: wallet }), { type: "confirm", fingerprint: "deadbeef", accountPath: null });
     expect(connectReducer(at4, { type: "back" })).toMatchObject({ step: 3, payload: "p", parsed });
   });
+  const at5 = connectReducer(connectReducer(connectReducer(at2, { type: "imported", result: wallet }), { type: "confirm", fingerprint: null, accountPath: null }), { type: "connectionOk" });
+  it("storage moves 5 -> 6 and keeps the choice", () => {
+    const choice = { kind: "remember", encrypt: true, name: "Savings" } as const;
+    expect(connectReducer(at5, { type: "storage", choice })).toMatchObject({ step: 6, storage: choice, payload: "p" });
+    expect(connectReducer(at5, { type: "storage", choice: { kind: "session", name: "" } }).storage).toEqual({ kind: "session", name: "" });
+  });
+  it("storage outside step 5 is a no-op", () => {
+    expect(connectReducer(at2, { type: "storage", choice: { kind: "session", name: "" } })).toBe(at2);
+  });
+  it("back from 5 returns to step 4; back on step 6 (scan running) is a no-op", () => {
+    expect(connectReducer(at5, { type: "back" }).step).toBe(4);
+    const at6 = connectReducer(at5, { type: "storage", choice: { kind: "session", name: "" } });
+    expect(connectReducer(at6, { type: "back" })).toBe(at6);
+  });
 });

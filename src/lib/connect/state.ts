@@ -5,6 +5,9 @@ import type { ParsedXpub } from "@/lib/bitcoin/descriptor";
 export type ConnectStep = 1 | 2 | 3 | 4 | 5 | 6;
 export type ConnectError = "multisig" | "transaction" | "invalid" | "file-too-large" | "file-unreadable";
 
+/** Step 5: keep the wallet (encrypted under the wallet lock or in clear; in the apps, the app's store) or this session only */
+export type StorageChoice = { kind: "remember"; encrypt: boolean; name: string } | { kind: "session"; name: string };
+
 export interface ConnectState {
   step: ConnectStep;
   deviceId: string | null;
@@ -15,7 +18,7 @@ export interface ConnectState {
   accountPath: string | null;
   network: "mainnet" | "testnet" | null;
   connectionAck: boolean;
-  storage: null;
+  storage: StorageChoice | null;
   error: ConnectError | null;
 }
 
@@ -29,6 +32,8 @@ export type ConnectAction =
   | { type: "confirm"; fingerprint: string | null; accountPath: string | null }
   /** Continue on the connection step: counts as the xpub privacy acknowledgment */
   | { type: "connectionOk" }
+  /** Step 5 chosen: the scan starts (step 6) */
+  | { type: "storage"; choice: StorageChoice }
   | { type: "back" };
 
 export const initialConnect: ConnectState = {
@@ -70,7 +75,10 @@ export function connectReducer(s: ConnectState, a: ConnectAction): ConnectState 
       return s.step === 3 ? { ...s, step: 4, fingerprint: a.fingerprint, accountPath: a.accountPath } : s;
     case "connectionOk":
       return s.step === 4 ? { ...s, step: 5, connectionAck: true } : s;
+    case "storage":
+      return s.step === 5 ? { ...s, step: 6, storage: a.choice } : s;
     case "back":
+      if (s.step === 5) return { ...s, step: 4 };
       if (s.step === 4) return { ...s, step: 3 };
       if (s.step === 3) return { ...s, step: 2, payload: null, parsed: null, network: null, error: null };
       return s.step === 2 ? { ...s, step: 1, payload: null, parsed: null, error: null } : s;

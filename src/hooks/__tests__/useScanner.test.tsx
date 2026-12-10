@@ -190,13 +190,22 @@ describe("useScanner connect sheet", () => {
     expect(result.current.connect).toBeNull();
   });
 
-  it("onStartScan then onClose leaves the hash startWalletScan wrote", () => {
+  it("the sheet stays open through the scan; finishConnect closes it and leaves the hash startWalletScan wrote", () => {
     const { result } = renderHook(() => useScanner());
     openSheet("");
-    act(() => { result.current.closeConnect(); result.current.startWalletScan(ZPUB, CONNECT); });
+    act(() => { result.current.startWalletScan(ZPUB, CONNECT); });
+    expect(result.current.connect).toEqual({ deviceId: null, returnHash: "" });
+    expect(window.location.hash).toBe(`#xpub=${placeholderFor(ZPUB)}`);
+    // The scan's own hash write is skipped by the routing, not taken as navigation
+    expect(m.skip.current).toBe(true);
+    act(() => { result.current.finishConnect(); });
+    expect(result.current.connect).toBeNull();
+    expect(window.location.hash).toBe(`#xpub=${placeholderFor(ZPUB)}`);
+    expect(m.setHash).toHaveBeenCalledTimes(1);
+    // A late close (the sheet's dismiss) is a no-op once finished
     act(() => { result.current.closeConnect(); });
     expect(window.location.hash).toBe(`#xpub=${placeholderFor(ZPUB)}`);
-    expect(m.setHash).toHaveBeenCalledTimes(2);
+    expect(m.setHash).toHaveBeenCalledTimes(1);
   });
 
   it("a second #connect=<id> while open keeps the first return hash", () => {
