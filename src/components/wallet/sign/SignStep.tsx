@@ -14,10 +14,13 @@ import { parseLocalTx } from "@/lib/input/local-tx";
 import { bbqrPsbt, urPsbt } from "@/lib/input/qr-export";
 import { matchSigned, toBase64, type Draft, type Mismatch } from "@/lib/wallet/psbt-builder";
 import { InputExtras } from "@/components/InputExtras";
+import { UsbPanel } from "./UsbPanel";
 
 // Inlined per module, not imported: Turbopack folds the env checks here
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 const IS_MOBILE_APP = IS_NATIVE && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
+/** USB hardware wallets: the desktop app only (src/lib/hw) */
+const HW_AVAILABLE = IS_NATIVE && !IS_MOBILE_APP;
 
 /** Fee rate above this multiple of the backend's fastest estimate needs a confirm. */
 export const HIGH_FEE_FACTOR = 3;
@@ -27,7 +30,7 @@ export const HIGH_FEE_SHARE = 0.05;
 const FRAME_MS = 300;
 const EXPORT_KEY = "ami-psbt-export";
 
-type ExportTab = "ur" | "bbqr" | "file" | "copy";
+type ExportTab = "usb" | "ur" | "bbqr" | "file" | "copy";
 export type Built = { psbt: Uint8Array; draft: Draft; changeIndex: number | null; changeAddr: string | null };
 type Checked = { kind: "ok"; payload: string } | { kind: "partial" } | { kind: "mismatch"; diffs: (Mismatch | string)[] } | { kind: "error" };
 
@@ -50,7 +53,7 @@ export function buildWarnings(t: ReturnType<typeof useTranslation>["t"], p: {
   ].filter((w): w is string => w !== null);
 }
 
-export function SignStep({ built, amount, network, onExported, onSigned, check: customCheck, deviceLines }: {
+export function SignStep({ built, amount, network, onExported, onSigned, check: customCheck, deviceLines, payjoin }: {
   built: Built;
   amount: number;
   network: BitcoinNetwork;
@@ -60,11 +63,13 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
   check?: (payload: string) => { ok: true; payload: string } | { ok: false; diffs: string[] };
   /** Replaces the one-output device-verify block */
   deviceLines?: React.ReactNode;
+  /** A Payjoin PSBT: the USB tab refuses devices that cannot sign one */
+  payjoin?: boolean;
 }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<ExportTab>(() => {
-    try { const s = localStorage.getItem(EXPORT_KEY); if (s === "ur" || s === "bbqr" || s === "file" || s === "copy") return s; } catch { /* storage unavailable */ }
-    return IS_NATIVE && !IS_MOBILE_APP ? "file" : "ur";
+    try { const s = localStorage.getItem(EXPORT_KEY); if (s === "ur" || s === "bbqr" || s === "file" || s === "copy" || (s === "usb" && HW_AVAILABLE)) return s; } catch { /* storage unavailable */ }
+    return HW_AVAILABLE ? "usb" : "ur";
   });
   const pick = (k: ExportTab) => { setTab(k); try { localStorage.setItem(EXPORT_KEY, k); } catch { /* storage unavailable */ } };
   const [paste, setPaste] = useState("");
@@ -105,6 +110,7 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
   }
 
   const tabs: { k: ExportTab; label: string }[] = [
+    ...(HW_AVAILABLE ? [{ k: "usb" as const, label: t("wallet.psbt.tabUsb", { defaultValue: "Device (USB)" }) }] : []),
     { k: "ur", label: t("wallet.psbt.tabUr", { defaultValue: "QR" }) },
     { k: "bbqr", label: t("wallet.psbt.tabBbqr", { defaultValue: "QR (Coldcard)" }) },
     { k: "file", label: t("wallet.psbt.tabFile", { defaultValue: "File" }) },
@@ -123,6 +129,7 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
       </div>
 
       <div role="tabpanel" className="flex flex-col items-center gap-3">
+        {tab === "usb" && <UsbPanel psbt={built.psbt} network={network} payjoin={payjoin} onSending={onExported} onSigned={(p) => { setPaste(p); check(p); }} />}
         {(tab === "ur" || tab === "bbqr") && <AnimatedQr key={tab} psbt={built.psbt} format={tab} />}
         {tab === "file" && (
           <div className="w-full space-y-2 text-center py-2">

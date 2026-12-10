@@ -14,6 +14,12 @@ import {
   PsbtBuildError, reservedChange, StaleCoinsError, type WalletKey,
 } from "@/lib/wallet/psbt-builder";
 import type { Built } from "./SignStep";
+import { HwError, hwFingerprint, hwList } from "@/lib/hw";
+import { hwErrorText } from "./UsbPanel";
+
+// Inlined per module, not imported: Turbopack folds the env checks here
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
+const IS_MOBILE_APP = IS_NATIVE && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 
 type T = ReturnType<typeof useTranslation>["t"];
 
@@ -124,6 +130,7 @@ export function KeyOriginFields({ o }: { o: ReturnType<typeof useKeyOrigin> }) {
           <input id="create-tx-fingerprint" value={o.fingerprint} onChange={e => o.setFingerprint(e.target.value.trim())} maxLength={8} spellCheck={false} autoComplete="off" placeholder="a1b2c3d4" data-testid="create-tx-fingerprint"
             aria-required="true" aria-invalid={fpBad} aria-describedby="create-tx-fingerprint-hint"
             className={`w-full h-10 bg-surface-inset border rounded-lg px-3 font-mono text-sm text-foreground focus:border-bitcoin/50 focus-visible:outline-none ${fpBad ? "border-severity-critical" : "border-card-border"}`} />
+          {IS_NATIVE && !IS_MOBILE_APP && <ReadFromDevice onFingerprint={o.setFingerprint} />}
           {/* Says why Create stays disabled; empty is a hint, a wrong value an error */}
           <span id="create-tx-fingerprint-hint" className={`block text-[12px] ${fpBad ? "text-severity-critical" : "text-muted"}`}>
             {!o.fpOk && t("wallet.psbt.err.no-fingerprint", { defaultValue: ERR_EN["no-fingerprint"] })}
@@ -151,5 +158,34 @@ export function KeyOriginFields({ o }: { o: ReturnType<typeof useKeyOrigin> }) {
         </label>
       )}
     </fieldset>
+  );
+}
+
+/** Desktop app: fills the master fingerprint from the one connected USB hardware wallet. */
+function ReadFromDevice({ onFingerprint }: { onFingerprint: (fp: string) => void }) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function read() {
+    setBusy(true); setError(null);
+    try {
+      const list = await hwList();
+      const only = list.length === 1 ? list[0] : undefined;
+      if (only) onFingerprint(await hwFingerprint(only.id));
+      else setError(list.length === 0
+        ? t("wallet.psbt.usb.none", { defaultValue: "No hardware wallet found." })
+        : t("wallet.psbt.usb.onlyOne", { defaultValue: "Several devices are connected. Leave only the one that signs for this wallet." }));
+    } catch (e) {
+      setError(hwErrorText(e instanceof HwError ? e.code : "transport", t));
+    } finally { setBusy(false); }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" data-testid="create-tx-fingerprint-device" onClick={() => void read()} disabled={busy}
+        className="h-9 px-3 rounded-md border border-hairline-strong text-[13px] text-foreground hover:border-bitcoin/50 cursor-pointer disabled:opacity-50 disabled:cursor-default">
+        {busy ? t("wallet.psbt.usb.reading", { defaultValue: "Reading the device..." }) : t("wallet.psbt.usb.readFp", { defaultValue: "Read from device (USB)" })}
+      </button>
+      {error && <span role="alert" className="text-[12px] text-severity-critical">{error}</span>}
+    </div>
   );
 }
