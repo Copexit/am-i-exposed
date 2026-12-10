@@ -93,9 +93,9 @@ export function CoinSelector({ utxos, control, history, spend }: {
   const [reuse, setReuse] = useState<{ address: string; state: "loading" | "used" | "unused" | "error" } | null>(null);
   const reuseState = reuse?.address === recipient ? reuse.state : null;
   const host = apiHost(config.mempoolBaseUrl);
-  /** Single-sig wallets only: a multisig or unparsable input cannot build a PSBT here */
   /** The wallet's own address type, for the change output's size (the commonest coin type otherwise) */
   const changeType = spend ? (spend.scriptType === "p2sh-p2wpkh" ? "p2sh" : spend.scriptType) : undefined;
+  /** Single-sig wallets only: a multisig or unparsable input cannot build a PSBT here */
   const singleSig = useMemo(() => { if (!spend) return false; try { walletKey(spend.query, spend.scriptType); return true; } catch { return false; } }, [spend]);
   /** The plan being turned into a transaction, with the inputs it was computed for (a snapshot: a refresh does not change it) */
   const [creating, setCreating] = useState<{ plan: CoinSelectionPlan; recipient: string; amount: number } | null>(null);
