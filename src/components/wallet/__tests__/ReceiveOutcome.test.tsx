@@ -5,7 +5,7 @@ import * as btc from "@scure/btc-signer";
 import { HDKey } from "@scure/bip32";
 import { bytesToHex } from "@/lib/bitcoin/hex";
 import { toBase64 } from "@/lib/wallet/psbt-builder";
-import type { ReceiveLock, ReceiveRecord } from "@/lib/payjoin/store";
+import type { FallbackWhy, ReceiveLock, ReceiveRecord } from "@/lib/payjoin/store";
 import type { ReceiveView } from "@/hooks/usePayjoinSessions";
 import { receiveScreenOf } from "@/lib/payjoin/receive/machine";
 
@@ -127,6 +127,9 @@ describe("ReceiveOutcome", () => {
     ["servers unreachable", { fallbackWhy: "unreachable" }, "Payjoin servers could not be reached, so the sender's normal payment was broadcast."],
     ["the request expired holding the Original", { fallbackWhy: "expired" }, "The request reached its 24 hours, so the sender's normal payment was broadcast."],
     ["a record older than the cause", {}, "The Payjoin could not be completed, so the sender's normal payment was broadcast."],
+    // A cause written by a newer version (or a corrupt row) falls back to the generic line, never a crash
+    ["a cause this version does not know", { fallbackWhy: "from-a-newer-version" as FallbackWhy }, "The Payjoin could not be completed, so the sender's normal payment was broadcast."],
+    ["a cause named like an Object property", { fallbackWhy: "toString" as FallbackWhy }, "The Payjoin could not be completed, so the sender's normal payment was broadcast."],
   ] as const)("received without Payjoin says why in one line: %s", async (name, over, why) => {
     // The Original went out from here (sent) with a reserved coin, unless the case says otherwise
     const base = name.startsWith("the sender") ? {} : { originalTx, sent: "original" as const, reservedOutpoint: COIN_OP };

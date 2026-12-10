@@ -83,7 +83,9 @@ const WHY: Record<FallbackWhy, [string, string]> = {
 function plainReason(t: TFunction, l: ReceiveLock): string {
   if (l.originalTx === undefined) return t("wallet.payjoin.receive.why.senderNormal", { defaultValue: "The sender sent a normal payment, without Payjoin." });
   if (l.sent !== "original") return t("wallet.payjoin.receive.why.senderBroadcast", { defaultValue: "The sender broadcast their normal payment." });
-  const [key, en] = WHY[l.fallbackWhy ?? "other"];
+  // A stored cause this version does not know (newer version, corrupt row) gets the generic line
+  const why = l.fallbackWhy !== undefined && Object.hasOwn(WHY, l.fallbackWhy) ? l.fallbackWhy : "other";
+  const [key, en] = WHY[why];
   return t(`wallet.payjoin.receive.${key}`, { defaultValue: en });
 }
 
