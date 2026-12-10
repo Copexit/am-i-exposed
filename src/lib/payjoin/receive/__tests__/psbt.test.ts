@@ -5,6 +5,7 @@ import { HDKey } from "@scure/bip32";
 import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import { RBF_SEQUENCE, toBase64, walletKey, type WalletKey } from "@/lib/wallet/psbt-builder";
+import { b64ToBytes, fromB64, RAW_OPTS } from "../../psbt";
 import { checkReceiveSign, compatibilityCopy, preSignCheck, rebuildForReceive } from "../psbt";
 import type { OriginalInfo } from "../types";
 
@@ -13,7 +14,6 @@ const RMASTER = HDKey.fromMasterSeed(new Uint8Array(32).fill(9));
 const SMASTER = HDKey.fromMasterSeed(new Uint8Array(32).fill(7));
 const FP = RMASTER.fingerprint.toString(16).padStart(8, "0");
 const NET = btc.TEST_NETWORK;
-const RAW_OPTS = { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true } as const;
 type RType = Exclude<ScriptType, "p2pkh">;
 const PURPOSE: Record<RType, number> = { "p2sh-p2wpkh": 49, p2wpkh: 84, p2tr: 86 };
 const WRAP: Record<RType, (k: string) => string> = { "p2sh-p2wpkh": k => `sh(wpkh(${k}/<0;1>/*))`, p2wpkh: k => `wpkh(${k}/<0;1>/*)`, p2tr: k => `tr(${k}/<0;1>/*)` };
@@ -47,8 +47,6 @@ function funding(script: Uint8Array, value: number, salt: number) {
   return { txid: btc.Transaction.fromRaw(raw, RAW_OPTS).id, hex: bytesToHex(raw) };
 }
 
-const b64ToBytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const fromB64 = (s: string) => btc.Transaction.fromPSBT(b64ToBytes(s), RAW_OPTS);
 type Raw = ReturnType<typeof RawPSBTV0.decode>;
 const raw = (b64: string) => RawPSBTV0.decode(b64ToBytes(b64));
 function rawEdit(b64: string, fn: (p: Raw) => void): string {
@@ -100,7 +98,8 @@ function scenario(type: RType) {
   const ownOutput = { address: session.address!, chain: 0 as const, index: SESSION_INDEX };
   const prevTxHex = new Map(type === "p2tr" ? [] : [[cf.txid, cf.hex] as const]);
   const rebuilt = rebuildForReceive(toSign, key, own, ownOutput, prevTxHex);
-  return { key, session, sf, spay, cf, toSign, info, own, ownOutput, prevTxHex, rebuilt, ownOutpoint, senderOutpoint, originalPsbtB64 };
+  const reserved = { outpoint: ownOutpoint, value: COIN };
+  return { reserved, key, session, sf, spay, cf, toSign, info, own, ownOutput, prevTxHex, rebuilt, ownOutpoint, senderOutpoint, originalPsbtB64 };
 }
 
 function sign(b64: string) {
@@ -150,6 +149,20 @@ describe("rebuildForReceive", () => {
     expect(p.inputs[1]!.witnessUtxo!.amount).toBe(110_000n);
   });
 
+  it("tags the session output given as an uppercase bech32 address (compared by script)", () => {
+    const s = scenario("p2wpkh");
+    const up = rebuildForReceive(s.toSign, s.key, s.own, { ...s.ownOutput, address: s.ownOutput.address.toUpperCase() }, s.prevTxHex);
+    expect(raw(up).outputs[0]!.bip32Derivation).toHaveLength(1);
+  });
+
+  it("takes a sender prevout from its nonWitnessUtxo and refuses a witnessUtxo that disagrees", () => {
+    const s = scenario("p2wpkh");
+    const both = rawEdit(s.toSign, r => { r.inputs[1]!.nonWitnessUtxo = btc.RawTx.decode(hexToBytes(s.sf.hex)) as NonNullable<Raw["inputs"][number]["nonWitnessUtxo"]>; });
+    expect(raw(rebuildForReceive(both, s.key, s.own, s.ownOutput, s.prevTxHex)).inputs[1]!.witnessUtxo!.amount).toBe(110_000n);
+    const lied = rawEdit(both, r => { r.inputs[1]!.witnessUtxo = { ...r.inputs[1]!.witnessUtxo!, amount: 1n }; });
+    expect(() => rebuildForReceive(lied, s.key, s.own, s.ownOutput, s.prevTxHex)).toThrow(/witnessUtxo/);
+  });
+
   it("refuses a to_sign without the own input or with an own coin that is not the wallet's", () => {
     const s = scenario("p2wpkh");
     expect(() => rebuildForReceive(s.toSign, s.key, { ...s.own, outpoint: `${"00".repeat(32)}:0` }, s.ownOutput, s.prevTxHex)).toThrow();
@@ -161,30 +174,56 @@ describe("preSignCheck", () => {
   const CEILING = 3_400;
   it("accepts the engine's contribution", () => {
     const s = scenario("p2wpkh");
-    expect(preSignCheck(s.toSign, s.info, s.ownOutpoint, bytesToHex(s.session.script), CEILING)).toEqual({ ok: true });
+    expect(preSignCheck(s.toSign, s.info, s.reserved, bytesToHex(s.session.script), CEILING)).toEqual({ ok: true });
   });
 
   it("refuses an extra or missing input, a changed sender output, a fee share over the ceiling", () => {
     const s = scenario("p2wpkh");
     const script = bytesToHex(s.session.script);
-    const check = (b64: string, ceiling = CEILING) => preSignCheck(b64, s.info, s.ownOutpoint, script, ceiling);
+    const check = (b64: string, ceiling = CEILING) => preSignCheck(b64, s.info, s.reserved, script, ceiling);
     const extra = rawEdit(s.toSign, r => {
       r.global.unsignedTx!.inputs.push({ txid: new Uint8Array(32).fill(3), index: 0, sequence: RBF_SEQUENCE, finalScriptSig: new Uint8Array() });
       r.inputs.push({ witnessUtxo: { script: s.spay.script, amount: 1n } });
     });
     expect(check(extra)).toEqual({ ok: false, reason: "inputs" });
-    expect(preSignCheck(s.toSign, s.info, `${"00".repeat(32)}:0`, script, CEILING)).toEqual({ ok: false, reason: "inputs" });
+    expect(preSignCheck(s.toSign, s.info, { ...s.reserved, outpoint: `${"00".repeat(32)}:0` }, script, CEILING)).toEqual({ ok: false, reason: "inputs" });
     // The sender's fee output lowered beyond the allowed help, or raised
     expect(check(rawEdit(s.toSign, r => { r.global.unsignedTx!.outputs[1]!.amount -= 101n; }))).toEqual({ ok: false, reason: "outputs" });
     expect(check(rawEdit(s.toSign, r => { r.global.unsignedTx!.outputs[1]!.amount += BigInt(HELP + 1); }))).toEqual({ ok: false, reason: "outputs" });
     expect(check(rawEdit(s.toSign, r => { r.global.unsignedTx!.outputs[1]!.script = s.spay.script; }))).toEqual({ ok: false, reason: "outputs" });
     // No fee output named: the change may not move at all
-    expect(preSignCheck(s.toSign, { ...s.info, params: { ...s.info.params, feeOutputIndex: null } }, s.ownOutpoint, script, CEILING)).toEqual({ ok: false, reason: "outputs" });
+    expect(preSignCheck(s.toSign, { ...s.info, params: { ...s.info.params, feeOutputIndex: null } }, s.reserved, script, CEILING)).toEqual({ ok: false, reason: "outputs" });
     // The session output raised by more than the coin
     expect(check(rawEdit(s.toSign, r => { r.global.unsignedTx!.outputs[0]!.amount += BigInt(SHARE + 1); }))).toEqual({ ok: false, reason: "outputs" });
     expect(check(s.toSign, SHARE - 1)).toEqual({ ok: false, reason: "fee" });
     expect(check(s.toSign, SHARE)).toEqual({ ok: true });
     expect(check("garbage")).toEqual({ ok: false, reason: "unreadable" });
+  });
+
+  it("refuses a sender input the engine reports as non-nested P2SH or other", () => {
+    const s = scenario("p2wpkh");
+    const script = bytesToHex(s.session.script);
+    for (const scriptType of ["p2sh", "other"] as const) {
+      const info = { ...s.info, inputs: [{ ...s.info.inputs[0]!, scriptType }] };
+      expect(preSignCheck(s.toSign, info, s.reserved, script, CEILING)).toEqual({ ok: false, reason: "sender-type" });
+    }
+  });
+
+  it("takes the fee share from the wallet's coin value, not to_sign's, and refuses a disagreement", () => {
+    const s = scenario("p2wpkh");
+    const script = bytesToHex(s.session.script);
+    // to_sign claims a larger coin: the share computed from it would hide a real share over the ceiling
+    const inflated = rawEdit(s.toSign, r => { r.inputs[0]!.witnessUtxo = { ...r.inputs[0]!.witnessUtxo!, amount: BigInt(COIN + 5_000) }; });
+    expect(preSignCheck(inflated, s.info, s.reserved, script, CEILING)).toEqual({ ok: false, reason: "inputs" });
+    expect(preSignCheck(s.toSign, s.info, { ...s.reserved, value: COIN - 50 }, script, CEILING)).toEqual({ ok: false, reason: "inputs" });
+  });
+
+  it("refuses a to_sign whose version, locktime or sender sequence differs from the Original", () => {
+    const s = scenario("p2wpkh");
+    const check = (b64: string) => preSignCheck(b64, s.info, s.reserved, bytesToHex(s.session.script), CEILING);
+    expect(check(rawEdit(s.toSign, r => { r.global.unsignedTx!.lockTime += 1; }))).toEqual({ ok: false, reason: "tx" });
+    expect(check(rawEdit(s.toSign, r => { r.global.unsignedTx!.version = 1; }))).toEqual({ ok: false, reason: "tx" });
+    expect(check(rawEdit(s.toSign, r => { r.global.unsignedTx!.inputs[1]!.sequence = 0xffffffff; }))).toEqual({ ok: false, reason: "tx" });
   });
 });
 

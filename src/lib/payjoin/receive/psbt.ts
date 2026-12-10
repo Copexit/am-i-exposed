@@ -12,10 +12,10 @@
 import * as btc from "@scure/btc-signer";
 import { RawPSBTV0 } from "@scure/btc-signer/psbt.js";
 import { bytesToHex } from "@/lib/bitcoin/hex";
-import { toBase64, walletPayment, type WalletKey } from "@/lib/wallet/psbt-builder";
+import { btcNetwork, toBase64, walletPayment, type WalletKey } from "@/lib/wallet/psbt-builder";
 import {
-  b64ToBytes, finalsOf, fromB64, ins, isFinal, isP2sh, isWitnessProgram, keyOrigin, outpointOf, outs, ownInputFields, ownOutputFields,
-  prevoutOf, RAW_OPTS, same, setGlobalXpub, signedOwnFinals, type OwnInput, type Sign2Mismatch,
+  b64ToBytes, checkedPrevout, finalsOf, fromB64, ins, isFinal, isP2sh, isWitnessProgram, keyOrigin, outpointOf, outs, ownInputFields, ownOutputFields,
+  RAW_OPTS, same, setGlobalXpub, signedOwnFinals, type OwnInput, type Sign2Mismatch,
 } from "../psbt";
 import type { OriginalInfo } from "./types";
 
@@ -41,17 +41,19 @@ export function rebuildForReceive(
       tx.addInput({ ...base, ...ownInputFields(key, origin, own, inp, prevTxHex) });
       continue;
     }
-    const prev = prevoutOf(inp);
+    const prev = checkedPrevout(inp);
     if (!prev) throw new Error(`Sender input ${op} has no UTXO data`);
-    // witnessUtxo for segwit spends (P2SH taken as nested segwit, the supported types);
-    // legacy P2PKH keeps nonWitnessUtxo alone
+    // witnessUtxo for segwit spends; legacy P2PKH keeps nonWitnessUtxo alone. A P2SH sender
+    // input is nested segwit here: preSignCheck, run before this, refuses a session whose
+    // engine-reported sender input types include "p2sh" (not nested) or "other".
     const segwit = isWitnessProgram(prev.script) || isP2sh(prev.script);
     tx.addInput({ ...base, ...(segwit ? { witnessUtxo: prev } : {}), ...(inp.nonWitnessUtxo ? { nonWitnessUtxo: inp.nonWitnessUtxo } : {}) });
   }
   if (!found) throw new Error("The own input is missing from the proposal");
 
   const mine = walletPayment(key, ownOutput.chain, ownOutput.index);
-  let tagged = mine.pay.address !== ownOutput.address;
+  // Compared by script: an address string can differ in case and still be the same output
+  let tagged = !same(scriptOfAddress(ownOutput.address, key), mine.pay.script);
   for (const o of outs(src)) {
     const i = tx.addOutput({ script: o.script!, amount: o.amount! });
     if (tagged || !same(o.script, mine.pay.script)) continue;
@@ -62,26 +64,43 @@ export function rebuildForReceive(
   return toBase64(tx.toPSBT(0));
 }
 
+const scriptOfAddress = (address: string, key: WalletKey): Uint8Array | undefined => {
+  try {
+    return btc.OutScript.encode(btc.Address(btcNetwork(key.network)).decode(address));
+  } catch {
+    return undefined;
+  }
+};
+
 /**
- * Defence in depth over the library, before the sign screen: exactly the Original's inputs
- * plus the reserved coin; the Original's outputs in order, unchanged except the session
- * output (raised by at most the coin's value) and the sender's fee output (lowered by at
- * most `maxAdditionalFeeSat`); the receiver's fee share (coin minus the raise) at most
- * `ceilingSat`. A refusal ends in fallback.
+ * Defence in depth over the library, before the sign screen (and before rebuildForReceive):
+ * every sender input of a supported type (the engine's "p2sh" is a non-nested P2SH, "other"
+ * unknown: refused); exactly the Original's inputs plus the reserved coin, with the wallet's
+ * value for it; the Original's version, locktime and sender input sequences; the Original's
+ * outputs in order, unchanged except the session output (raised by at most the coin's value)
+ * and the sender's fee output (lowered by at most `maxAdditionalFeeSat`); the receiver's fee
+ * share (the wallet's coin value minus the raise) at most `ceilingSat`. A refusal ends in fallback.
  */
 export function preSignCheck(
-  toSignB64: string, o: OriginalInfo, reserved: string, sessionScriptHex: string, ceilingSat: number,
+  toSignB64: string, o: OriginalInfo, reserved: { outpoint: string; value: number }, sessionScriptHex: string, ceilingSat: number,
 ): { ok: true } | { ok: false; reason: string } {
   const no = (reason: string) => ({ ok: false as const, reason });
   try {
+    if (o.inputs.some(i => i.scriptType === "p2sh" || i.scriptType === "other")) return no("sender-type");
     const tx = fromB64(toSignB64);
     const txIns = ins(tx);
-    const want = [...o.inputs.map(i => i.outpoint), reserved].map(s => s.toLowerCase()).sort();
+    const res = reserved.outpoint.toLowerCase();
+    const want = [...o.inputs.map(i => i.outpoint.toLowerCase()), res].sort();
     const got = txIns.map(outpointOf).sort();
     if (want.length !== got.length || want.some((x, i) => x !== got[i])) return no("inputs");
-    const coinIn = txIns.find(i => outpointOf(i) === reserved.toLowerCase());
-    const coin = coinIn && prevoutOf(coinIn);
-    if (!coin) return no("inputs");
+    const coinIn = txIns.find(i => outpointOf(i) === res)!;
+    const coin = BigInt(reserved.value);
+    if (checkedPrevout(coinIn)?.amount !== coin) return no("inputs");
+
+    const orig = fromB64(o.originalPsbtB64);
+    const seq = new Map(ins(orig).map(i => [outpointOf(i), i.sequence]));
+    if (tx.version !== orig.version || tx.lockTime !== orig.lockTime) return no("tx");
+    if (txIns.some(i => outpointOf(i) !== res && seq.get(outpointOf(i)) !== i.sequence)) return no("tx");
 
     const txOuts = outs(tx);
     if (txOuts.length !== o.outputs.length) return no("outputs");
@@ -92,7 +111,7 @@ export function preSignCheck(
       if (bytesToHex(now.script!) !== was.scriptHex.toLowerCase()) return no("outputs");
       const d = now.amount! - BigInt(was.value);
       if (raise === null && was.scriptHex.toLowerCase() === session) {
-        if (d > coin.amount) return no("outputs");
+        if (d > coin) return no("outputs");
         raise = d;
       } else if (i === o.params.feeOutputIndex) {
         if (d > 0n || -d > BigInt(o.params.maxAdditionalFeeSat ?? 0)) return no("outputs");
@@ -101,7 +120,7 @@ export function preSignCheck(
       }
     }
     if (raise === null) return no("outputs");
-    if (coin.amount - raise > BigInt(ceilingSat)) return no("fee");
+    if (coin - raise > BigInt(ceilingSat)) return no("fee");
     return { ok: true };
   } catch {
     return no("unreadable");

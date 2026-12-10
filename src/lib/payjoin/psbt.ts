@@ -25,7 +25,7 @@ export const PJ_MAX_ORIGINAL_BYTES = 5200;
 
 export const RAW_OPTS = { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true } as const;
 export type TxIn = ReturnType<btc.Transaction["getInput"]>;
-type Prevout = { script: Uint8Array; amount: bigint };
+export type Prevout = { script: Uint8Array; amount: bigint };
 
 export const b64ToBytes = (s: string) => Uint8Array.from(atob(s.trim()), c => c.charCodeAt(0));
 export const fromB64 = (s: string) => btc.Transaction.fromPSBT(b64ToBytes(s), RAW_OPTS);
@@ -46,6 +46,23 @@ export function prevoutOf(i: TxIn): Prevout | null {
   if (i.witnessUtxo) return { script: i.witnessUtxo.script, amount: i.witnessUtxo.amount };
   const o = i.nonWitnessUtxo?.outputs[i.index!];
   return o ? { script: o.script, amount: o.amount } : null;
+}
+
+/**
+ * Previous output for an input whose UTXO data came from a peer: from nonWitnessUtxo when
+ * present (its hash checked against the input's txid), and a witnessUtxo that disagrees
+ * with it is refused. Without nonWitnessUtxo, the witnessUtxo. Null when neither is there.
+ */
+export function checkedPrevout(i: TxIn): Prevout | null {
+  if (!i.nonWitnessUtxo) return prevoutOf(i);
+  const ptx = btc.Transaction.fromRaw(btc.RawTx.encode(i.nonWitnessUtxo), RAW_OPTS);
+  const o = ptx.id === bytesToHex(i.txid!) && i.index! < ptx.outputsLength ? ptx.getOutput(i.index!) : null;
+  if (!o) throw new Error(`nonWitnessUtxo of ${outpointOf(i)} is not its previous transaction`);
+  const prev = { script: o.script!, amount: o.amount! };
+  if (i.witnessUtxo && (!same(i.witnessUtxo.script, prev.script) || i.witnessUtxo.amount !== prev.amount)) {
+    throw new Error(`witnessUtxo of ${outpointOf(i)} differs from its previous transaction`);
+  }
+  return prev;
 }
 
 export type Finals = { finalScriptSig?: Uint8Array; finalScriptWitness?: Uint8Array[] };
@@ -242,7 +259,7 @@ export function ownInputFields(key: WalletKey, origin: KeyOrigin, mine: OwnInput
   const { pub, pay } = walletPayment(key, mine.chain, mine.index);
   const hex = prevTxHex.get(bytesToHex(inp.txid!));
   let prevTx = inp.nonWitnessUtxo;
-  let prev = prevoutOf(inp);
+  let prev = checkedPrevout(inp);
   if (hex) {
     const ptx = btc.Transaction.fromRaw(hexToBytes(hex), RAW_OPTS);
     if (ptx.id !== bytesToHex(inp.txid!) || inp.index! >= ptx.outputsLength) throw new Error(`prev-tx ${op}`);
