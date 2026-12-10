@@ -72,7 +72,7 @@ describe("CoinSelector", () => {
     expect(screen.queryByText(/Not enough funds/)).toBeNull();
     // The same-address coins leave under 5,000 sats of change: first comes their no-change version
     const same = screen.getAllByTestId(/^coin-plan-/)[0]!;
-    expect(within(same).getByTestId("plan-absorbs").textContent).toBe("No change: +4,755 sats to miners");
+    expect(within(same).getByTestId("plan-absorbs").textContent).toBe("No change: +4,754 sats to miners");
     expect(within(same).getByText("Recommended")).toBeTruthy();
     // Its toxic-change twin (4,600 sats of change) is not listed
     expect(screen.queryByTestId("coin-plan-same-origin")).toBeNull();
@@ -93,7 +93,7 @@ describe("CoinSelector", () => {
     expect(within(noChange).getByTestId("plan-learns").textContent).toContain("That 2 groups of coins nothing linked before belong to one wallet");
     expect(within(noChange).getByTestId("plan-learns").textContent).toContain("No change output to follow");
     expect(within(within(noChange).getByTestId("plan-coins")).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(noChange).getByText("The fee includes 823 sats of leftover, too small to be worth a change output.")).toBeTruthy();
+    expect(within(noChange).getByText("The fee includes 822 sats of leftover, too small to be worth a change output.")).toBeTruthy();
     expect(within(single).queryByText("Recommended")).toBeNull();
     expect(within(single).getByText(/leaves a change output that observers can follow/)).toBeTruthy();
   });
@@ -133,7 +133,7 @@ describe("CoinSelector", () => {
 
   it("says insufficient only when the whole wallet cannot pay, with the shortfall", () => {
     run([coin(30_000, "aa", "bc1qa"), coin(20_000, "bb", "bc1qb")], "60000");
-    expect(screen.getByRole("status").textContent).toContain("10,177 sats short");
+    expect(screen.getByRole("status").textContent).toContain("10,178 sats short");
   });
 
   it("ranks by a criterion without dropping warnings; Recommended only under Privacy first; 3 shown, then all", () => {
@@ -180,8 +180,8 @@ describe("CoinSelector", () => {
     fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
     // The change coin alone ranks first (spend change on its own); the receipts' pair pays its change to miners
     const pair = screen.getAllByTestId("plan-absorbs")[0]!.closest("section")!;
-    expect(within(pair).getByTestId("plan-absorbs").textContent).toBe("No change: +2,072 sats to miners");
-    expect(within(pair).getByTestId("plan-path").textContent).toContain("No change: +2,072 sats to miners");
+    expect(within(pair).getByTestId("plan-absorbs").textContent).toBe("No change: +2,067 sats to miners");
+    expect(within(pair).getByTestId("plan-path").textContent).toContain("No change: +2,067 sats to miners");
     // Turned off: no variant
     fireEvent.change(screen.getByLabelText("Max extra fee to avoid change"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
@@ -224,12 +224,12 @@ describe("CoinSelector: spending decision tree", () => {
     expect(path).toEqual([
       "aPassed:Hard rules respected",
       "bPassed:Coins the recipient already knows: used",
-      "cNote:Change 32,240 sats (0.32x the payment)",
+      "cNote:Change 32,235 sats (0.32x the payment)",
       "dPassed:No new links",
       "eWarning:Change detectable: round payment amount",
       "eWarning:Change detectable: different address type",
     ]);
-    expect(within(first).getByTestId("round-change").textContent).toBe("Round change: +2,240 sats fee so the change also looks roundFee 3,000 sats, change 30,000 sats.");
+    expect(within(first).getByTestId("round-change").textContent).toBe("Round change: +2,235 sats fee so the change also looks roundFee 3,000 sats, change 30,000 sats.");
     const alerts = within(screen.getByTestId("spend-alerts")).getAllByRole("listitem").map(li => li.dataset.testid);
     expect(alerts).toEqual(["spend-alert-reused-history", "spend-alert-round", "spend-alert-type-mismatch", "spend-alert-change-tips"]);
     expect(screen.getByTestId("spend-alert-reused-history").textContent).toMatch(/^Avoid sending to a reused address.*payments from it: 1, payments to it: 0/);

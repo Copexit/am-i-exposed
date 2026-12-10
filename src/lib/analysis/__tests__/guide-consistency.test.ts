@@ -129,7 +129,7 @@ describe("guide: spending checklist", () => {
   it("rule 7, round amounts and another address type reveal the change: alerts, and a round change goes first", () => {
     const ids = spendingAlerts({ amount: 100_000, recipient: "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0", walletType: "p2wpkh", history: null, apiReused: null, change: 0 }).map(a => a.id);
     expect(ids).toEqual(["round", "type-mismatch"]);
-    expect(top(plans([coin(135_000), coin(140_140)], 100_000))).toEqual([140_140]);
+    expect(top(plans([coin(135_000), coin(140_141)], 100_000))).toEqual([140_141]);
   });
 
   it("rule 8, raise the fee a little so the change is round too", () => {

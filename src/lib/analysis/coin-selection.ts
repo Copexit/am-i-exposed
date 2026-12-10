@@ -270,9 +270,14 @@ export function scriptType(address: string): "p2tr" | "p2wpkh" | "p2sh" | "p2pkh
 
 /** Estimated vbytes per input by script type. */
 export const INPUT_VB = { p2tr: 58, p2wpkh: 68, p2sh: 91, p2pkh: 148 } as const;
-// ponytail: the segwit marker and flag (0.5 vB) are not counted, so a segwit plan can be up to 1 vB short;
-// counting them raises most fees by 1 vB worth and re-pins many tests: a separate change.
-const BASE_VB = 10;
+/**
+ * Version, locktime and the input/output counts (10 vB) plus the segwit marker and flag (0.5 vB).
+ * With INPUT_VB sized for the largest signature, an estimate is never below the signed vsize
+ * (a legacy-only transaction, without the marker, is 0.5 vB over).
+ */
+const BASE_VB = 10.5;
+/** Lowest fee rate a plan pays: nodes with the classic default relay nothing below 1 sat/vB. */
+const MIN_RELAY_RATE = 1;
 /** Vbytes per output by address type (getAddressType); an unknown type is sized as P2WPKH. */
 const OUTPUT_VB: Record<AddressType, number> = { p2pkh: 34, p2sh: 32, p2wpkh: 31, p2wsh: 43, p2tr: 43, unknown: 31 };
 
@@ -293,7 +298,7 @@ function feesOf(coins: readonly CoinSelectionInput[], rate: number, recipientTyp
     counts.set(t, n);
     if (n > (counts.get(wallet) ?? 0)) wallet = t;
   }
-  return { rate, pay: OUTPUT_VB[recipientType as AddressType] ?? OUTPUT_VB.unknown, change: OUTPUT_VB[wallet] };
+  return { rate: Math.max(rate, MIN_RELAY_RATE), pay: OUTPUT_VB[recipientType as AddressType] ?? OUTPUT_VB.unknown, change: OUTPUT_VB[wallet] };
 }
 
 const EMPTY: ReadonlySet<string> = new Set();
@@ -303,10 +308,13 @@ const CHANGELESS_TOLERANCE = 1000;
 /** Search budget (DFS calls or pair/triple probes) per search: fewest coins, smallest partners, all per-cluster searches together, and each changeless search. */
 const MAX_ITERATIONS = 100_000;
 
+/** Fee for a transaction of `vb` estimated vbytes: nodes price the whole vbyte (vsize = weight / 4, rounded up). */
+const feeFor = (vb: number, f: Fees) => Math.ceil(Math.ceil(vb) * f.rate);
+
 /** Fee and change for inputs worth `total` sats and `inVb` vbytes, or null when they cannot pay. */
 function settle(total: number, inVb: number, amount: number, f: Fees): { fee: number; change: number } | null {
-  if (total - amount - Math.ceil((inVb + BASE_VB + f.pay) * f.rate) < 0) return null;
-  const change = total - amount - Math.ceil((inVb + BASE_VB + f.pay + f.change) * f.rate);
+  if (total - amount - feeFor(inVb + BASE_VB + f.pay, f) < 0) return null;
+  const change = total - amount - feeFor(inVb + BASE_VB + f.pay + f.change, f);
   if (change > CHANGELESS_TOLERANCE) return { fee: total - amount - change, change };
   return { fee: total - amount, change: 0 };
 }
@@ -392,7 +400,7 @@ function fewestCoins(cands: Candidate[], amount: number, f: Fees, budget: { left
 
   const suffix = new Array<number>(cands.length + 1).fill(0);
   for (let i = cands.length - 1; i >= 0; i--) suffix[i] = suffix[i + 1]! + cands[i]!.value;
-  const minFee = Math.ceil((k * INPUT_VB.p2tr + BASE_VB + f.pay) * f.rate);
+  const minFee = feeFor(k * INPUT_VB.p2tr + BASE_VB + f.pay, f);
 
   /** The ALTERNATIVES best leaves, best first */
   const best: { key: RankKey; set: Candidate[] }[] = [];
@@ -953,7 +961,7 @@ export function evaluateSelection(
   const x = score(picked, paymentAmount, f, 0, known, detect);
   if (!x) {
     const total = picked.reduce((s, c) => s + c.value, 0);
-    const fee = Math.ceil((picked.reduce((s, c) => s + c.vb, 0) + BASE_VB + f.pay) * feeRate);
+    const fee = feeFor(picked.reduce((s, c) => s + c.vb, 0) + BASE_VB + f.pay, f);
     return { kind: "insufficient", total, shortfall: paymentAmount + fee - total };
   }
   // Absorb asked and possible (change at most maxAbsorb): the no-change variant.
@@ -1002,8 +1010,8 @@ function buildPlan(x: Scored, amount: number, f: Fees, fallback: boolean, maxAbs
   const inputTotal = x.picked.reduce((s, c) => s + c.value, 0);
   const inVb = x.picked.reduce((s, c) => s + c.vb, 0);
   const { fee, change, origins, groups } = x;
-  const vsize = inVb + BASE_VB + f.pay + (change > 0 ? f.change : 0);
-  const absorbed = change === 0 ? fee - Math.ceil(vsize * f.rate) : 0;
+  const vsize = Math.ceil(inVb + BASE_VB + f.pay + (change > 0 ? f.change : 0));
+  const absorbed = change === 0 ? fee - feeFor(vsize, f) : 0;
   const warnings: PlanWarning[] = [];
 
   // The spend-change-on-its-own rule first: it outranks everything but the label rules, which unshift below.
@@ -1066,7 +1074,7 @@ export function adviseCoinSelection(
   const spendable = cands.reduce((s, c) => s + c.value, 0);
   const allVb = cands.reduce((s, c) => s + c.vb, 0);
   if (!settle(spendable, allVb, paymentAmount, f)) {
-    const fee = Math.ceil((allVb + BASE_VB + f.pay) * feeRate);
+    const fee = feeFor(allVb + BASE_VB + f.pay, f);
     return { kind: "insufficient", spendable, shortfall: paymentAmount + fee - spendable, ...excluded };
   }
 

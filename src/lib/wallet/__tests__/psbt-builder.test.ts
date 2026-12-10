@@ -223,9 +223,30 @@ describe("advisor fee estimate vs the signed transaction", () => {
     p2wsh: btc.p2wsh(btc.p2pk(pub), NET).address!,
   };
 
+  it("never underpays: at 1 sat/vB (and a rate typed below it) the fee covers the signed vsize, change or not", () => {
+    for (const type of ["p2wpkh", "p2tr", "p2sh-p2wpkh"] as const) {
+      const { key } = wallet(type);
+      for (const n of [1, 2, 3]) {
+        const draftCoins = Array.from({ length: n }, (_, i) => coin(key, 0, i, 40_000, 30 + i));
+        const inputs: CoinSelectionInput[] = draftCoins.map(c => ({ utxo: { txid: c.txid, vout: c.vout, value: c.value, status: { confirmed: true } }, address: c.address }));
+        // Two amounts per set: one leaving change, one taking all coins with no change.
+        for (const [amount, rate] of [[n * 40_000 - 20_000, 1], [n * 40_000 - 400, 1], [n * 40_000 - 20_000, 0.5]] as const) {
+          const advice = adviseCoinSelection(inputs, amount, rate, 0, { recipientType: "p2wpkh" });
+          if (advice.kind !== "plans") throw new Error(advice.kind);
+          const plan = advice.plans.find(p => p.selected.length === n)!;
+          const { psbt } = buildPsbt({ key, coins: draftCoins, recipient: RECIPIENTS.p2wpkh, amount, change: plan.change > 0 ? { value: plan.change, index: 0 } : null, fee: plan.fee, lockTime: 1, random: fixed });
+          const signed = btc.Transaction.fromPSBT(psbt);
+          signed.sign(MASTER as unknown as Parameters<btc.Transaction["sign"]>[0]);
+          signed.finalize();
+          expect(plan.fee, `${type} ${n} inputs, ${amount} at ${rate}`).toBeGreaterThanOrEqual(signed.vsize);
+        }
+      }
+    }
+  });
+
   for (const type of ["p2tr", "p2wpkh", "p2sh-p2wpkh", "p2pkh"] as const) {
     for (const [rtype, recipient] of Object.entries(RECIPIENTS)) {
-      it(`${type} wallet paying ${rtype}: the plan's fee at 1 sat/vB is the signed vsize within 1 vB`, () => {
+      it(`${type} wallet paying ${rtype}: the plan's fee at 1 sat/vB is the signed vsize, never under, within 1 vB`, () => {
         const { key } = wallet(type);
         // Neither coin pays alone: a 2-input plan with change.
         const draftCoins = [coin(key, 0, 0, 60_000, 21), coin(key, 0, 1, 50_000, 22)];
@@ -239,10 +260,10 @@ describe("advisor fee estimate vs the signed transaction", () => {
         signed.sign(MASTER as unknown as Parameters<btc.Transaction["sign"]>[0]);
         signed.finalize();
         const over = plan.fee - signed.vsize;
-        // Within 1 vB: P2TR inputs (57.5 vB) are sized 58, which also covers the segwit marker; the
-        // segwit marker of the others is not counted (BASE_VB), the largest signature is.
-        expect(over).toBeGreaterThanOrEqual(type === "p2tr" || type === "p2pkh" ? 0 : -1);
-        expect(over).toBeLessThanOrEqual(type === "p2pkh" ? coins.length : 1);
+        // Never under the signed size (1 sat/vB: the minimum relay fee), at most 1 vB over for segwit
+        // (P2TR inputs, 57.5 vB, are sized 58); legacy inputs assume the largest signature.
+        expect(over).toBeGreaterThanOrEqual(0);
+        expect(over).toBeLessThanOrEqual(type === "p2pkh" ? coins.length + 1 : 1);
       });
     }
   }
