@@ -437,7 +437,7 @@ describe("PayjoinDialog: waiting and stop", () => {
     expect(screen.getByTestId("pj-elapsed").textContent).toMatch(/0:0\d/);
     expect(screen.getByTestId("pj-expiry")).toBeTruthy();
     expect(await screen.findByTestId("pj-relay")).toBeTruthy();
-    expect(screen.getByTestId("pj-relay").textContent).toMatch(/pj\.bobspacebkk\.com|pj\.benalleng\.com|ohttp\.achow101\.com/);
+    expect(screen.getByTestId("pj-relay").textContent).toMatch(/pj\.bobspacebkk\.com|pj\.pow\.plan-b\.foundation|payjoin\.lab\.vinteum\.org/);
   });
 
   it("after a fatal engine error (lock.closed) the stop screen hides Keep waiting", () => {
@@ -718,7 +718,7 @@ describe("PayjoinDialog: review fixes", () => {
     open();
     const id = await throughSign1();
     const relay = (await loadRecord(payjoinStore(), id))!.progress!.relay;
-    expect(["https://pj.bobspacebkk.com", "https://pj.benalleng.com", "https://ohttp.achow101.com"]).toContain(relay);
+    expect(["https://pj.bobspacebkk.com", "https://pj.pow.plan-b.foundation", "https://payjoin.lab.vinteum.org"]).toContain(relay);
   });
 
   it("names the saved wallet that made the payment when asking to open it", async () => {

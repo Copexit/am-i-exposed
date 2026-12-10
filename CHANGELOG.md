@@ -21,6 +21,7 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ### Fixed
 
+- **Payjoin relays.** Now exactly the payjoin.org/mailroom list (Bob Space, Plan B, Vinteum), so the relay choice no longer sets am-i.exposed apart, and a relay is never run by the same operator as the directory.
 - **Coin Selection Advisor.** Exact fees by output type, a faster Suggest, plans that refresh when an address is entered, the effective fee rate shown, and fee rates down to 0.1 sat/vB.
 
 ## [0.45.0] - 2026-12-09

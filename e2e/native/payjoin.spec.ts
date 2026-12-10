@@ -21,7 +21,7 @@ const RECIPIENT = R_PAY.address!;
 const R_COIN = { txid: "77".repeat(32), vout: 0, value: 50_000 };
 const R_FEE = 500;
 const URI = `bitcoin:${RECIPIENT}?pj=HTTPS://PAYJO.IN/E2EMAILBOX%23EX1TEST`;
-const RELAYS = ["pj.bobspacebkk.com", "pj.benalleng.com", "ohttp.achow101.com"];
+const RELAYS = ["pj.bobspacebkk.com", "pj.pow.plan-b.foundation", "payjoin.lab.vinteum.org"];
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
 
 /** The recipient's answer to an Original: its coin added (signed for real), the payment raised by it minus its fee. */

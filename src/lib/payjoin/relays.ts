@@ -4,8 +4,11 @@
  * or the user's own relay from the "Payjoin relay" setting.
  */
 
-/** Built-in OHTTP relays. */
-export const RELAYS = ["https://pj.bobspacebkk.com", "https://pj.benalleng.com", "https://ohttp.achow101.com"] as const;
+/**
+ * Built-in OHTTP relays: exactly the mailrooms listed on payjoin.org/mailroom. Keep this
+ * list equal to that page: a wallet that ships a different subset can be told apart.
+ */
+export const RELAYS = ["https://pj.bobspacebkk.com", "https://pj.pow.plan-b.foundation", "https://payjoin.lab.vinteum.org"] as const;
 
 /** Test builds (NEXT_PUBLIC_PAYJOIN_TEST=1, e2e against the local stack) use only the local relay. */
 const builtInRelays = (): readonly string[] => (process.env.NEXT_PUBLIC_PAYJOIN_TEST === "1" ? ["http://localhost:3502"] : RELAYS);
@@ -14,6 +17,20 @@ const builtInRelays = (): readonly string[] => (process.env.NEXT_PUBLIC_PAYJOIN_
 export const RELAY_SETTING_KEY = "ami-payjoin-relay";
 
 const originOf = (url: string) => { try { return new URL(url).origin; } catch { return url; } };
+
+/**
+ * Who runs a server, approximately: the last two DNS labels (pj.example.org and
+ * ohttp.example.org count as one operator). An IP address or localhost stands for
+ * itself with its port, so the local test stack's relay and directory stay apart.
+ * ponytail: two labels, not the public suffix list; a.co.uk and b.co.uk count as one operator (safe side).
+ */
+export function operatorOf(url: string): string {
+  let u: URL;
+  try { u = new URL(url.trim()); } catch { return url; }
+  const h = u.hostname;
+  if (h === "localhost" || /^[\d.]+$/.test(h) || h.startsWith("[")) return u.host;
+  return h.split(".").slice(-2).join(".");
+}
 
 /** https only; http://localhost (and 127.0.0.1) only in test builds. */
 export function isRelayUrl(s: string): boolean {
@@ -44,14 +61,14 @@ export function directoryOrigin(uri: string): string {
 }
 
 /**
- * The relay for a session. Full origins are compared (scheme, host, port), so
- * localhost:3502 may relay for a localhost:3501 directory. `exclude`: relays that
- * failed; when every built-in one did, any but the directory is tried again.
+ * The relay for a session: never one run by the directory's operator (`operatorOf`), so
+ * the relay cannot see who the directory is talking to. `exclude`: relays that failed;
+ * when every built-in one did, any but the directory's operator is tried again.
  */
 export function pickRelay(directory: string, custom: string | null, exclude: readonly string[] = [], random: () => number = Math.random): string {
-  const dir = originOf(directory);
-  if (custom && isRelayUrl(custom) && originOf(custom) !== dir) return custom.trim();
-  const allowed = builtInRelays().filter((r) => originOf(r) !== dir);
+  const dir = operatorOf(directory);
+  if (custom && isRelayUrl(custom) && operatorOf(custom) !== dir) return custom.trim();
+  const allowed = builtInRelays().filter((r) => operatorOf(r) !== dir);
   const fresh = allowed.filter((r) => !exclude.some((e) => originOf(e) === r));
   const from = fresh.length > 0 ? fresh : allowed;
   return from[Math.min(from.length - 1, Math.floor(random() * from.length))]!;

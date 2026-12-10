@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { directoryOrigin, isRelayUrl, pickRelay, RELAYS } from "../relays";
+import { directoryOrigin, isRelayUrl, operatorOf, pickRelay, RELAYS } from "../relays";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -10,7 +10,17 @@ describe("pickRelay", () => {
     }
   });
 
-  it("compares full origins: another port on the same host is allowed", () => {
+  it("never a relay run by the directory's operator (same last two DNS labels)", () => {
+    expect(operatorOf("https://pj.example.org/abc")).toBe("example.org");
+    expect(operatorOf("http://127.0.0.1:3501")).toBe("127.0.0.1:3501");
+    for (let i = 0; i < 30; i++) {
+      expect(pickRelay("https://dir.pow.plan-b.foundation/x", null, [], () => i / 30)).not.toBe("https://pj.pow.plan-b.foundation");
+    }
+    // A custom relay of the directory's operator falls back to the built-in list
+    expect(pickRelay("https://dir.example.org", "https://relay.example.org", [], () => 0)).toBe(RELAYS[0]);
+  });
+
+  it("localhost: another port on the same host is allowed", () => {
     vi.stubEnv("NEXT_PUBLIC_PAYJOIN_TEST", "1");
     expect(pickRelay("http://localhost:3501", "http://localhost:3502", [])).toBe("http://localhost:3502");
     expect(pickRelay("http://localhost:3502", "http://localhost:3502", [])).not.toBe("http://localhost:3502");
