@@ -58,15 +58,17 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
   /** Opened from the wallet bar's Send: the advisor shows the payment-link hint */
   const [sendHint, setSendHint] = useState(false);
   const hasTxs = result.totalTxs > 0;
-  // Each press is a new object: open the panel while rendering, scroll once it is in the DOM
-  const [handled, setHandled] = useState<typeof open>();
-  if (open && open !== handled) {
-    setHandled(open);
+  // Each press is a new seq: open the panel while rendering, scroll once it is in the DOM
+  const [handledSeq, setHandledSeq] = useState<number>();
+  if (open && open.seq !== handledSeq) {
+    setHandledSeq(open.seq);
     if (open.panel === "advisor") { setCoinsOpen(true); setSendHint(true); } else setLabelsOpen(true);
   }
+  const openSeq = open?.seq;
+  const openPanel = open?.panel;
   useEffect(() => {
-    if (open) requestAnimationFrame(() => document.getElementById(`wallet-${open.panel}`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
-  }, [open]);
+    if (openSeq !== undefined && openPanel) requestAnimationFrame(() => document.getElementById(`wallet-${openPanel}`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  }, [openSeq, openPanel]);
   // The header pill opens a session spending these coins here, with the wallet (Check and Sign 2 need it)
   useEffect(() => {
     if (!spend) return;
@@ -157,7 +159,7 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
             count={allUtxos.length}
             countLabel={t("flows.utxosAvailable", { count: allUtxos.length, defaultValue: "{{count}} UTXOs" })}
             open={coinsOpen}
-            onToggle={() => setCoinsOpen(o => !o)}
+            onToggle={() => { setCoinsOpen(o => !o); setSendHint(false); }}
           >
             {sendHint && <p className="text-[13px] text-muted mb-3">{t("wallet.bar.sendHint", { defaultValue: "Paste a payment link; BIP77 links pay by Payjoin" })}</p>}
             <CoinSelector utxos={allUtxos} control={coinControl} history={addressInfos} spend={spend}

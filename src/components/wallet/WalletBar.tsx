@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Lock, X } from "lucide-react";
@@ -15,11 +15,19 @@ import { Chip } from "@/components/flows/FlowUi";
 import { SavedScanBar } from "./SavedScanBar";
 import { WalletBookmarkButton } from "./WalletBookmarkButton";
 
+const WIDE = "(min-width: 640px)";
+const subscribeWide = (cb: () => void) => {
+  const mq = window.matchMedia(WIDE);
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+};
+
 const action = "inline-flex items-center justify-center min-h-[44px] px-3 rounded-lg text-sm font-medium text-foreground hover:bg-surface-2 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none";
 
 /**
  * Sticky bar on every wallet result: name, balance, grade, backend, sync and the wallet's actions.
- * Phones: three rows (name + grade, balance + backend, actions + sync); wider screens: one line.
+ * Phones: three sticky rows (name + grade, balance + backend, actions), the sync area below them;
+ * wider screens: one line with the sync area in it. Publishes its height as --wallet-bar-h.
  */
 export function WalletBar({ name, scriptType, locked, balance, grade, saved, saveError, onFullRescan, onForget, bookmark, onSend, onCoins, onLabels }: {
   /** The bookmark's label; null: "Wallet" + script type */
@@ -34,7 +42,7 @@ export function WalletBar({ name, scriptType, locked, balance, grade, saved, sav
   saveError: { code: "tooLarge" | "quota"; size: number } | null;
   onFullRescan?: () => void;
   onForget?: () => void;
-  bookmark: ComponentProps<typeof WalletBookmarkButton> | null;
+  bookmark: Omit<ComponentProps<typeof WalletBookmarkButton>, "promptTarget"> | null;
   /** Each absent when its panel is not shown (no coins, no addresses, no history) */
   onSend?: () => void;
   onCoins?: () => void;
@@ -49,14 +57,36 @@ export function WalletBar({ name, scriptType, locked, balance, grade, saved, sav
     { key: "labels", label: t("wallet.bar.labels", { defaultValue: "Labels" }), onClick: onLabels },
   ];
   const row = "flex w-full sm:contents items-center justify-between gap-x-3 gap-y-1 min-w-0";
+  const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => true);
+  const barRef = useRef<HTMLDivElement>(null);
+  /** Below the sticky part: the bookmark's prompts (a passphrase field must not sit in a sticky bar) */
+  const [promptTarget, setPromptTarget] = useState<HTMLDivElement | null>(null);
+
+  // Scroll targets and the sticky rail clear header + bar (globals.css [id], WalletResults rail)
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => root.style.setProperty("--wallet-bar-h", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => { ro.disconnect(); root.style.removeProperty("--wallet-bar-h"); };
+  }, []);
+
+  const sync = (saved || saveError || bookmark) && (
+    <div data-testid="wallet-bar-sync" className="sm:order-5 flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+      {(saved || saveError) && <SavedScanBar saved={saved} saveError={saveError} onFullRescan={onFullRescan} onForget={onForget} />}
+      {bookmark && <WalletBookmarkButton {...bookmark} promptTarget={promptTarget} />}
+    </div>
+  );
 
   return (
-    <div data-testid="wallet-bar" className="sticky top-[var(--header-h)] z-10 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 bg-surface-1/90 backdrop-blur border-b border-hairline">
+    <>
+    <div ref={barRef} data-testid="wallet-bar" className="sticky top-[var(--header-h)] z-10 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 bg-surface-1/90 backdrop-blur border-b border-hairline">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1.5">
         <div className={row}>
           <span className="sm:order-1 inline-flex items-center gap-2 min-w-0 text-[15px] font-semibold text-foreground">
             {locked && (
-              <Lock size={14} data-testid="wallet-bar-locked" aria-label={t("wallet.bar.locked", { defaultValue: "Locked wallet" })} className="shrink-0 text-muted" />
+              <Lock size={14} data-testid="wallet-bar-locked" role="img" aria-label={t("wallet.bar.locked", { defaultValue: "Locked wallet" })} className="shrink-0 text-muted" />
             )}
             <span className="truncate">{name ?? t("wallet.bar.unnamed", { defaultValue: "Wallet" })}</span>
             {!name && scriptType && <Chip>{scriptType}</Chip>}
@@ -82,16 +112,17 @@ export function WalletBar({ name, scriptType, locked, balance, grade, saved, sav
               <button key={a.key} type="button" onClick={a.onClick} className={action}>{a.label}</button>
             ))}
           </div>
-          {(saved || saveError || bookmark) && (
-            <div className="sm:order-5 flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-              {(saved || saveError) && <SavedScanBar saved={saved} saveError={saveError} onFullRescan={onFullRescan} onForget={onForget} />}
-              {bookmark && <WalletBookmarkButton {...bookmark} />}
-            </div>
-          )}
+          {wide && sync}
         </div>
       </div>
       {connectionOpen && <ConnectionSheet onClose={() => setConnectionOpen(false)} />}
     </div>
+    {/* Not sticky; hidden while it holds nothing. -mt-7 turns the shell's space-y-10 into a 12 px gap. */}
+    <div className="-mt-7 hidden has-[>:not(:empty)]:flex flex-col gap-3">
+      {!wide && sync}
+      <div ref={setPromptTarget} className="flex flex-col gap-2 empty:hidden" />
+    </div>
+    </>
   );
 }
 

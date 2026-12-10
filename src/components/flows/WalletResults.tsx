@@ -282,7 +282,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
             </div>
           )}
         </div>
-        <aside className="lg:col-span-4 lg:sticky lg:top-[calc(var(--header-h,64px)+72px)] rounded-xl border border-hairline p-5 space-y-4">
+        <aside className="lg:col-span-4 lg:sticky lg:top-[calc(var(--header-h,64px)+var(--wallet-bar-h,0px)+16px)] rounded-xl border border-hairline p-5 space-y-4">
           <p className="eyebrow">{t("flows.auditScope", { defaultValue: "Audit scope" })}</p>
           <dl className="space-y-2.5 text-sm">
             <ScopeRow label={t("flows.receiveChain", { defaultValue: "Receive chain" })} value={fmtN(descriptor.receiveAddresses.length)} />

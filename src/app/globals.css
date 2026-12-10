@@ -340,8 +340,8 @@ html[data-theme="light"] body::after { display: none; }
 }
 
 [id] {
-  /* Clears the sticky header plus the sticky section nav. */
-  scroll-margin-top: calc(var(--header-h, 64px) + 64px);
+  /* Clears the sticky header plus the sticky section nav, or the wallet bar (--wallet-bar-h) when taller. */
+  scroll-margin-top: calc(var(--header-h, 64px) + max(64px, var(--wallet-bar-h, 0px) + 16px));
 }
 
 body {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Lock, Star, X } from "lucide-react";
@@ -15,12 +15,14 @@ import { saveWalletBookmark } from "@/hooks/walletVault";
  * Opt-in wallet bookmark: stores the raw xpub/descriptor in this browser after
  * an explicit privacy confirmation.
  */
-export function WalletBookmarkButton({ input, scriptType, grade, score, snapshotKey }: {
+export function WalletBookmarkButton({ input, scriptType, grade, score, snapshotKey, promptTarget }: {
   input: string;
   scriptType: string;
   grade: string;
   score: number;
   snapshotKey: string | null;
+  /** Where the remove / unlock prompts render (the wallet bar keeps them out of its sticky part); inline when absent */
+  promptTarget?: HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const { network } = useNetwork();
@@ -43,7 +45,8 @@ export function WalletBookmarkButton({ input, scriptType, grade, score, snapshot
     setFailed(r === "failed");
   };
 
-  const btn = "inline-flex items-center gap-1.5 min-h-[36px] px-2 rounded-md text-[13px] text-muted hover:text-foreground hover:bg-surface-2 transition-colors cursor-pointer";
+  const inPrompt = (node: ReactNode) => (promptTarget ? createPortal(node, promptTarget) : node);
+  const btn = "inline-flex items-center gap-1.5 min-h-[44px] px-2 rounded-md text-[13px] text-muted hover:text-foreground hover:bg-surface-2 transition-colors cursor-pointer";
 
   return (
     <>
@@ -53,6 +56,7 @@ export function WalletBookmarkButton({ input, scriptType, grade, score, snapshot
           ? t("wallet.bookmark.bookmarked", { defaultValue: "Bookmarked" })
           : t("wallet.bookmark.button", { defaultValue: "Bookmark this wallet" })}
       </button>
+      {inPrompt(<>
       {removing && (
         <div className="basis-full flex sm:justify-end">
           <RemoveWalletBookmarkPrompt
@@ -73,6 +77,7 @@ export function WalletBookmarkButton({ input, scriptType, grade, score, snapshot
           {t("walletLock.failed", { defaultValue: "The wallet lock could not be updated. Browser storage may be full." })}
         </p>
       )}
+      </>)}
       {dialog && (
         <BookmarkDialog
           onCancel={() => setDialog(false)}
