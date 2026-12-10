@@ -167,3 +167,113 @@ export async function openJsonWithKey<T = unknown>(env: SealedEnvelope, k: SealK
 export async function openJson<T = unknown>(env: SealedEnvelope, password: string): Promise<T> {
   return (await openJsonKeyed<T>(env, password)).value;
 }
+
+// Data keys: a random AES-GCM key encrypts the saved wallets; password or passkey KEKs wrap its raw bytes.
+
+/** A non-extractable AES-GCM-256 data key and the vault id it belongs to. */
+export interface DataKey {
+  key: CryptoKey;
+  kid: string;
+}
+
+export interface DekSealed {
+  format: "am-i-exposed-dek";
+  v: 1;
+  kid: string;
+  iv: string;
+  gzip: boolean;
+  ct: string;
+}
+
+/** AAD of a wrap: binds it to its vault and to the kind of KEK. */
+export const wrapAad = (kid: string, kind: "password" | "passkey") => `ami-vault-v2|${kid}|${kind}`;
+
+function importDataKey(raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+  return globalThis.crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+/** 32 random bytes and their non-extractable key. The caller zero-fills raw once it is wrapped. */
+export async function newDataKey(): Promise<{ raw: Uint8Array; key: CryptoKey }> {
+  const raw = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  return { raw, key: await importDataKey(raw) };
+}
+
+export function derivePasswordKey(password: string, saltB64: string, iterations: number): Promise<CryptoKey> {
+  return deriveKey(password, decodeB64(saltB64, 16), iterations);
+}
+
+/** AES-GCM over the 32 raw bytes with the AAD: 48 bytes out (key + tag). */
+export async function wrapDataKey(raw: Uint8Array, kek: CryptoKey, aad: string): Promise<{ iv: string; wrapped: string }> {
+  if (raw.length !== 32) throw new Error("Data key must be 32 bytes");
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const copy = new Uint8Array(raw); // ArrayBuffer-backed for WebCrypto typing; zero-filled below
+  try {
+    const wrapped = await globalThis.crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(aad) },
+      kek,
+      copy,
+    );
+    return { iv: toB64(iv), wrapped: toB64(new Uint8Array(wrapped)) };
+  } finally {
+    copy.fill(0);
+  }
+}
+
+export async function unwrapDataKey(w: { iv: string; wrapped: string }, kek: CryptoKey, aad: string): Promise<CryptoKey> {
+  const iv = decodeB64(w.iv, 12);
+  const ct = decodeB64(w.wrapped, 48);
+  let raw: Uint8Array<ArrayBuffer>;
+  try {
+    raw = new Uint8Array(
+      await globalThis.crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(aad) }, kek, ct),
+    );
+  } catch {
+    throw new WrongPasswordError();
+  }
+  try {
+    return await importDataKey(raw);
+  } finally {
+    raw.fill(0);
+  }
+}
+
+export function isDekSealed(x: unknown): x is DekSealed {
+  if (typeof x !== "object" || x === null) return false;
+  const e = x as Record<string, unknown>;
+  return (
+    e.format === "am-i-exposed-dek" &&
+    e.v === 1 &&
+    typeof e.kid === "string" &&
+    typeof e.iv === "string" &&
+    typeof e.gzip === "boolean" &&
+    typeof e.ct === "string"
+  );
+}
+
+export async function sealWithDek(text: string, dek: DataKey): Promise<DekSealed> {
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  let data: Uint8Array<ArrayBuffer> = new TextEncoder().encode(text);
+  const gzip = typeof CompressionStream !== "undefined";
+  if (gzip) data = await pipe(data, new CompressionStream("gzip"));
+  const ct = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: "AES-GCM", iv }, dek.key, data));
+  return { format: "am-i-exposed-dek", v: 1, kid: dek.kid, iv: toB64(iv), gzip, ct: toB64(ct) };
+}
+
+export async function openWithDek(s: DekSealed, dek: DataKey): Promise<string> {
+  if (!isDekSealed(s)) throw new Error("Invalid sealed record");
+  if (s.kid !== dek.kid) throw new WrongPasswordError();
+  const iv = decodeB64(s.iv, 12);
+  const ct = decodeB64(s.ct);
+  let plain: Uint8Array<ArrayBuffer>;
+  try {
+    plain = new Uint8Array(await globalThis.crypto.subtle.decrypt({ name: "AES-GCM", iv }, dek.key, ct));
+  } catch {
+    throw new WrongPasswordError();
+  }
+  try {
+    if (s.gzip) plain = await pipe(plain, new DecompressionStream("gzip"));
+    return new TextDecoder("utf-8", { fatal: true }).decode(plain);
+  } catch {
+    throw new Error("Sealed record content is malformed");
+  }
+}
