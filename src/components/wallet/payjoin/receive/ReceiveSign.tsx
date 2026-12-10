@@ -21,6 +21,7 @@ import { hasReceiveWallet, receiveWalletsChanged, usePayjoinSessions, type Recei
 import { b64ToBytes, fromB64, outs, vbKey } from "@/lib/payjoin/psbt";
 import { checkReceiveSign, compatibilityCopy, preSignCheck, rebuildForReceive } from "@/lib/payjoin/receive/psbt";
 import { getSignerCompat, setSignerCompat } from "@/lib/payjoin/signer";
+import { walletPayment } from "@/lib/wallet/psbt-builder";
 import type { ReceiveLock } from "@/lib/payjoin/store";
 import { SignStep, SignWithin, useCountdown, type Built } from "../../sign/SignStep";
 
@@ -66,13 +67,16 @@ async function prepare(input: ReceiveSignInput | null, lock: ReceiveLock, config
   const utxo = owner?.utxos.find((u) => `${u.txid}:${u.vout}` === op);
   // The reserved coin is no longer in the wallet's fresh data: nothing to sign for
   if (!owner || !utxo) return { status: "refused", reason: "inputs" };
-  const ceiling = INPUT_VB[vbKey(wallet.key.scriptType)] * maxFeeRate;
+  // Whole sats: an Electrum backend's fastest has one decimal, and preSignCheck takes the limit as a BigInt
+  const ceiling = Math.floor(INPUT_VB[vbKey(wallet.key.scriptType)] * maxFeeRate);
   const sessionHex = bytesToHex(addressScript(lock.address));
   const pre = preSignCheck(toSign, original, { outpoint: op, value: utxo.value }, sessionHex, ceiling);
   if (!pre.ok) return { status: "refused", reason: pre.reason };
 
   // The index stored at start (past the scanned range too), else the scan's; neither (a session older than the field): no signing
-  const outIndex = lock.addressIndex ?? wallet.infos.find((i) => i.derived.address === lock.address && !i.derived.isChange)?.derived.index;
+  const stored = lock.addressIndex;
+  const storedOk = stored !== undefined && Number.isInteger(stored) && stored >= 0 && walletPayment(wallet.key, 0, stored).pay.address === lock.address;
+  const outIndex = storedOk ? stored : wallet.infos.find((i) => i.derived.address === lock.address && !i.derived.isChange)?.derived.index;
   if (outIndex === undefined) return { status: "error", kind: "load" };
   const prevTxHex = new Map<string, string>();
   if (wallet.key.scriptType !== "p2tr") {
@@ -101,6 +105,9 @@ async function prepare(input: ReceiveSignInput | null, lock: ReceiveLock, config
   };
 }
 
+/** A refusal or a missing key origin: no retry can help, the session ends and the reason stays shown */
+const endsSession = (p: Prep) => p.status === "refused" || (p.status === "error" && p.kind === "origin");
+
 const short = (s: string) => (s.length > 16 ? `${s.slice(0, 8)}...${s.slice(-6)}` : s);
 
 /** The sign screen of a receive in `sign`; nothing once it moved on. */
@@ -120,7 +127,7 @@ export function ReceiveSign({ id }: { id: string }) {
   const compat = compatChosen || getSignerCompat(walletId);
   const [submit, setSubmit] = useState<"idle" | "busy" | "failed">("idle");
   const [stopFailed, setStopFailed] = useState(false);
-  /** A refused proposal ends the session once (the machine broadcasts the Original): never signed, never left waiting */
+  /** A refused proposal (or a missing key origin) ends the session once (the machine broadcasts the Original): never signed, never left waiting */
   const stopped = useRef(false);
   const config = useMemo(() => (lock ? configFor(lock.network) : null), [configFor, lock?.network]); // eslint-disable-line react-hooks/exhaustive-deps -- the network of the session only
 
@@ -130,7 +137,7 @@ export function ReceiveSign({ id }: { id: string }) {
     void receiveSignInput(id)
       .then((input) => prepare(input, lock, config), (): Prep => ({ status: "error", kind: "load" }))
       .then((p) => {
-        if (p.status === "refused" && !stopped.current) {
+        if (endsSession(p) && !stopped.current) {
           stopped.current = true;
           stopReceive(id).catch(() => setStopFailed(true));
         }
@@ -156,7 +163,7 @@ export function ReceiveSign({ id }: { id: string }) {
   const refused = () => { setSignerCompat(walletId); setCompatChosen(true); };
 
   // A refusal stays readable after its Stop moved the session on
-  if (!lock || (!inSign && prep.status !== "refused")) return null;
+  if (!lock || (!inSign && !endsSession(prep))) return null;
   const sats = t("common.sats", { defaultValue: "sats" });
   const countdown = left !== null && <SignWithin left={left} />;
 

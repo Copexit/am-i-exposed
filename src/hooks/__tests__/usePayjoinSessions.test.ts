@@ -488,6 +488,12 @@ describe("usePayjoinSessions", () => {
       expect(got!.wallet).toBeNull();
       await act(async () => { got = await result.current.receiveSignInput("missing"); });
       expect(got).toBeNull();
+      // The stored rate is clamped like any ceiling (1..50 sat/vB)
+      const { loadReceive } = await import("@/lib/payjoin/receive/runner");
+      const r = (await loadReceive(payjoinStore(), "r7"))!;
+      await payjoinStore().transitionReceive("r7", r.lock.updatedAt, {}, { maxFeeRate: 80 });
+      await act(async () => { got = await result.current.receiveSignInput("r7"); });
+      expect(got!.maxFeeRate).toBe(50);
     });
 
     it("a Stop written in another tab cuts the request this tab's runner has in flight", async () => {

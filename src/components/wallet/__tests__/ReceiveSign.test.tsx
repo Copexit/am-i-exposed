@@ -256,6 +256,14 @@ describe("ReceiveSign", () => {
     const exported = (screen.getByLabelText("PSBT (base64)") as HTMLTextAreaElement).value;
     expect(raw(exported).outputs[0]!.bip32Derivation![0]![1].path.slice(-2)).toEqual([0, SESSION_INDEX]);
     cleanup();
+    // A stored index that does not derive to the address (or is not a whole index) is ignored: the scan's is used
+    for (const bad of [SESSION_INDEX + 1, -1, 2.5]) {
+      await show(scenario(), { lock: { addressIndex: bad } });
+      await ready();
+      const out = raw((screen.getByLabelText("PSBT (base64)") as HTMLTextAreaElement).value).outputs[0]!;
+      expect(out.bip32Derivation![0]![1].path.slice(-2)).toEqual([0, SESSION_INDEX]);
+      cleanup();
+    }
     // Neither stored nor scanned: not signable here, never a wrong derivation
     await show(scenario(), { sessionScanned: false });
     await waitFor(() => expect(screen.getByTestId("pj-receive-sign-error")).toBeTruthy());
@@ -271,6 +279,19 @@ describe("ReceiveSign", () => {
     render(<ReceiveSign id="r1" />);
     await waitFor(() => expect(screen.getByTestId("pj-receive-sign-error").textContent).toContain("master fingerprint"));
     expect(screen.queryByTestId("pj-receive-sign-retry")).toBeNull();
+    // No retry can help: the session ends once, the message stays
+    expect(pj.stop).toHaveBeenCalledTimes(1);
+    setReceives([lock(s, { state: "fallback", sent: "original", endKind: "stopped" })]);
+    expect(screen.getByTestId("pj-receive-sign-error")).toBeTruthy();
+    expect(pj.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("a fractional fee rate (Electrum backends give one decimal) still checks: the limit is whole sats", async () => {
+    await show(scenario(), { maxFeeRate: 12.3 });
+    await ready();
+    expect(preSignCheck).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.anything(), expect.any(String), 836);
+    expect(screen.getByTestId("pj-receive-amounts").textContent).toContain("100 sats (limit 836)");
+    expect(pj.stop).not.toHaveBeenCalled();
   });
 
   it("a coin whose value in the wallet differs is refused as inputs", async () => {

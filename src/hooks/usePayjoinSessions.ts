@@ -505,7 +505,7 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
       const { walletId, network } = rec.lock;
       const wallet = await d.refreshWallet(walletId, network).catch(() => null);
       // The ceiling the coin was contributed at, not today's: a rate that fell since must not refuse a valid proposal
-      return { toSign, original, wallet, maxFeeRate: progress.maxFeeRate ?? feeCeiling(null) };
+      return { toSign, original, wallet, maxFeeRate: feeCeiling(progress.maxFeeRate ?? null) };
     },
     async markReceiveSeen(id: string): Promise<void> {
       const d = await getDeps();
