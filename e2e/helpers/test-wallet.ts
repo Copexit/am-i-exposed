@@ -6,7 +6,7 @@ import { History } from "../../src/lib/analysis/__tests__/fixtures/wallet-histor
 
 // Test-only signer key; the page only ever sees the account xpub in a descriptor with its origin.
 export const MASTER = HDKey.fromMasterSeed(new Uint8Array(32).fill(5));
-const FP = MASTER.fingerprint.toString(16).padStart(8, "0");
+export const FP = MASTER.fingerprint.toString(16).padStart(8, "0");
 const ACCOUNT = MASTER.derive("m/86'/0'/0'");
 export const XPUB = ACCOUNT.publicExtendedKey;
 export const DESCRIPTOR = `tr([${FP}/86h/0h/0h]${XPUB}/<0;1>/*)`;

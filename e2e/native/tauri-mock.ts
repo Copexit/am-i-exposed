@@ -106,6 +106,8 @@ export interface NativeMockOptions {
   electrumError?: string;
   /** Answers the payjoin_* commands (the Rust engine's JSON API) from this engine, e.g. createFakeEngine */
   payjoin?: PayjoinEngine;
+  /** Answers the hw_* commands (USB hardware wallets) in Node; a thrown string is the error code */
+  hw?: (cmd: string, args: Record<string, unknown>) => unknown;
 }
 
 export interface TorStatus { on: boolean; ready: boolean; progress: number; error: string | null }
@@ -153,6 +155,13 @@ export async function mockTauri(page: Page, opts: NativeMockOptions = {}) {
     const engine = opts.payjoin;
     await page.exposeFunction("__e2ePayjoin", (cmd: string, a: Record<string, unknown>) =>
       payjoinCommand(engine, cmd, a).then((ok) => JSON.stringify({ ok }), (err: unknown) => JSON.stringify({ error: { kind: "fake", message: String(err) } })));
+  }
+
+  if (opts.hw) {
+    const hw = opts.hw;
+    await page.exposeFunction("__e2eHw", async (cmd: string, a: Record<string, unknown>) => {
+      try { return JSON.stringify({ ok: await hw(cmd, a) }); } catch (e) { return JSON.stringify({ error: String(e) }); }
+    });
   }
 
   await page.addInitScript(tauriShim, {
@@ -325,6 +334,14 @@ function tauriShim({ local, lockPassphrase, tor, storeOpenError, electrumError }
         const f = (w as unknown as { __e2ePayjoin?: (c: string, a: Args) => Promise<string> }).__e2ePayjoin;
         if (!f) throw "payjoin engine unavailable";
         return f(cmd, args);
+      }
+      // USB hardware wallets: answered in Node (mockTauri's hw option); none means no device
+      case "hw_list": case "hw_fingerprint": case "hw_xpub": case "hw_sign_psbt": case "hw_display_address": {
+        const f = (w as unknown as { __e2eHw?: (c: string, a: Args) => Promise<string> }).__e2eHw;
+        if (!f) { if (cmd === "hw_list") return []; throw "not-found"; }
+        const res = JSON.parse(await f(cmd, args)) as { ok?: unknown; error?: string };
+        if (res.error !== undefined) throw res.error;
+        return res.ok;
       }
       case "plugin:event|listen":
         return args.handler;
