@@ -16,7 +16,7 @@
 
 import { useSyncExternalStore } from "react";
 import { createLocalStorageStore } from "./createLocalStorageStore";
-import { bookmarkStore, isValidBookmark, matchesInput, type Bookmark } from "./useBookmarks";
+import { bookmarkStore, forgetWalletFingerprints, isValidBookmark, matchesInput, type Bookmark } from "./useBookmarks";
 import {
   VAULT_KEY, isLockOn, newVaultKey, openVault, openVaultWithKey, parseVault, placeholderFor, sealVault, type VaultEntries,
 } from "@/lib/backup/wallet-vault";
@@ -84,7 +84,9 @@ function lockWallets(list: Bookmark[]): { list: Bookmark[]; extra: VaultEntries 
     if (b.type === "wallet" && b.locked !== true) {
       const ph = placeholderFor(b.input);
       extra[ph] = b.input;
-      e = { ...b, input: ph, locked: true };
+      // No fingerprint is kept beside a locked wallet (session memory only while the lock is on)
+      const { fingerprint: _fingerprint, ...rest } = b;
+      e = { ...rest, input: ph, locked: true };
     }
     const cur = byInput.get(e.input);
     if (!cur || e.savedAt > cur.savedAt) byInput.set(e.input, e);
@@ -184,7 +186,9 @@ export async function disableLock(password: string): Promise<boolean> {
 
 /** "Forgot password": delete the vault and every locked wallet bookmark. */
 export function forgetLockedWallets(): void {
-  bookmarkStore.set(bookmarkStore.getSnapshot().filter((b) => b.locked !== true));
+  const list = bookmarkStore.getSnapshot();
+  forgetWalletFingerprints(list.filter((b) => b.locked === true));
+  bookmarkStore.set(list.filter((b) => b.locked !== true));
   vaultStore.remove();
   setMem(null);
 }
@@ -195,7 +199,11 @@ export function forgetLockedWallets(): void {
  */
 export async function saveWalletBookmark(bookmark: Omit<Bookmark, "savedAt">): Promise<"ok" | "locked" | "failed"> {
   const entry = { ...bookmark, savedAt: Date.now() };
-  const withEntry = (list: Bookmark[]) => [entry, ...list.filter((b) => !matchesInput(b, bookmark.input))];
+  const withEntry = (list: Bookmark[]) => {
+    // A re-save keeps the wallet's remembered fingerprint, in clear only (lockWallets drops it when sealing)
+    const fingerprint = entry.fingerprint ?? list.find((b) => matchesInput(b, bookmark.input))?.fingerprint;
+    return [fingerprint ? { ...entry, fingerprint } : entry, ...list.filter((b) => !matchesInput(b, bookmark.input))];
+  };
   if (!isLockOn()) return bookmarkStore.set(withEntry(bookmarkStore.getSnapshot())) ? "ok" : "failed";
   return withUnlocked((u, base) => sealInto(u, withEntry(base.list), base));
 }
@@ -239,7 +247,8 @@ export async function prepareWalletImport(items: unknown[], fileVault?: SealedEn
       }
       const ph = placeholderFor(b.input);
       extra[ph] = b.input;
-      return [{ ...b, input: ph, locked: true }];
+      const { fingerprint: _fingerprint, ...rest } = b;
+      return [{ ...rest, input: ph, locked: true }];
     });
     if (Object.keys(extra).length === 0) return "ok";
     return commit(u.sealKey, { ...u.entries, ...extra }, base.list, base, extra);

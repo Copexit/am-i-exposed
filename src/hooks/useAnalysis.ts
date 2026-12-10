@@ -10,7 +10,7 @@ import { ApiError } from "@/lib/api/fetch-with-retry";
 import { detectAddressNetwork, detectTxidNetwork, isMainnetAddress } from "@/lib/api/detect-network";
 import { mapApiErrorMessage } from "@/lib/api/error-message";
 import { NETWORK_CONFIG, type BitcoinNetwork } from "@/lib/bitcoin/networks";
-import { cleanInput, detectInputType } from "@/lib/analysis/detect-input";
+import { cleanInput, detectInputType, type ScanPayjoin } from "@/lib/analysis/detect-input";
 import { getTxHeuristicSteps, getAddressHeuristicSteps } from "@/lib/analysis/heuristic-steps";
 import { loadEngine } from "@/lib/analysis/load-engine";
 import { parseLocalTx, localTxLabel, type LocalTx } from "@/lib/input/local-tx";
@@ -49,6 +49,8 @@ export function useAnalysis() {
   const pendingCacheRef = useRef<{ cacheKey: string; input: string; settings: AnalysisSettings } | null>(null);
   /** Last local (PSBT/raw tx) input, kept in memory only for retryLocal. */
   const localInputRef = useRef<string | null>(null);
+  /** Its Payjoin session, so a retry keeps the claim (recipient lookups stay skipped, the broadcast is recorded) */
+  const localPayjoinRef = useRef<ScanPayjoin | undefined>(undefined);
 
   // Load the engine and the core entity filter on mount (off the critical path)
   useEffect(() => {
@@ -81,7 +83,7 @@ export function useAnalysis() {
   }, []);
 
   const analyze = useCallback(
-    async (input: string, opts?: { awaitIndexing?: boolean }) => {
+    async (input: string, opts?: { awaitIndexing?: boolean; payjoin?: ScanPayjoin }) => {
       // Cancel any in-flight request
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -165,6 +167,7 @@ export function useAnalysis() {
       // hash or history; network access only via an explicit lookup.
       if (inputType === "psbt" || inputType === "rawtx") {
         localInputRef.current = input;
+        localPayjoinRef.current = opts?.payjoin;
         const steps = getTxHeuristicSteps(ht);
         const startTime = Date.now();
         let local: LocalTx;
@@ -203,16 +206,19 @@ export function useAnalysis() {
           inputType,
           steps,
           localTx: local,
+          localPayjoin: opts?.payjoin ?? null,
           txData: local.tx,
         });
         try {
           const { runLocalAnalysis, countLookups, LookupFailedError } = await enginePromise;
-          const lookups = countLookups(local);
+          const claim = opts?.payjoin?.claim ?? null;
+          const lookups = countLookups(local, claim);
           const wantsLookup = lookups.inputs + lookups.addresses > 0;
           const selfHosted = backendClass({ isUmbrel, customApiUrl }) === "self-hosted";
           const lookup = selfHosted && wantsLookup ? makeLookupClient(cfg.mempoolBaseUrl, controller.signal) : null;
           const run = (lk: typeof lookup) => runLocalAnalysis(local, {
             lookup: lk,
+            claim,
             signal: controller.signal,
             onStep,
             boltzmannTimeoutMs: (getAnalysisSettings().boltzmannTimeout ?? 300) * 1000,
@@ -494,7 +500,7 @@ export function useAnalysis() {
   }, []);
 
   const retryLocal = useCallback(() => {
-    if (localInputRef.current) void analyze(localInputRef.current);
+    if (localInputRef.current) void analyze(localInputRef.current, localPayjoinRef.current ? { payjoin: localPayjoinRef.current } : undefined);
   }, [analyze]);
 
   /** Consent click on a public backend: re-run the local analysis with an uncached lookup client. */
@@ -509,6 +515,7 @@ export function useAnalysis() {
       const { runLocalAnalysis } = await loadEngine();
       const r = await runLocalAnalysis(local, {
         lookup: makeLookupClient(config.mempoolBaseUrl, controller.signal),
+        claim: state.localPayjoin?.claim ?? null,
         signal: controller.signal,
         boltzmannTimeoutMs: (getAnalysisSettings().boltzmannTimeout ?? 300) * 1000,
         isCustomApi,
@@ -527,7 +534,7 @@ export function useAnalysis() {
       if (controller.signal.aborted) return;
       setState((prev) => ({ ...prev, localLookup: prev.localLookup && { ...prev.localLookup, status: "failed" } }));
     }
-  }, [state.localTx, state.localLookup?.status, config, isCustomApi]);
+  }, [state.localTx, state.localPayjoin, state.localLookup?.status, config, isCustomApi]);
 
   // Abort in-flight requests on unmount
   useEffect(() => {

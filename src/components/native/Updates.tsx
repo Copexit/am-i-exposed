@@ -2,12 +2,11 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, X } from "lucide-react";
 import tauriConf from "../../../src-tauri/tauri.conf.json";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
 import { androidInstaller, detectOs, type DownloadProgress, downloadAndroidUpdate, installAndroidUpdate, installDesktopUpdate, nativeBundleType, openExternal } from "@/lib/platform";
 import {
-  CHECK_INTERVAL_MS,
   LATEST_JSON_URL,
   hashFromSums,
   isNewer,
@@ -15,6 +14,7 @@ import {
   parseLatestJson,
   releasePage,
   scanActivity,
+  startUpdateChecks,
   updateRoute,
   type LatestRelease,
   type ScanActivity,
@@ -33,6 +33,9 @@ const optInStore = createLocalStorageStore<"on" | "off" | null>(
   (raw) => (raw === "on" || raw === "off" ? raw : null),
   (v) => v ?? "",
 );
+
+/** Version whose banner was dismissed: the banner shows once per version. */
+const dismissedStore = createLocalStorageStore<string>("ami-update-dismissed", "", (raw) => raw, (v) => v);
 
 interface UpdateState {
   latest: LatestRelease | null;
@@ -62,23 +65,34 @@ const installEnv = () => (envPromise ??= Promise.all([nativeBundleType(), androi
 
 const timeout = () => AbortSignal.timeout(30_000);
 
-/** One check: latest.json through window.fetch, i.e. the native path and the configured proxy. */
-async function checkNow(): Promise<void> {
+/** One check: latest.json through window.fetch, i.e. the native path and the configured proxy. True when GitHub answered. */
+async function checkNow(): Promise<boolean> {
   const [bundle, installer] = await installEnv();
-  if (isStoreInstaller(installer)) return update({ hidden: true });
+  if (isStoreInstaller(installer)) {
+    update({ hidden: true });
+    return true;
+  }
   try {
     const res = await fetch(LATEST_JSON_URL, { signal: timeout() });
-    if (!res.ok) return;
+    if (!res.ok) return false;
     const latest = parseLatestJson(await res.json());
-    if (!latest || !isNewer(latest.version, process.env.NEXT_PUBLIC_APP_VERSION ?? "")) return update({ latest: null });
+    if (!latest || !isNewer(latest.version, process.env.NEXT_PUBLIC_APP_VERSION ?? "")) {
+      update({ latest: null });
+      return true;
+    }
     const route = updateRoute(detectOs(navigator.userAgent), bundle, installer, latest);
     update({ latest: route === "none" ? null : latest, route, bundle });
+    return true;
   } catch {
-    /* offline or proxy down: the next check tries again */
+    /* offline or proxy down: the next resume tries again */
+    return false;
   }
 }
 
-/** Checks at startup and every 24 h while the app is open, only when opted in. */
+/**
+ * Checks once the opt-in setting has loaded as "on" (startup), on return to the
+ * foreground at most every 6 h, and every 24 h while open (startUpdateChecks).
+ */
 export function useUpdateChecker(): void {
   const optIn = useSyncExternalStore(optInStore.subscribe, optInStore.getSnapshot, () => null);
   useEffect(() => {
@@ -90,9 +104,7 @@ export function useUpdateChecker(): void {
       update({ latest: null });
       return;
     }
-    void checkNow();
-    const id = setInterval(() => void checkNow(), CHECK_INTERVAL_MS);
-    return () => clearInterval(id);
+    return startUpdateChecks(checkNow);
   }, [optIn]);
 }
 
@@ -153,16 +165,87 @@ export function UpdatePrompt() {
       <p className="flex-1 min-w-[12rem] text-muted">
         <span className="font-medium text-foreground">{t("native.updates.askTitle", { defaultValue: "Check for new versions?" })}</span>{" "}
         {t("native.updates.askBody", {
-          defaultValue: "Once a day, am-i.exposed can ask GitHub for the latest version number, through the proxy when one is set. Nothing else is sent. Settings can change this later.",
+          defaultValue: "At start-up and at most every 6 hours, am-i.exposed can ask GitHub for the latest version number, through the proxy when one is set. Nothing else is sent. Settings can change this later.",
         })}
       </p>
       <div className="flex gap-2">
         <button type="button" onClick={() => optInStore.set("on")} className="rounded-md px-3 min-h-[44px] sm:min-h-[32px] font-medium bg-bitcoin/10 text-bitcoin border border-bitcoin/30 hover:bg-bitcoin/15">
-          {t("native.updates.askYes", { defaultValue: "Check daily" })}
+          {t("native.updates.askYes", { defaultValue: "Check for updates" })}
         </button>
         <button type="button" onClick={() => optInStore.set("off")} className="rounded-md px-3 min-h-[44px] sm:min-h-[32px] text-muted hover:text-foreground hover:bg-surface-inset">
           {t("native.updates.askNo", { defaultValue: "No thanks" })}
         </button>
+      </div>
+    </div>
+  );
+}
+
+type T = ReturnType<typeof useTranslation>["t"];
+
+/** The update button's label, the same in Settings and the banner. */
+function updateLabel(t: T, s: UpdateState, version: string): string {
+  return s.phase === "working"
+    ? t("native.updates.working", { defaultValue: "Downloading..." })
+    : s.route === "download"
+      ? s.bundle === "deb"
+        ? t("native.updates.downloadDeb", { defaultValue: "Download .deb" })
+        : t("native.updates.openRelease", { defaultValue: "Open the release page" })
+      : s.phase === "permission"
+        ? t("native.updates.install", { defaultValue: "Install" })
+        : t("native.updates.button", { version, defaultValue: "Update to {{version}}" });
+}
+
+/**
+ * Visible notice of an offered update (the phone has no status bar, only the Settings dot):
+ * its button does what the Settings entry does; dismissed, it stays hidden until the next version.
+ */
+export function UpdateBanner() {
+  const { t } = useTranslation();
+  const s = useSyncExternalStore(subscribe, () => state, () => state);
+  const offer = useUpdateOffer();
+  const dismissed = useSyncExternalStore(dismissedStore.subscribe, dismissedStore.getSnapshot, () => "");
+  if (!offer || dismissed === offer.version) return null;
+  const version = offer.version;
+  return (
+    <div role="status" data-testid="update-banner" className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 border-b border-hairline bg-surface-1/60 text-[13px]">
+      <UpdateDot className="shrink-0" />
+      <div className="flex-1 min-w-[12rem] space-y-1">
+        <p className="font-medium text-foreground">{t("native.updates.available", { version, defaultValue: "Version {{version}} is available" })}</p>
+        {s.route === "android" && (
+          <p className="text-muted">
+            {s.phase === "permission"
+              ? t("native.updates.permissionNow", { defaultValue: "Allow installs from am-i.exposed in the screen that opened, then come back and tap Install." })
+              : t("native.updates.permissionFirst", { defaultValue: "The first time, Android asks to allow installs from am-i.exposed. Android installs the update only if it is signed with the same key as this app." })}
+          </p>
+        )}
+        {s.phase === "error" && (
+          <p role="alert" className="text-severity-high">{t("native.updates.failed", { defaultValue: "The update could not be completed. The current version keeps running." })}</p>
+        )}
+        {s.phase === "working" && s.progress && <DownloadBar p={s.progress} />}
+      </div>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          data-testid="update-banner-apply"
+          onClick={() => void applyUpdate()}
+          disabled={s.phase === "working"}
+          className="inline-flex items-center gap-2 rounded-lg px-3 min-h-[44px] sm:min-h-[32px] font-semibold bg-bitcoin text-black hover:bg-bitcoin-hover disabled:opacity-70 cursor-pointer"
+        >
+          {s.phase === "working" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+          {updateLabel(t, s, version)}
+        </button>
+        {s.phase !== "working" && (
+          <button
+            type="button"
+            data-testid="update-banner-dismiss"
+            onClick={() => dismissedStore.set(version)}
+            aria-label={t("native.updates.dismiss", { defaultValue: "Hide until the next version" })}
+            title={t("native.updates.dismiss", { defaultValue: "Hide until the next version" })}
+            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg text-muted hover:text-foreground cursor-pointer"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -212,16 +295,7 @@ export function UpdatesSetting() {
   if (!UPDATES_ENABLED || s.hidden) return null;
   const on = optIn === "on";
   const version = offer?.version ?? "";
-  const label =
-    s.phase === "working"
-      ? t("native.updates.working", { defaultValue: "Downloading..." })
-      : s.route === "download"
-        ? s.bundle === "deb"
-          ? t("native.updates.downloadDeb", { defaultValue: "Download .deb" })
-          : t("native.updates.openRelease", { defaultValue: "Open the release page" })
-        : s.phase === "permission"
-          ? t("native.updates.install", { defaultValue: "Install" })
-          : t("native.updates.button", { version, defaultValue: "Update to {{version}}" });
+  const label = updateLabel(t, s, version);
   return (
     <div className="rounded-xl border border-card-border bg-surface-inset/60">
       <button
@@ -236,7 +310,7 @@ export function UpdatesSetting() {
           <span className="block text-sm text-foreground">{t("native.updates.title", { defaultValue: "Check for updates" })}</span>
           <span className="block text-xs text-muted">
             {t("native.updates.desc", {
-              defaultValue: "Once a day, asks GitHub for the latest version, through the proxy when one is set. Off: the app never contacts GitHub.",
+              defaultValue: "At start-up and at most every 6 hours, asks GitHub for the latest version, through the proxy when one is set. Off: the app never contacts GitHub.",
             })}
           </span>
         </span>
@@ -269,7 +343,7 @@ export function UpdatesSetting() {
             type="button"
             onClick={() => void applyUpdate()}
             disabled={s.phase === "working"}
-            className="inline-flex items-center gap-2 rounded-lg px-4 min-h-[44px] text-sm font-semibold bg-bitcoin text-black hover:bg-bitcoin/90 disabled:opacity-70"
+            className="inline-flex items-center gap-2 rounded-lg px-4 min-h-[44px] text-sm font-semibold bg-bitcoin text-black hover:bg-bitcoin-hover disabled:opacity-70"
           >
             {s.phase === "working" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
             {label}

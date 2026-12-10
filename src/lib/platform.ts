@@ -90,6 +90,12 @@ function readStorage(key: string): string {
   }
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
 let installed = false;
 let nativeRequestId = 0;
 
@@ -97,13 +103,18 @@ let nativeRequestId = 0;
  * One request through the app's `http_fetch` command (src-tauri/src/http.rs):
  * one IPC round trip, a pooled keep-alive client per proxy, and the whole
  * response in one binary message: [u32 BE meta length][meta JSON][body].
- * String bodies only (every caller sends text or nothing).
+ * Text bodies go as `body`; binary ones (bytes, Blob, or `message/ohttp-req`, e.g.
+ * Payjoin relay requests) as base64 in `body_b64`, so they arrive byte for byte.
  */
 async function nativeFetch(input: RequestInfo | URL, init: RequestInit | undefined, proxy: string | null): Promise<Response> {
   const signal = init?.signal;
   signal?.throwIfAborted();
   const req = new Request(input, init);
-  const body = req.method === "GET" || req.method === "HEAD" ? null : await req.text();
+  const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  const b = init?.body;
+  const binary = hasBody && (b instanceof Uint8Array || b instanceof ArrayBuffer || b instanceof Blob || req.headers.get("content-type") === "message/ohttp-req");
+  const body = hasBody && !binary ? await req.text() : null;
+  const body_b64 = binary ? bytesToBase64(new Uint8Array(await req.arrayBuffer())) : null;
   const id = ++nativeRequestId;
   const { invoke } = await import("@tauri-apps/api/core");
   const cancel = () => void invoke("http_cancel", { id }).catch(() => {});
@@ -111,7 +122,7 @@ async function nativeFetch(input: RequestInfo | URL, init: RequestInit | undefin
   let raw: ArrayBuffer | number[];
   try {
     raw = await invoke<ArrayBuffer | number[]>("http_fetch", {
-      req: { id, url: req.url, method: req.method, headers: [...req.headers], body, proxy },
+      req: { id, url: req.url, method: req.method, headers: [...req.headers], body, body_b64, proxy },
     });
   } catch (err) {
     // A cancelled request rejects with the signal's reason (TimeoutError / AbortError)
@@ -564,7 +575,14 @@ export function printReport(): void {
  * store (src-tauri/src/store.rs, namespace "local") and are read synchronously
  * from a copy loaded at unlock. Settings stay in localStorage (needed before unlock).
  */
-export const SECURE_LOCAL_KEYS: readonly string[] = ["bookmarks", "recent-scans", "ami-saved-graphs", "ami-wallet-vault"];
+export const SECURE_LOCAL_KEYS: readonly string[] = ["bookmarks", "recent-scans", "ami-saved-graphs", "ami-wallet-vault", "ami-payjoin-used"];
+/** "1" once a Payjoin session was created on this device: only then are its records opened at start-up. Reveals Payjoin use, so encrypted in the apps. */
+export const PAYJOIN_USED_KEY = "ami-payjoin-used";
+/**
+ * Key prefixes kept there too: `ami-signer-<walletId>` (which device signs a wallet, src/lib/payjoin/signer.ts)
+ * and `ami-fingerprint-<hash>` (a bare xpub's master fingerprint, src/lib/wallet/fingerprint-memory.ts).
+ */
+export const SECURE_LOCAL_PREFIXES: readonly string[] = ["ami-signer-", "ami-fingerprint-"];
 /** "1" while the app lock is on (native). The key protection itself lives in Rust / the Android Keystore. */
 export const APP_LOCK_KEY = "ami-app-lock";
 
@@ -584,7 +602,7 @@ function queueWrite(ns: string, entries: [string, string | null][]): Promise<voi
 }
 
 function secureKey(key: string): boolean {
-  return IS_NATIVE && SECURE_LOCAL_KEYS.includes(key);
+  return IS_NATIVE && (SECURE_LOCAL_KEYS.includes(key) || SECURE_LOCAL_PREFIXES.some((p) => key.startsWith(p)));
 }
 
 /**
@@ -617,6 +635,29 @@ export const nativeStore = {
   clear: (ns: string) => queueClear(ns),
   count: (ns: string) => storeInvoke<number>("store_count", { ns }),
   evict: (ns: string, max: number) => storeInvoke<number>("store_evict", { ns, max }),
+  /** The store is unlocked (openStore succeeded and no wipe since). */
+  isOpen: () => mirror !== null,
+  /**
+   * Runs `fn` alone in the write queue, so a read-modify-write cannot interleave with
+   * any other store write. `fn` gets unqueued calls: queued ones would wait on itself.
+   */
+  exclusive<T>(fn: (raw: RawStore) => Promise<T>): Promise<T> {
+    const p = writeChain.then(() => fn(rawStore));
+    writeChain = p.catch(() => {});
+    return p;
+  },
+};
+
+export interface RawStore {
+  get(ns: string, k: string): Promise<string | null>;
+  getAll(ns: string): Promise<[string, string][]>;
+  write(ns: string, entries: [string, string | null][]): Promise<void>;
+}
+
+const rawStore: RawStore = {
+  get: (ns, k) => storeInvoke("store_get", { ns, k }),
+  getAll: (ns) => storeInvoke("store_get_all", { ns }),
+  write: (ns, entries) => storeInvoke("store_write", { ns, entries }),
 };
 
 function queueClear(ns: string): Promise<void> {
@@ -685,7 +726,7 @@ export async function wipeNativeData(): Promise<void> {
   } catch {
     /* unavailable */
   }
-  await Promise.all(["aie-cache", "aie-wallets"].map(deleteIdb));
+  await Promise.all(["aie-cache", "aie-wallets", "aie-payjoin"].map(deleteIdb));
   if (typeof caches !== "undefined") await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
 }
 

@@ -19,6 +19,7 @@
 /out/
 /out-videos/
 /out-native/
+/out-payjoin/
 
 # production
 /build
@@ -97,6 +98,7 @@ public/data/entity-data.json
 
 # Rust build artifacts (pre-built WASM binaries in public/wasm/ are committed)
 boltzmann-rs/target/
+payjoin-send-rs/target/
 boltzmann-rs/pkg/
 
 # CLI build artifacts

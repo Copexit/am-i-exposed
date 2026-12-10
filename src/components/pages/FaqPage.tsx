@@ -74,6 +74,16 @@ const FAQ_ITEMS = [
     qKey: "faq.q_data",
     aKey: "faq.a_data",
   },
+  {
+    id: "payjoin-send",
+    qKey: "faq.q_payjoin_send",
+    aKey: "faq.a_payjoin_send",
+  },
+  {
+    id: "usb-signing",
+    qKey: "faq.q_usb_signing",
+    aKey: "faq.a_usb_signing",
+  },
 ];
 
 const DEFAULTS: Record<string, string> = {
@@ -103,6 +113,10 @@ const DEFAULTS: Record<string, string> = {
   "faq.a_cioh": "If a Bitcoin transaction spends multiple inputs, all inputs are assumed to belong to the same entity. This is the foundational clustering heuristic used by chain surveillance firms like Chainalysis and Elliptic to link addresses together. CoinJoin is the primary way to break this assumption.",
   "faq.q_data": "Does am-i.exposed store my data?",
   "faq.a_data": "No data is sent to any server beyond the mempool.space API for blockchain data. Two optional checks run only when clicked: Chainalysis screening and the CoinJoin services check (Wabisator), both through a relay or Tor so your IP address is not shared. Fetched data is stored locally in your browser (IndexedDB) to avoid repeated requests, which further improves both privacy and performance of analysis. This cache can be cleared or disabled from Settings at any time. No analytics, no cookies, no tracking. The Observatory's P2P markets data (RoboSats, Mostro relays, HodlHodl) also goes through the relay or Tor, and the requests carry nothing about you.",
+  "faq.q_payjoin_send": "How does Payjoin sending work?",
+  "faq.a_payjoin_send": "Payjoin lets the recipient add one of their own coins to your payment, so the transaction no longer looks like one person spending their coins together. In a wallet with a pasted payment link that contains a Payjoin (BIP77) request, am-i.exposed first builds a normal payment (the original), which you sign on your device. The recipient answers through an encrypted relay with a changed version that includes their coin, and you sign that one too: two signatures in total. Nothing is broadcast until you have checked the second version. Your hardware wallet must be able to sign it: Ledger, Coldcard, Jade, KeepKey and Sparrow or other software are supported; Keystone, Passport and SeedSigner are unverified (a note is shown); Trezor and BitBox02 are blocked because they refuse inputs that are not their own. If the recipient does not answer or the request expires, you can send the original payment normally. The session is stored on this device, so closing the page does not lose it, and your keys and xpub are never part of it.",
+  "faq.q_usb_signing": "Can I sign with a USB hardware wallet?",
+  "faq.a_usb_signing": "Yes, in the desktop app (Linux, Windows, macOS). In Create transaction, the Device (USB) tab lists the connected hardware wallet, checks that its master fingerprint matches the wallet, and sends the transaction to it to sign; the signed copy is then checked against what you reviewed, as with a QR code or file. Supported: Ledger (with its Bitcoin app open), Coldcard, Trezor, KeepKey, BitBox02 (confirm the pairing code shown next to it) and Specter-DIY. Trezor Model T and Safe sign with the PIN entered on the device; a Trezor One or KeepKey that needs a PIN matrix or a passphrase from the computer shows \"locked\" and is not supported yet. Jade signs by QR code or file: its unlock would contact the Blockstream PIN server outside the app's proxy and Tor. The transaction goes only to the device, unless you choose to broadcast it. On Linux the device needs udev rules first: see the HWI project's udev folder (github.com/bitcoin-core/HWI, hwilib/udev). The website and the Android app use QR codes and files instead.",
 };
 
 export function FaqPage() {

@@ -9,6 +9,8 @@ import { BackendSetup } from "@/components/native/BackendSetup";
 import { NativeShell, WindowChrome } from "@/components/native/NativeShell";
 import { AppLockGate } from "@/components/native/AppLock";
 import { TorConnecting } from "@/components/native/TorConnecting";
+import { PayjoinSessionsProvider } from "@/hooks/usePayjoinSessions";
+import { PayjoinHost } from "@/components/wallet/payjoin/PayjoinPill";
 
 // Same test as IS_NATIVE (src/lib/platform.ts), spelled out in this module: a local env
 // check folds to a constant at build time, so each build drops the other build's frame
@@ -24,7 +26,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         // The backend window and the Tor screen wait for the lock too: open beside it they took its focus
         <>
           <AppLockGate>
-            <NativeShell>{children}</NativeShell>
+            {/* Inside the gate: the Payjoin records are read once the store is open */}
+            <PayjoinSessionsProvider>
+              <NativeShell>{children}</NativeShell>
+              <PayjoinHost />
+            </PayjoinSessionsProvider>
             <TorConnecting />
             <BackendSetup />
           </AppLockGate>
@@ -33,12 +39,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         </>
       ) : (
         <>
-          <SiteHeader />
-          {/* Phones show the privacy notice in flow; md+ keeps it in the sticky header. */}
-          <div className="md:hidden"><PrivacyNotice inFlow /></div>
-          <main id="main-content" className="flex-1 flex flex-col">
-            {children}
-          </main>
+          <PayjoinSessionsProvider>
+            <SiteHeader />
+            {/* Phones show the privacy notice in flow; md+ keeps it in the sticky header. */}
+            <div className="md:hidden"><PrivacyNotice inFlow /></div>
+            <main id="main-content" className="flex-1 flex flex-col">
+              {children}
+            </main>
+            <PayjoinHost />
+          </PayjoinSessionsProvider>
           <SiteFooter />
         </>
       )}

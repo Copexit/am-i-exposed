@@ -1,0 +1,41 @@
+[package]
+name = "payjoin-send-rs"
+version = "0.1.0"
+edition = "2021"
+description = "BIP77 v2 Payjoin sender engine (no I/O) for am-i.exposed"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# No `io` feature: the engine does no I/O, and `io` pulls reqwest/rustls/aws-lc-rs.
+payjoin = { git = "https://github.com/payjoin/rust-payjoin", rev = "4cb8471d7d6ef618ba4ba1812d6afbd4544c999d", default-features = false, features = ["v2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Only for the `pj-test-receiver` test binary.
+ureq = { version = "2", default-features = false, optional = true }
+
+[features]
+test-env = ["dep:ureq"]
+
+[[bin]]
+name = "pj-test-receiver"
+required-features = ["test-env"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+getrandom = { version = "0.2", features = ["js"] }
+
+[dev-dependencies]
+ureq = { version = "2", default-features = false }
+
+# Copied verbatim from the rust-payjoin workspace at the pinned rev.
+[patch.crates-io]
+bitcoin-hpke = { git = "https://github.com/payjoin/bitcoin-hpke", rev = "56266619ea706cd87e644b77b2c38a1c6eca907c" }
+bitcoin-ohttp = { git = "https://github.com/DanGould/ohttp", rev = "a9ab4c1de2f5796470ee31f8372f396ce440836d" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

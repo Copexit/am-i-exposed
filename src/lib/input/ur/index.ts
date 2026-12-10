@@ -3,7 +3,7 @@ import { FountainDecoder, parsePart } from "./fountain";
 import { urToPayload } from "./registry";
 
 export type UrResult =
-  | { kind: "progress"; percent: number }
+  | { kind: "progress"; percent: number; received: number; total: number }
   | { kind: "done"; payload: string }
   | { kind: "error"; reason: "unsupported-type" | "multisig" | "corrupt" };
 
@@ -24,7 +24,10 @@ export class UrDecoder {
       const bytes = decodeMinimalBytewords(body);
       if (!seq) return { kind: "done", payload: urToPayload(type, bytes) };
       const msg = this.fountain.receive(parsePart(bytes));
-      if (!msg) return { kind: "progress", percent: Math.round(this.fountain.progress * 100) };
+      if (!msg) {
+        const { received, total } = this.fountain.parts;
+        return { kind: "progress", percent: Math.round((received / total) * 100), received, total };
+      }
       this.reset();
       return { kind: "done", payload: urToPayload(type, msg) };
     } catch (err) {

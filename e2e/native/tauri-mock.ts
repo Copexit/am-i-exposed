@@ -3,6 +3,7 @@ import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { mockMempoolApi } from "../helpers/mock-api";
+import type { PayjoinEngine } from "../../src/lib/payjoin/engine";
 
 /**
  * Native app e2e (out-native/, built with NEXT_PUBLIC_DESKTOP=1) without the
@@ -103,6 +104,10 @@ export interface NativeMockOptions {
   storeOpenError?: string;
   /** electrum_call fails with this message (e.g. "TLS_UNTRUSTED:<64 hex>") */
   electrumError?: string;
+  /** Answers the payjoin_* commands (the Rust engine's JSON API) from this engine, e.g. createFakeEngine */
+  payjoin?: PayjoinEngine;
+  /** Answers the hw_* commands (USB hardware wallets) in Node; a thrown string is the error code */
+  hw?: (cmd: string, args: Record<string, unknown>) => unknown;
 }
 
 export interface TorStatus { on: boolean; ready: boolean; progress: number; error: string | null }
@@ -136,14 +141,28 @@ export async function mockTauri(page: Page, opts: NativeMockOptions = {}) {
     route.fulfill({ status: 200, body: fs.readFileSync(path.join(ROOT, "public/data/entity-index.bin")), contentType: "application/octet-stream" }),
   );
 
-  await page.exposeFunction("__e2eHttp", async (req: { url: string; method: string; headers: [string, string][]; body: string | null }) => {
-    const out = await dispatch(req.url, req.method, req.body);
+  // Binary bodies (Payjoin relay requests) come as body_b64: routes see them base64 in postData()
+  await page.exposeFunction("__e2eHttp", async (req: { url: string; method: string; headers: [string, string][]; body: string | null; body_b64?: string | null }) => {
+    const out = await dispatch(req.url, req.method, req.body ?? req.body_b64 ?? null);
     if (out.kind !== "fulfill") return { error: `error sending request for url (${req.url})` };
     const headers: [string, string][] = Object.entries(out.res.headers ?? {});
     if (out.res.contentType) headers.push(["content-type", out.res.contentType]);
     const body = out.res.body === undefined ? "" : Buffer.from(out.res.body).toString("base64");
     return { status: out.res.status ?? 200, url: req.url, headers, body };
   });
+
+  if (opts.payjoin) {
+    const engine = opts.payjoin;
+    await page.exposeFunction("__e2ePayjoin", (cmd: string, a: Record<string, unknown>) =>
+      payjoinCommand(engine, cmd, a).then((ok) => JSON.stringify({ ok }), (err: unknown) => JSON.stringify({ error: { kind: "fake", message: String(err) } })));
+  }
+
+  if (opts.hw) {
+    const hw = opts.hw;
+    await page.exposeFunction("__e2eHw", async (cmd: string, a: Record<string, unknown>) => {
+      try { return JSON.stringify({ ok: await hw(cmd, a) }); } catch (e) { return JSON.stringify({ error: String(e) }); }
+    });
+  }
 
   await page.addInitScript(tauriShim, {
     local: opts.local ?? {},
@@ -152,6 +171,36 @@ export async function mockTauri(page: Page, opts: NativeMockOptions = {}) {
     storeOpenError: opts.storeOpenError ?? null,
     electrumError: opts.electrumError ?? null,
   });
+}
+
+/** One payjoin_* command (args as src/lib/payjoin/engine-native.ts sends them) to `e`, its reply in the Rust engine's snake_case wire JSON. */
+async function payjoinCommand(e: PayjoinEngine, cmd: string, a: Record<string, unknown>): Promise<unknown> {
+  const opts = (o: unknown) => {
+    const j = JSON.parse(String(o)) as { fee_contribution_sat: number; change_index: number | null; min_fee_rate_sat_vb: number; lock_output: boolean };
+    return { feeContributionSat: j.fee_contribution_sat, ...(j.change_index !== null ? { changeIndex: j.change_index } : {}), minFeeRate: j.min_fee_rate_sat_vb, lockOutput: j.lock_output };
+  };
+  switch (cmd) {
+    case "payjoin_parse_uri": {
+      const p = await e.parseUri(String(a.uri));
+      return {
+        address: p.address, amount_sat: p.amountSat, label: p.label, message: p.message,
+        pj: p.pj && { version: p.pj.version, expires_at: p.pj.expiresAt, mailbox_id_hash: p.pj.mailboxIdHash, output_substitution: p.pj.outputSubstitution },
+      };
+    }
+    case "payjoin_check": return e.check(String(a.psbt), String(a.uri), opts(a.opts)).then(() => null);
+    case "payjoin_start": return e.start(String(a.id), String(a.psbt), String(a.uri), opts(a.opts));
+    case "payjoin_next_request": {
+      const r = await e.nextRequest(String(a.id), String(a.relay));
+      return { req_id: r.reqId, url: r.url, body_b64: r.bodyB64, content_type: r.contentType };
+    }
+    case "payjoin_process_response": {
+      const r = await e.processResponse(String(a.id), String(a.reqId), Number(a.status), String(a.bodyB64));
+      return { events_appended: r.eventsAppended, outcome: r.outcome, proposal_psbt_b64: r.proposalPsbtB64, error: r.error, relay_suspect: r.relaySuspect };
+    }
+    case "payjoin_resume": return e.resume(String(a.id), JSON.parse(String(a.events)) as string[]);
+    case "payjoin_version": return e.version();
+    default: throw new Error(`unknown command ${cmd}`);
+  }
 }
 
 interface ShimOptions {
@@ -279,6 +328,21 @@ function tauriShim({ local, lockPassphrase, tor, storeOpenError, electrumError }
       // The LPM itself is covered by the Rust and WASM tests; null = no result, as on an error
       case "boltzmann_compute":
         return null;
+      // Payjoin engine commands: answered in Node (mockTauri's payjoin option); none means no engine
+      case "payjoin_parse_uri": case "payjoin_check": case "payjoin_start": case "payjoin_next_request":
+      case "payjoin_process_response": case "payjoin_resume": case "payjoin_version": {
+        const f = (w as unknown as { __e2ePayjoin?: (c: string, a: Args) => Promise<string> }).__e2ePayjoin;
+        if (!f) throw "payjoin engine unavailable";
+        return f(cmd, args);
+      }
+      // USB hardware wallets: answered in Node (mockTauri's hw option); none means no device
+      case "hw_list": case "hw_fingerprint": case "hw_xpub": case "hw_sign_psbt": case "hw_display_address": {
+        const f = (w as unknown as { __e2eHw?: (c: string, a: Args) => Promise<string> }).__e2eHw;
+        if (!f) { if (cmd === "hw_list") return []; throw "not-found"; }
+        const res = JSON.parse(await f(cmd, args)) as { ok?: unknown; error?: string };
+        if (res.error !== undefined) throw res.error;
+        return res.ok;
+      }
       case "plugin:event|listen":
         return args.handler;
       case "plugin:menu|new":

@@ -68,7 +68,7 @@ export function parsePath(path: string): number[] | null {
 
 // ---------- Scripts ----------
 
-function payment(key: WalletKey, chain: 0 | 1, index: number) {
+export function walletPayment(key: WalletKey, chain: 0 | 1, index: number) {
   const child = key.hdKey.deriveChild(chain).deriveChild(index);
   if (!child.publicKey) throw new Error(`Failed to derive ${chain}/${index}`);
   const pub = child.publicKey;
@@ -191,7 +191,7 @@ export function buildPsbt(req: BuildRequest): { psbt: Uint8Array; draft: Draft }
   const der = (chain: 0 | 1, index: number) => ({ fingerprint, path: [...account, chain, index] });
 
   for (const coin of shuffle(req.coins, random)) {
-    const { pub, pay } = payment(key, coin.chain, coin.index);
+    const { pub, pay } = walletPayment(key, coin.chain, coin.index);
     // The key derived from the xpub must produce the coin's address: never trust a cached address alone.
     if (pay.address !== coin.address) throw new PsbtBuildError("address-mismatch", `${coin.txid}:${coin.vout}`);
     const witnessUtxo = { script: pay.script, amount: BigInt(coin.value) };
@@ -223,7 +223,7 @@ export function buildPsbt(req: BuildRequest): { psbt: Uint8Array; draft: Draft }
 
   const outputs: DraftOutput[] = [{ address: payTo, script: scriptOf(payTo), value: amount }];
   if (change) {
-    const { pay } = payment(key, 1, change.index);
+    const { pay } = walletPayment(key, 1, change.index);
     if (change.value < dustLimit(pay.address!)) throw new PsbtBuildError("dust", "change");
     outputs.push({ address: pay.address!, script: bytesToHex(pay.script), value: change.value, changeIndex: change.index });
   }
@@ -231,7 +231,7 @@ export function buildPsbt(req: BuildRequest): { psbt: Uint8Array; draft: Draft }
   for (const o of ordered) {
     const i = tx.addOutputAddress(o.address, BigInt(o.value), net);
     if (o.changeIndex === undefined) continue;
-    const { pub } = payment(key, 1, o.changeIndex);
+    const { pub } = walletPayment(key, 1, o.changeIndex);
     tx.updateOutput(i, key.scriptType === "p2tr"
       ? { tapInternalKey: pub.subarray(1), tapBip32Derivation: [[pub.subarray(1), { hashes: [], der: der(1, o.changeIndex) }]] }
       : { bip32Derivation: [[pub, der(1, o.changeIndex)]], ...(key.scriptType === "p2sh-p2wpkh" ? { redeemScript: btc.p2wpkh(pub, net).script } : {}) });
@@ -284,7 +284,7 @@ export function nextChangeIndex(infos: readonly WalletAddressInfo[], reserved: r
 }
 
 /** The address a change index pays to, derived from the xpub. */
-export const changeAddress = (key: WalletKey, index: number) => payment(key, 1, index).pay.address!;
+export const changeAddress = (key: WalletKey, index: number) => walletPayment(key, 1, index).pay.address!;
 
 /** Whether an address belongs to this wallet within the scanned addresses. */
 export const isOwnAddress = (infos: readonly WalletAddressInfo[], address: string) => {
@@ -298,7 +298,7 @@ export const isOwnAddress = (infos: readonly WalletAddressInfo[], address: strin
  * just an unused address, and a broadcast one shows as used after a refresh.
  */
 const reservations = new Map<string, number[]>();
-const walletId = (key: WalletKey) => bytesToHex(sha256(new TextEncoder().encode(`${key.hdKey.publicExtendedKey}:${key.scriptType}`))).slice(0, 16);
+export const walletId = (key: WalletKey) => bytesToHex(sha256(new TextEncoder().encode(`${key.hdKey.publicExtendedKey}:${key.scriptType}`))).slice(0, 16);
 export const reservedChange = (key: WalletKey) => reservations.get(walletId(key)) ?? [];
 export function reserveChange(key: WalletKey, index: number) {
   const id = walletId(key);
@@ -317,7 +317,7 @@ export type Mismatch =
   | { kind: "version" };
 
 /** Transaction of a PSBT (base64 or hex) or raw signed tx hex; null when neither. */
-function parseAny(text: string): btc.Transaction | null {
+export function parseAny(text: string): btc.Transaction | null {
   const t = text.trim();
   try {
     if (t.startsWith("cHNidP")) return btc.Transaction.fromPSBT(Uint8Array.from(atob(t), c => c.charCodeAt(0)), RAW_OPTS);

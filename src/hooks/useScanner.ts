@@ -15,6 +15,8 @@ import { isXpubPrivacyAcked } from "@/components/wallet/XpubPrivacyWarning";
 import { setHash } from "@/lib/hash-nav";
 import { isPlaceholder } from "@/lib/backup/wallet-vault";
 import { lockedPlaceholder, resolvePlaceholder } from "@/hooks/walletVault";
+import { payjoinHandoff, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
+import { formatPayjoinClaim } from "@/lib/view/payjoin-claim";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
@@ -68,7 +70,8 @@ export function getAriaStatus({ walletActive, walletPhase, walletResult, phase, 
  */
 export function useScanner() {
   const analysis = useAnalysis();
-  const { phase, query, inputType, result, preSendResult, error, analyze, reset } = analysis;
+  const { phase, query, inputType, result, preSendResult, error, analyze, reset, localPayjoin, txData } = analysis;
+  const { act: payjoinAct } = usePayjoinSessions();
 
   const wallet = useWalletAnalysis();
   const { t } = useTranslation();
@@ -171,7 +174,7 @@ export function useScanner() {
     // Fire-and-forget: the callee catches its own errors.
     // PSBT / raw tx: analyzed in memory, never put in the URL hash
     const kind = detectInputType(input, network);
-    if (kind === "psbt" || kind === "rawtx") { wallet.reset(); void analyze(input); return; }
+    if (kind === "psbt" || kind === "rawtx") { wallet.reset(); void analyze(input, opts?.payjoin ? { payjoin: opts.payjoin } : undefined); return; }
     const prefix = input.length === 64 ? "tx" : "addr";
     let newHash = `${prefix}=${encodeURIComponent(input)}`;
     // The claim is kept readable (1:sr:rs), anything else stays safe
@@ -199,14 +202,26 @@ export function useScanner() {
     wallet.reset();
   }, [reset, wallet]);
 
-  const handleBroadcastSuccess = useCallback((txid: string) => {
-    // The local tx is dropped with the state reset; from here it is a normal scan
-    const newHash = `tx=${txid}`;
+  const handleBroadcastSuccess = useCallback((txid: string) => { void (async () => {
+    // The session records what was sent (confirming) before the scan takes over;
+    // if this write fails, its chain watch finds the spend
+    if (localPayjoin) await payjoinAct(localPayjoin.sessionId, { t: "broadcast", txid }).catch(() => {});
+    // The local tx is dropped with the state reset; from here it is a normal scan.
+    // The Payjoin keeps its claim in the hash; the original is a normal payment and gets none.
+    const pj = localPayjoin?.sent === "payjoin" && txid === txData?.txid ? `&pj=${formatPayjoinClaim(localPayjoin.claim)}` : "";
+    const newHash = `tx=${txid}${pj}`;
     if (window.location.hash.slice(1) !== newHash) skipNextHashChangeRef.current = true;
     setHash(newHash);
     wallet.reset();
     void analyze(txid, { awaitIndexing: true });
-  }, [analyze, wallet, skipNextHashChangeRef]);
+  })(); }, [analyze, wallet, skipNextHashChangeRef, localPayjoin, txData, payjoinAct]);
+
+  // A payment from the app-wide Payjoin dialog (opened from the header pill)
+  useEffect(() => {
+    const take = () => { const h = payjoinHandoff.take(); if (h) handleSubmit(h.payload, h.opts); };
+    take();
+    return payjoinHandoff.subscribe(take);
+  }, [handleSubmit]);
 
   const walletActive = wallet.phase !== "idle";
 

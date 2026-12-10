@@ -47,7 +47,7 @@ describe("QrAssembler", () => {
     const a = new QrAssembler();
     const enc = urEnc(psbtA);
     let s = await a.push(enc.nextPart());
-    expect(s).toMatchObject({ kind: "progress", format: "ur" });
+    expect(s).toMatchObject({ kind: "progress", format: "ur", received: 1, total: enc.fragmentsLength });
     const before = s;
     expect(await a.push("ur:crypto-psbt/1-3/zzzz")).toEqual(before);
     for (let i = 0; i < enc.fragmentsLength * 3 && s.kind !== "done"; i++) { const p = enc.nextPart(); await a.push(p); s = await a.push(p); }

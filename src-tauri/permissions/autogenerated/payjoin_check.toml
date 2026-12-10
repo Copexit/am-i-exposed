@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-payjoin-check"
+description = "Enables the payjoin_check command without any pre-configured scope."
+commands.allow = ["payjoin_check"]
+
+[[permission]]
+identifier = "deny-payjoin-check"
+description = "Denies the payjoin_check command without any pre-configured scope."
+commands.deny = ["payjoin_check"]

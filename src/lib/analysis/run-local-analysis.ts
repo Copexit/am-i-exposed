@@ -13,6 +13,7 @@ import type { MempoolTransaction } from "@/lib/api/types";
 import type { TxContext } from "@/lib/analysis/heuristics/types";
 import type { BoltzmannWorkerResult } from "@/lib/analysis/boltzmann-pool";
 import type { Finding, ScoringResult } from "@/lib/types";
+import type { PayjoinClaim } from "@/lib/view/payjoin-claim";
 
 export type LookupClient = Pick<MempoolClient, "getTransaction" | "getAddress">;
 
@@ -23,6 +24,8 @@ export interface LocalAnalysisDeps {
   onStep?: (stepId: string, impact?: number) => void;
   boltzmannTimeoutMs: number;
   isCustomApi: boolean;
+  /** A Payjoin's ownership claim: the recipient's inputs and outputs ("r") are never looked up */
+  claim?: PayjoinClaim | null;
 }
 
 export interface LocalAnalysisResult {
@@ -42,15 +45,18 @@ const CONCURRENCY = 4;
 /** Findings that describe a broadcast tx and make no sense before broadcast. */
 const NOT_FOR_LOCAL = new Set<string>(["timing-unconfirmed"]);
 
-const parentIds = (tx: MempoolTransaction) =>
-  [...new Set(tx.vin.map((v) => v.txid).filter((id) => !id.startsWith("unknown_")))].slice(0, MAX_PARENTS);
-const outputAddresses = (tx: MempoolTransaction) =>
-  [...new Set(getAddressedOutputs(tx.vout).flatMap((o) => (o.scriptpubkey_address ? [o.scriptpubkey_address] : [])))]
+// No request about the recipient's coins before broadcast: inputs and outputs a claim marks "r" are skipped
+const parentIds = (tx: MempoolTransaction, claim?: PayjoinClaim | null) =>
+  [...new Set(tx.vin.filter((_, i) => claim?.inputs[i] !== "r").map((v) => v.txid).filter((id) => !id.startsWith("unknown_")))].slice(0, MAX_PARENTS);
+const outputAddresses = (tx: MempoolTransaction, claim?: PayjoinClaim | null) => {
+  const recipient = new Set(tx.vout.flatMap((o, i) => (claim?.outputs[i] === "r" ? [o.scriptpubkey_address] : [])));
+  return [...new Set(getAddressedOutputs(tx.vout).flatMap((o) => (o.scriptpubkey_address && !recipient.has(o.scriptpubkey_address) ? [o.scriptpubkey_address] : [])))]
     .slice(0, MAX_ADDRESSES);
+};
 
 /** How many requests a lookup would make (shown on the consent button). */
-export function countLookups(local: LocalTx): { inputs: number; addresses: number } {
-  return { inputs: parentIds(local.tx).length, addresses: outputAddresses(local.tx).length };
+export function countLookups(local: LocalTx, claim?: PayjoinClaim | null): { inputs: number; addresses: number } {
+  return { inputs: parentIds(local.tx, claim).length, addresses: outputAddresses(local.tx, claim).length };
 }
 
 async function inBatches<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -87,7 +93,7 @@ export class LookupFailedError extends Error {
 const abortError = () => new DOMException("Aborted", "AbortError");
 
 export async function runLocalAnalysis(local: LocalTx, deps: LocalAnalysisDeps): Promise<LocalAnalysisResult> {
-  const { lookup, signal, onStep, boltzmannTimeoutMs, isCustomApi } = deps;
+  const { lookup, signal, onStep, boltzmannTimeoutMs, isCustomApi, claim } = deps;
   const tx: MempoolTransaction = structuredClone(local.tx);
 
   let parentTxs: Map<string, MempoolTransaction> | undefined;
@@ -99,7 +105,7 @@ export async function runLocalAnalysis(local: LocalTx, deps: LocalAnalysisDeps):
       requests++;
       return p.catch(() => { failures++; return null; });
     };
-    const ids = parentIds(tx);
+    const ids = parentIds(tx, claim);
     const parents = await inBatches(ids, (id) => track(lookup.getTransaction(id, signal)));
     parentTxs = new Map();
     ids.forEach((id, i) => { const p = parents[i]; if (p) parentTxs!.set(id, p); });
@@ -109,7 +115,7 @@ export async function runLocalAnalysis(local: LocalTx, deps: LocalAnalysisDeps):
       // Bare multisig / non-standard outputs have no address; heuristics expect a string
       if (o) v.prevout = { ...o, scriptpubkey_address: o.scriptpubkey_address ?? "" };
     }
-    const addrs = outputAddresses(tx);
+    const addrs = outputAddresses(tx, claim);
     const counts = await inBatches(addrs, (a) =>
       track(lookup.getAddress(a, signal).then((d) => d.chain_stats.tx_count + d.mempool_stats.tx_count)),
     );

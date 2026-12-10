@@ -9,6 +9,7 @@ import type { SavedGraph } from "@/lib/graph/saved-graph-types";
 import { parseXpub } from "@/lib/bitcoin/descriptor";
 import { downloadJson } from "@/lib/download";
 import { isLockOn, isPlaceholder, placeholderFor } from "@/lib/backup/wallet-vault";
+import { forgetFingerprint } from "@/lib/wallet/fingerprint-memory";
 
 export interface Bookmark {
   /** txid, address, or (type "wallet") the raw xpub/descriptor, stored only after an explicit opt-in */
@@ -25,6 +26,8 @@ export interface Bookmark {
   snapshotKey?: string;
   /** Wallet only: `input` is a placeholder, the key is sealed in the wallet lock's vault */
   locked?: boolean;
+  /** Wallet only: master fingerprint entered for a bare xpub (8 lowercase hex), for the PSBT signer */
+  fingerprint?: string;
 }
 
 /** A wallet entry must carry a key that parses (checksum included), or a lock placeholder. */
@@ -131,6 +134,24 @@ export function mergeGraphs(items: unknown[]): number | null {
   return savedGraphStore.set(merged) ? count : null;
 }
 
+/** The master fingerprint on the wallet bookmark of `input`; null when there is no bookmark or none stored. */
+export function bookmarkFingerprint(input: string): string | null {
+  const fp = store.getSnapshot().find((b) => b.type === "wallet" && matchesInput(b, input))?.fingerprint;
+  return typeof fp === "string" && /^[0-9a-f]{8}$/.test(fp) ? fp : null;
+}
+
+/** A removed wallet bookmark takes its remembered fingerprint's fallback entry with it. */
+export function forgetWalletFingerprints(removed: readonly Bookmark[]): void {
+  for (const b of removed) if (b.type === "wallet") forgetFingerprint(b.input);
+}
+
+/** Keeps a master fingerprint on the wallet bookmark of `input`; false when there is no such bookmark. */
+export function setBookmarkFingerprint(input: string, fingerprint: string): boolean {
+  const existing = store.getSnapshot();
+  if (!existing.some((b) => b.type === "wallet" && matchesInput(b, input))) return false;
+  return store.set(existing.map((b) => (b.type === "wallet" && matchesInput(b, input) ? { ...b, fingerprint } : b)));
+}
+
 export function useBookmarks() {
   // Remove entries the parser drops (truncated PSBTs saved by older versions) from storage
   useEffect(() => store.persistParsed(), []);
@@ -160,7 +181,7 @@ export function useBookmarks() {
   const removeBookmark = useCallback((input: string) => {
     const existing = store.getSnapshot();
     const updated = existing.filter((b) => !matchesInput(b, input));
-    store.set(updated);
+    if (store.set(updated)) forgetWalletFingerprints(existing.filter((b) => matchesInput(b, input)));
   }, []);
 
   const updateLabel = useCallback((input: string, label: string) => {
@@ -172,11 +193,13 @@ export function useBookmarks() {
   }, []);
 
   const clearBookmarks = useCallback(() => {
+    forgetWalletFingerprints(store.getSnapshot());
     store.remove();
   }, []);
 
   const removeWalletBookmarks = useCallback(() => {
-    store.set(store.getSnapshot().filter((b) => b.type !== "wallet"));
+    const existing = store.getSnapshot();
+    if (store.set(existing.filter((b) => b.type !== "wallet"))) forgetWalletFingerprints(existing);
   }, []);
 
   /**

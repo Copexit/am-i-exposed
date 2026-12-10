@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-payjoin-process-response"
+description = "Enables the payjoin_process_response command without any pre-configured scope."
+commands.allow = ["payjoin_process_response"]
+
+[[permission]]
+identifier = "deny-payjoin-process-response"
+description = "Denies the payjoin_process_response command without any pre-configured scope."
+commands.deny = ["payjoin_process_response"]

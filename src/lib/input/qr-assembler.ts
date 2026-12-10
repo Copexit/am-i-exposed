@@ -4,7 +4,7 @@ import { walletJsonToPayload, MULTISIG } from "./wallet-json";
 
 export type AssemblerState =
   | { kind: "idle" }
-  | { kind: "progress"; format: "ur" | "bbqr"; percent: number; received?: number; total?: number }
+  | { kind: "progress"; format: "ur" | "bbqr"; percent: number; received: number; total: number }
   | { kind: "done"; payload: string }
   | { kind: "error"; reason: "unsupported-type" | "multisig" };
 
@@ -42,7 +42,7 @@ export class QrAssembler {
       this.bbqr.reset();
       const r = this.ur.receive(text);
       if (r.kind === "error") return r.reason === "corrupt" ? this.state : (this.state = { kind: "error", reason: r.reason });
-      return (this.state = r.kind === "done" ? r : { kind: "progress", format: "ur", percent: r.percent });
+      return (this.state = r.kind === "done" ? r : { kind: "progress", format: "ur", percent: r.percent, received: r.received, total: r.total });
     }
     if (isBbqrPart(text)) {
       this.ur.reset();

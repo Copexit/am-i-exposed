@@ -5,6 +5,7 @@ import { AnalysisSettingsPanel } from "./AnalysisSettingsPanel";
 import { CacheSettingsPanel } from "./CacheSettingsPanel";
 import { WorkspaceSettingsPanel } from "./WorkspaceSettingsPanel";
 import { EntityFilterStatus } from "./EntityFilterStatus";
+import { PayjoinRelaySetting } from "./PayjoinRelaySetting";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
@@ -22,6 +23,7 @@ export default function AdvancedSettings({ isUmbrel, onClosePanel }: { isUmbrel:
       {IS_NATIVE ? null : !isUmbrel && <NetworkSettings onClosePanel={onClosePanel} />}
       <AnalysisSettingsPanel />
       <CacheSettingsPanel />
+      <PayjoinRelaySetting />
       <EntityFilterStatus />
     </>
   );

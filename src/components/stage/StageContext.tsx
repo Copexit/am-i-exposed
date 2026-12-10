@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import type { Party } from "@/lib/view/payjoin-claim";
 
 export interface StageCtx {
   /** Localized title of an engine finding (as FindingCard shows it), or null if the finding is unknown. */
@@ -13,6 +14,8 @@ export interface StageCtx {
   isRevealed: (findingId: string) => boolean;
   showTip: (el: HTMLElement, text: string) => void;
   hideTip: () => void;
+  /** Payjoin party shown as "You" (the user's own payment) */
+  you?: Party;
 }
 
 export const StageContext = createContext<StageCtx>({

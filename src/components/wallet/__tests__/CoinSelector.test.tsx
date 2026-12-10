@@ -47,9 +47,12 @@ describe("CoinSelector", () => {
   it("gives the recipient address the full width below sm (it only shares a row from sm up)", () => {
     render(<CoinSelector utxos={[]} />);
     const input = screen.getByTestId("recipient-input");
-    expect(input.className.split(" ")).toEqual(expect.arrayContaining(["w-full", "sm:flex-1"]));
-    expect(input.className.split(" ")).not.toContain("flex-1");
-    expect(input.parentElement!.className).toContain("flex-col");
+    // The input fills its wrapper (which also holds the scan/paste extras); the wrapper is the row item
+    const box = input.parentElement!;
+    expect(input.className.split(" ")).toContain("w-full");
+    expect(box.className.split(" ")).toContain("sm:flex-1");
+    expect(box.className.split(" ")).not.toContain("flex-1");
+    expect(box.parentElement!.className).toContain("flex-col");
   });
 
   it("shows the best single coin as a summary with one clean row", () => {

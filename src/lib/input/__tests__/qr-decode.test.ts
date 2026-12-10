@@ -17,6 +17,7 @@ describe("createFrameDecoder", () => {
     vi.stubGlobal("BarcodeDetector", Det);
     const d = await createFrameDecoder();
     expect(await d.decode(fakeImage)).toBe("hello");
+    expect(d.maxSide).toBeUndefined();
   });
 
   it("falls back to the worker when BarcodeDetector is missing", async () => {
@@ -36,6 +37,7 @@ describe("createFrameDecoder", () => {
     const img = Object.assign(new (globalThis.ImageData as unknown as new () => object)(), fakeImage) as ImageData;
     const d = await createFrameDecoder();
     expect(await d.decode(img)).toBe("from-worker");
+    expect(d.maxSide).toBe(1280); // frames are downscaled before the main-thread ImageData copy
     expect(posted[0]?.id).toBe(1);
     expect(posted[0]?.image).toBe(img);
     d.close();

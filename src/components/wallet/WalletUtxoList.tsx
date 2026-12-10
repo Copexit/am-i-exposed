@@ -15,6 +15,8 @@ import { HintChip, REFERENCE_FEE_RATE, type Hint } from "./HintChip";
 import { CoinControlBar } from "./CoinControlBar";
 import { LabelsHint, NoPrefixHint } from "./LabelsHint";
 import type { CoinControl } from "./useCoinControl";
+import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
+import { lockedOutpoints } from "@/lib/payjoin/plans";
 
 /** Rows shown before "Show all". */
 const COLLAPSED_ROWS = 20;
@@ -43,6 +45,9 @@ export function WalletUtxoList({ addressInfos, onScan, accountPath, control, onC
   const tip = useChainTip();
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "amount", desc: true });
   const [showAll, setShowAll] = useState(false);
+  const { sessions } = usePayjoinSessions();
+  /** Coins of open Payjoin sessions, by outpoint (whatever wallet key or backend scanned them) */
+  const locked = useMemo(() => lockedOutpoints(sessions), [sessions]);
 
   // Row numbers (#n, also used by the hints) follow the amount order and stay with the coin when re-sorted.
   const { rows, allLinked } = useMemo(() => {
@@ -144,7 +149,9 @@ export function WalletUtxoList({ addressInfos, onScan, accountPath, control, onC
       const { txid, vout, value, status } = r.utxo;
     const label = labelOf(r);
       const outpoint = `${txid}:${vout}`;
-      const checked = control?.selected.has(outpoint) ?? false;
+      const inPayjoin = locked.has(outpoint);
+      // A ticked coin taken by a Payjoin payment shows unticked (useCoinControl drops it from the selection too)
+      const checked = (control?.selected.has(outpoint) ?? false) && !inPayjoin;
       const short = `${txid.slice(0, 8)}...${txid.slice(-4)}:${vout}`;
       const age = !status.confirmed || !status.block_height
         ? t("wallet.utxos.unconfirmed", { defaultValue: "Unconfirmed" })
@@ -164,13 +171,14 @@ export function WalletUtxoList({ addressInfos, onScan, accountPath, control, onC
               <input
                 type="checkbox"
                 checked={checked}
+                disabled={inPayjoin}
                 onChange={e => {
                   // Frozen by a label: selectable only after a confirmation.
                   if (e.target.checked && label?.frozen && !window.confirm(t("wallet.coinControl.frozenConfirm", { defaultValue: "This coin is frozen. Select it anyway?" }))) return;
                   control.toggle(outpoint, e.target.checked);
                 }}
                 aria-label={t("wallet.coinControl.select", { n: r.n, amount: fmtN(value), defaultValue: "Select coin #{{n}} ({{amount}} sats)" })}
-                className="size-4 accent-bitcoin cursor-pointer"
+                className="size-4 accent-bitcoin cursor-pointer disabled:cursor-not-allowed"
               />
               <span className="num text-[13px] text-faint">#{r.n}</span>
             </label>
@@ -240,6 +248,7 @@ export function WalletUtxoList({ addressInfos, onScan, accountPath, control, onC
                 <Snowflake size={14} aria-hidden="true" />
               </button>
             )}
+            {inPayjoin && <HintChip hint={{ kind: "payjoin" }} />}
             {r.hints.map(h => <HintChip key={h.kind} hint={h} />)}
           </span>
           {(label || checksOf.has(outpoint)) && (

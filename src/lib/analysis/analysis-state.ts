@@ -6,6 +6,7 @@ import type { LocalTx } from "@/lib/input/local-tx";
 import type { TraceLayer } from "@/lib/analysis/chain/recursive-trace";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import { enrichFindingsWithMetadata } from "@/lib/analysis/finding-metadata";
+import type { ScanPayjoin } from "@/lib/analysis/detect-input";
 
 type AnalysisPhase =
   | "idle"
@@ -47,6 +48,8 @@ export interface AnalysisState {
   outspends: MempoolOutspend[] | null;
   /** In-memory PSBT/raw tx being analyzed (never persisted). */
   localTx: LocalTx | null;
+  /** The Payjoin session a local tx comes from (its claim, id, and which of the two it is). */
+  localPayjoin: ScanPayjoin | null;
   /** Consented lookup state for a local tx on a public backend. */
   localLookup: { status: "available" | "running" | "done" | "failed"; inputs: number; addresses: number } | null;
   /** Per-address tx counts from a completed local lookup (null = not looked up). */
@@ -87,6 +90,7 @@ export const INITIAL_STATE: AnalysisState = {
   usdPrice: null,
   outspends: null,
   localTx: null,
+  localPayjoin: null,
   localLookup: null,
   localOutputTxCounts: null,
   awaitingIndex: false,

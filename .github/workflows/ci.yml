@@ -159,6 +159,33 @@ jobs:
       - run: cargo test --release --locked
         working-directory: boltzmann-rs
 
+  # Payjoin sender engine: native tests against a real mailroom (pinned rev),
+  # then proof that the WASM build works. Artifacts are committed (no diff check).
+  payjoin-rs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: sudo apt-get update && sudo apt-get install -y clang
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: payjoin-send-rs
+
+      - run: cargo install wasm-pack --locked
+
+      - name: Install payjoin-mailroom (pinned rev)
+        run: cargo install --git https://github.com/payjoin/rust-payjoin --rev 4cb8471d7d6ef618ba4ba1812d6afbd4544c999d payjoin-mailroom --locked
+
+      - run: PAYJOIN_MAILROOM_BIN="$HOME/.cargo/bin/payjoin-mailroom" cargo test --locked
+        working-directory: payjoin-send-rs
+
+      - run: bash scripts/build-payjoin-wasm.sh
+
   # Tauri app crate (src-tauri): store, entity parity vectors, HTTP, Boltzmann bridge.
   # generate_context! embeds ../out at compile time; these tests do not need the UI,
   # so a placeholder page stands in for the frontend build.
@@ -232,12 +259,41 @@ jobs:
 
       - run: npx playwright install --with-deps chromium
 
+      # Payjoin e2e: a local BIP77 stack (payjoin-mailroom at the pinned rev + the
+      # pj-test-receiver bot), both cached in payjoin-send-rs/target
+      - run: sudo apt-get update && sudo apt-get install -y clang
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: payjoin-send-rs
+          key: payjoin-e2e
+          cache-bin: true
+
+      - name: Install payjoin-mailroom (pinned rev)
+        run: cargo install --git https://github.com/payjoin/rust-payjoin --rev 4cb8471d7d6ef618ba4ba1812d6afbd4544c999d payjoin-mailroom --locked
+        env:
+          BITCOIND_SKIP_DOWNLOAD: "1"
+
+      - run: PAYJOIN_MAILROOM_BIN="$HOME/.cargo/bin/payjoin-mailroom" bash scripts/payjoin-test-stack.sh check
+        env:
+          BITCOIND_SKIP_DOWNLOAD: "1"
+
+      # A test build relays through the local stack (out-payjoin/, served on 3334)
+      - run: NEXT_PUBLIC_PAYJOIN_TEST=1 pnpm build && mv out out-payjoin
+
       - uses: actions/download-artifact@v4
         with:
           name: build-output
           path: out/
 
       - run: pnpm test:e2e
+
+      - run: PAYJOIN_MAILROOM_BIN="$HOME/.cargo/bin/payjoin-mailroom" pnpm exec playwright test e2e/payjoin-send.spec.ts e2e/bundle-split.spec.ts
+        env:
+          PAYJOIN_E2E: "1"
+          BITCOIND_SKIP_DOWNLOAD: "1"
 
       - uses: actions/upload-artifact@v4
         if: failure()

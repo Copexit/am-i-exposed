@@ -5,7 +5,9 @@ mod boltzmann;
 mod electrum;
 mod entity;
 mod http;
+mod hw;
 mod integrations;
+mod payjoin;
 mod store;
 mod tor;
 mod watch;
@@ -68,6 +70,9 @@ pub fn run() {
                     let _ = handle.deep_link().register_all();
                 });
             }
+            // BitBox02 pairing codes reach the webview as an event
+            #[cfg(desktop)]
+            hw::set_pairing_prompt(app.handle().clone());
             #[cfg(not(desktop))]
             let _ = app;
             Ok(())
@@ -81,6 +86,10 @@ pub fn run() {
         .manage(store::Store::default())
         // Entity data memory-mapped in Rust; the matching logic stays in TypeScript
         .manage(entity::Entity::default())
+        // Payjoin sender engine (BIP77 v2), same crate as the website's WASM
+        .manage(payjoin::Payjoin::default())
+        // USB hardware wallets (desktop; the commands answer "unsupported" on Android)
+        .manage(hw::Hw::default())
         // External links open in the system browser.
         .plugin(tauri_plugin_opener::init())
         // Native save dialogs and yes/no prompts; fs writes only to the path the user picked.
@@ -120,6 +129,17 @@ pub fn run() {
             tor::tor_status,
             tor::tor_proxy,
             tor::tor_wipe,
+            payjoin::payjoin_parse_uri,
+            payjoin::payjoin_check,
+            payjoin::payjoin_start,
+            payjoin::payjoin_next_request,
+            payjoin::payjoin_process_response,
+            payjoin::payjoin_resume,
+            payjoin::payjoin_version,
+            hw::hw_list,
+            hw::hw_fingerprint,
+            hw::hw_xpub,
+            hw::hw_sign_psbt,
             watch::launched_hidden
         ]);
     #[cfg(target_os = "android")]

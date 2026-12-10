@@ -53,7 +53,7 @@ Testing: the tester's Coldcard on signet, plus signer emulators where they exist
 
 ## Phase 4: optional
 
-- Sending PayJoin (BIP77/78). This means sending only; detecting PayJoin stays out by design.
+- Sending Payjoin (BIP77 v2): done. Sending only; detecting Payjoin stays out by design. See the Payjoin sending section of `development-guide.md`. BIP78 (v1) is not supported, a v1-only link is paid normally.
 - Silent payments (sending).
 - Message signing and verification through the signer.
 

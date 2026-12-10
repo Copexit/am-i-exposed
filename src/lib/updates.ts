@@ -9,6 +9,57 @@ export const LATEST_JSON_URL = `${REPO}/releases/latest/download/latest.json`;
 /** Only files of this repository's releases are ever downloaded. */
 const DOWNLOAD_PREFIX = `${REPO}/releases/download/`;
 export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/** Back in the foreground: a new check once the last answer is this old. */
+export const RESUME_CHECK_MS = 6 * 60 * 60 * 1000;
+/** And once the last attempt (answered or not) is this old. */
+export const RESUME_ATTEMPT_MS = 5 * 60 * 1000;
+/** A check without an answer is retried after these delays while visible, then left to the next resume. */
+export const RETRY_BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000] as const;
+
+/**
+ * When the update check runs: now, every 24 h while open, and on each return to the
+ * foreground once the last answer is 6 h old and the last attempt 5 min old. Android
+ * pauses a backgrounded webview's timers and keeps the process alive for days, so the
+ * interval alone rarely fires there. A check without an answer (offline, proxy or Tor
+ * still starting) is retried after 1, 5 and 15 min while visible. `check` resolves true
+ * when the backend answered. Returns the stop.
+ */
+export function startUpdateChecks(
+  check: () => Promise<boolean>,
+  doc: Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener"> = document,
+): () => void {
+  let lastAnswer = -Infinity;
+  let lastAttempt = -Infinity;
+  let running = false;
+  let failures = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  const cancelRetry = () => { clearTimeout(retry); retry = undefined; };
+  const scheduleRetry = () => {
+    const delay = RETRY_BACKOFF_MS[failures - 1];
+    if (delay !== undefined && doc.visibilityState === "visible") retry = setTimeout(run, delay);
+  };
+  function run() {
+    if (running) return;
+    running = true;
+    cancelRetry();
+    lastAttempt = Date.now();
+    void check().catch(() => false).then((ok) => {
+      running = false;
+      if (ok) { lastAnswer = Date.now(); failures = 0; return; }
+      failures++;
+      scheduleRetry();
+    });
+  }
+  const onVisible = () => {
+    if (doc.visibilityState !== "visible") return cancelRetry();
+    const now = Date.now();
+    if (now - lastAnswer >= RESUME_CHECK_MS && now - lastAttempt >= RESUME_ATTEMPT_MS) { failures = 0; run(); }
+  };
+  run();
+  const id = setInterval(run, CHECK_INTERVAL_MS);
+  doc.addEventListener("visibilitychange", onVisible);
+  return () => { clearInterval(id); cancelRetry(); doc.removeEventListener("visibilitychange", onVisible); };
+}
 
 /** Release page of a version (the .deb route opens it instead of installing). */
 export function releasePage(version: string): string {

@@ -44,7 +44,7 @@ const shortAddr = (a: string) => (a.length > 24 ? `${a.slice(0, 11)}…${a.slice
 function StageRowImpl(p: StageRowProps) {
   const { row, tx, usdPrice, stacked, active, dimmed, linkProb, reading, bestProb, share, tone, party = null, portWidth, onActivate, onAddressClick, onShowMore } = p;
   const { t, i18n } = useTranslation();
-  const { onFindingClick, isRevealed } = useStage();
+  const { onFindingClick, isRevealed, you } = useStage();
   const reduce = useReducedMotion();
   const lang = i18n.language;
   const isInput = row.side === "input";
@@ -130,7 +130,7 @@ function StageRowImpl(p: StageRowProps) {
                 style={{ color: PARTY_VAR[party], borderColor: mix(40), backgroundColor: mix(12) }}
               >
                 <span aria-hidden="true" className="size-1.5 rounded-full" style={{ backgroundColor: PARTY_VAR[party] }} />
-                {party === "s" ? t("results.payjoin.sender", { defaultValue: "Sender" }) : t("results.payjoin.recipient", { defaultValue: "Recipient" })}
+                {party === you ? t("results.payjoin.you", { defaultValue: "You" }) : party === "s" ? t("results.payjoin.sender", { defaultValue: "Sender" }) : t("results.payjoin.recipient", { defaultValue: "Recipient" })}
               </motion.span>
             )}
           </AnimatePresence>

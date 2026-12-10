@@ -17,6 +17,8 @@ vi.mock("@/components/chrome/SiteHeader", () => ({ SiteHeader: Empty }));
 vi.mock("@/components/chrome/SiteFooter", () => ({ SiteFooter: Empty }));
 vi.mock("@/components/chrome/PrivacyNotice", () => ({ PrivacyNotice: Empty }));
 vi.mock("@/components/MempoolDownDialog", () => ({ MempoolDownDialog: Empty, NetworkUnverifiedNotice: Empty }));
+vi.mock("@/hooks/usePayjoinSessions", () => ({ PayjoinSessionsProvider: Passthrough }));
+vi.mock("@/components/wallet/payjoin/PayjoinPill", () => ({ PayjoinHost: () => null, PayjoinPill: () => null }));
 
 import RootLayout from "../layout";
 import { DARK_COLORS, LIGHT_COLORS } from "@/lib/palette";

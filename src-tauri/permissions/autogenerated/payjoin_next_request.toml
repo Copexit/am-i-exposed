@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-payjoin-next-request"
+description = "Enables the payjoin_next_request command without any pre-configured scope."
+commands.allow = ["payjoin_next_request"]
+
+[[permission]]
+identifier = "deny-payjoin-next-request"
+description = "Denies the payjoin_next_request command without any pre-configured scope."
+commands.deny = ["payjoin_next_request"]

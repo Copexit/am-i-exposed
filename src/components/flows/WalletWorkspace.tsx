@@ -1,14 +1,17 @@
 "use client";
 
-import { lazy, memo, Suspense, useId, useMemo, useState, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import type { WalletAuditResult, WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { UtxoTraceResult } from "@/hooks/useWalletAnalysis";
 import { CoinSelector, type SpendWallet } from "@/components/wallet/CoinSelector";
+import type { CoinSelectionPlan } from "@/lib/analysis/coin-selection";
+import type { PaymentRequest } from "@/lib/payjoin/bip21";
 import { WalletUtxoList } from "@/components/wallet/WalletUtxoList";
 import { fmtN } from "@/lib/format";
-import { buildCoinInputs } from "@/lib/analysis/coin-selection";
+import { buildCoinInputs, outpointOf } from "@/lib/analysis/coin-selection";
+import { registerPayjoinWallet } from "@/hooks/usePayjoinSessions";
 import { setCoinFrozen, withLabels } from "@/lib/wallet/labels";
 import type { Bip329Record } from "@/lib/wallet/bip329";
 import { useWalletLabels } from "@/components/wallet/WalletLabels";
@@ -20,6 +23,7 @@ import { useCoinControl } from "@/components/wallet/useCoinControl";
 const WalletAddressTable = lazy(() => import("@/components/wallet/WalletAddressTable").then(m => ({ default: memo(m.WalletAddressTable) })));
 const WalletTxList = lazy(() => import("@/components/wallet/WalletTxList").then(m => ({ default: memo(m.WalletTxList) })));
 const WalletGraphExplorerPanel = lazy(() => import("@/components/wallet/WalletGraphExplorerPanel").then(m => ({ default: memo(m.WalletGraphExplorerPanel) })));
+const PayjoinDialog = lazy(() => import("@/components/wallet/payjoin/PayjoinDialog").then(m => ({ default: m.PayjoinDialog })));
 
 /** Analyst workspace: wallet graph, address table, tx history, coin selection. */
 export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addressesOpen, onAddressesOpenChange, accountPath, xpub, labelRecords, onLabelsChange, spend }: {
@@ -47,7 +51,14 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
   // Coins selected in the URL: the list opens on them.
   const [utxosOpen, setUtxosOpen] = useState(coinControl.selected.size > 0);
   const [coinsOpen, setCoinsOpen] = useState(false);
+  /** The Payjoin dialog: a new payment from a plan, or an open session */
+  const [payjoin, setPayjoin] = useState<{ plan: CoinSelectionPlan; request: PaymentRequest; feeRate: number } | { sessionId: string } | null>(null);
   const hasTxs = result.totalTxs > 0;
+  // The header pill opens a session spending these coins here, with the wallet (Check and Sign 2 need it)
+  useEffect(() => {
+    if (!spend) return;
+    return registerPayjoinWallet({ outpoints: new Set(allUtxos.map(outpointOf)), open: (sessionId) => setPayjoin({ sessionId }) });
+  }, [spend, allUtxos]);
 
   if (!hasTxs && result.activeAddresses === 0 && allUtxos.length === 0) return null;
 
@@ -134,10 +145,18 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
             open={coinsOpen}
             onToggle={() => setCoinsOpen(o => !o)}
           >
-            <CoinSelector utxos={allUtxos} control={coinControl} history={addressInfos} spend={spend} />
+            <CoinSelector utxos={allUtxos} control={coinControl} history={addressInfos} spend={spend}
+              onPayjoin={spend ? (plan, request, feeRate) => setPayjoin({ plan, request, feeRate }) : undefined}
+              onOpenSession={(sessionId) => setPayjoin({ sessionId })} />
           </Panel>
         )}
       </div>
+      {payjoin && (
+        <Suspense fallback={null}>
+          <PayjoinDialog {...payjoin} query={spend?.query} scriptType={spend?.scriptType} infos={spend ? addressInfos : undefined}
+            onSigned={(payload, opts) => spend?.onSigned(payload, opts)} onClose={() => setPayjoin(null)} />
+        </Suspense>
+      )}
     </section>
   );
 }

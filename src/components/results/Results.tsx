@@ -34,6 +34,7 @@ import { ContextSection as ContextSectionView } from "./ContextSection";
 import { ServiceCheck as ServiceCheckView } from "@/components/services/ServiceCheck";
 import { selectTxids, ADDRESS_CAP } from "@/lib/services/wabisabi-attribution";
 import { isCoinJoinTx } from "@/lib/analysis/heuristics/coinjoin";
+import type { ScanPayjoin } from "@/lib/analysis/detect-input";
 // The reveal re-renders Results as it plays: sections whose props do not change skip those renders
 const InlineSearchBar = memo(InlineSearchBarView);
 const ResultsFooter = memo(ResultsFooterView);
@@ -77,6 +78,8 @@ export interface ResultsProps {
   onLocalLookup?: () => void;
   /** A local tx was broadcast: hand over to the normal txid scan. Without it, no broadcast is offered. */
   onBroadcastSuccess?: (txid: string) => void;
+  /** The Payjoin session the local tx comes from (the dialog's hand-off) */
+  localPayjoin?: ScanPayjoin | null;
 }
 
 const entityName = (address: string) => matchEntitySync(address)?.entityName ?? null;
@@ -91,7 +94,7 @@ export function Results(props: ResultsProps) {
     query, inputType, result, txData, addressData, addressTxs, addressUtxos, txBreakdown,
     preSendResult, onScan, onBack, durationMs, usdPrice, outspends, backwardLayers,
     forwardLayers, boltzmannResult, reveal, local, onRetryLocal,
-    localLookup = null, localOutputTxCounts = null, onLocalLookup, onBroadcastSuccess,
+    localLookup = null, localOutputTxCounts = null, onLocalLookup, onBroadcastSuccess, localPayjoin = null,
   } = props;
   const { t } = useTranslation();
   const { config, customApiUrl, isUmbrel } = useNetwork();
@@ -181,7 +184,7 @@ export function Results(props: ResultsProps) {
         {local && <Suspense fallback={null}><BeforeYouSend local={local} txData={txData} result={result} lookup={localLookup} outputTxCounts={localOutputTxCounts} onLookup={onLocalLookup ?? (() => {})} endpoint={endpointHost(config.mempoolBaseUrl)} onBroadcast={onBroadcastSuccess ? () => setBroadcastOpen(true) : undefined} /></Suspense>}
         {local && broadcastOpen && onBroadcastSuccess && (
           <Suspense fallback={null}>
-            <BroadcastDialog local={local} tx={txData ?? local.tx} result={result} baseUrl={config.mempoolBaseUrl} cls={backendClass({ isUmbrel, customApiUrl })} onClose={closeBroadcast} onSuccess={onBroadcastSuccess} unknownSent={unknownFor === local} onUnknownChange={onUnknownChange} />
+            <BroadcastDialog local={local} tx={txData ?? local.tx} result={result} baseUrl={config.mempoolBaseUrl} cls={backendClass({ isUmbrel, customApiUrl })} onClose={closeBroadcast} onSuccess={onBroadcastSuccess} unknownSent={unknownFor === local} onUnknownChange={onUnknownChange} payjoin={localPayjoin} />
           </Suspense>
         )}
 
@@ -202,6 +205,7 @@ export function Results(props: ResultsProps) {
               usdPrice={usdPrice}
               outspends={outspends}
               boltzmannResult={boltzmannResult}
+              localClaim={local && localPayjoin?.sent === "payjoin" ? localPayjoin.claim : null}
               onScan={onScan}
               onFindingClick={openFinding}
               highlightId={hoverId}

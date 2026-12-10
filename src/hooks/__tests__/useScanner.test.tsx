@@ -7,10 +7,19 @@ const m = vi.hoisted(() => ({
   walletReset: vi.fn(),
   setHash: vi.fn(),
   skip: { current: false },
+  act: vi.fn(async () => null),
+  local: null as null | { payjoin: { claim: { inputs: ("s" | "r")[]; outputs: ("s" | "r")[] }; sessionId: string; sent: "original" | "payjoin" }; txid: string },
 }));
 
 vi.mock("@/hooks/useAnalysis", () => ({
-  useAnalysis: () => ({ phase: "idle", query: null, inputType: null, result: null, preSendResult: null, error: null, analyze: m.analyze, reset: vi.fn() }),
+  useAnalysis: () => ({
+    phase: "idle", query: null, inputType: null, result: null, preSendResult: null, error: null, analyze: m.analyze, reset: vi.fn(),
+    localPayjoin: m.local?.payjoin ?? null, txData: m.local ? { txid: m.local.txid } : null,
+  }),
+}));
+vi.mock("@/hooks/usePayjoinSessions", async (orig) => ({
+  ...(await orig<typeof import("@/hooks/usePayjoinSessions")>()),
+  usePayjoinSessions: () => ({ act: m.act }),
 }));
 vi.mock("@/hooks/useWalletAnalysis", () => ({ useWalletAnalysis: () => ({ phase: "idle", reset: m.walletReset, analyze: vi.fn() }) }));
 vi.mock("@/hooks/useRecentScans", () => ({ useRecentScans: () => ({ addScan: vi.fn() }) }));
@@ -27,10 +36,11 @@ vi.mock("@/context/NetworkContext", () => ({
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string, o?: { defaultValue?: string }) => o?.defaultValue ?? k }) }));
 
 import { useScanner } from "../useScanner";
+import { payjoinHandoff } from "@/hooks/usePayjoinSessions";
 
 const TXID = "b".repeat(64);
 
-beforeEach(() => { vi.clearAllMocks(); m.skip.current = false; window.location.hash = ""; });
+beforeEach(() => { vi.clearAllMocks(); m.skip.current = false; m.local = null; window.location.hash = ""; });
 
 describe("useScanner.handleBroadcastSuccess", () => {
   it("sets the tx hash and starts an awaitIndexing scan", () => {
@@ -67,5 +77,63 @@ describe("useScanner.handleSubmit payjoin claim", () => {
     act(() => { result.current.handleSubmit(TXID, { pj: "1:sr:rs" }); });
     act(() => { result.current.handleSubmit("c".repeat(64)); });
     expect(m.setHash).toHaveBeenLastCalledWith(`tx=${"c".repeat(64)}`);
+  });
+});
+
+describe("useScanner Payjoin send path", () => {
+  const claim = { inputs: ["s", "r"] as ("s" | "r")[], outputs: ["r", "s"] as ("s" | "r")[] };
+  const PSBT = "cHNidP8BAA" + "A".repeat(40);
+
+  it("a local payload with opts.payjoin is analyzed with it", () => {
+    const { result } = renderHook(() => useScanner());
+    const payjoin = { claim, sessionId: "s1", sent: "payjoin" as const };
+    act(() => { result.current.handleSubmit(PSBT, { payjoin }); });
+    expect(m.analyze).toHaveBeenCalledWith(PSBT, { payjoin });
+    expect(m.setHash).not.toHaveBeenCalled();
+  });
+
+  it("broadcast success of the Payjoin writes tx and pj, then records the broadcast (confirming)", async () => {
+    m.local = { payjoin: { claim, sessionId: "s1", sent: "payjoin" }, txid: TXID };
+    const { result } = renderHook(() => useScanner());
+    await act(async () => { result.current.handleBroadcastSuccess(TXID); });
+    expect(m.setHash).toHaveBeenCalledWith(`tx=${TXID}&pj=1:sr:rs`);
+    expect(m.act).toHaveBeenCalledWith("s1", { t: "broadcast", txid: TXID });
+    expect(m.analyze).toHaveBeenCalledWith(TXID, { awaitIndexing: true });
+  });
+
+  it("broadcast success of the original writes no pj (it is not a Payjoin), and records the broadcast", async () => {
+    m.local = { payjoin: { claim, sessionId: "s1", sent: "original" }, txid: TXID };
+    const { result } = renderHook(() => useScanner());
+    await act(async () => { result.current.handleBroadcastSuccess(TXID); });
+    expect(m.setHash).toHaveBeenCalledWith(`tx=${TXID}`);
+    expect(m.act).toHaveBeenCalledWith("s1", { t: "broadcast", txid: TXID });
+  });
+
+  it("the broadcast is recorded before the hash and the scan", async () => {
+    m.local = { payjoin: { claim, sessionId: "s1", sent: "payjoin" }, txid: TXID };
+    let release!: () => void;
+    m.act.mockReturnValueOnce(new Promise((r) => { release = () => r(null); }));
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.handleBroadcastSuccess(TXID); });
+    expect(m.act).toHaveBeenCalled();
+    expect(m.setHash).not.toHaveBeenCalled();
+    expect(m.analyze).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    expect(m.setHash).toHaveBeenCalledWith(`tx=${TXID}&pj=1:sr:rs`);
+    expect(m.analyze).toHaveBeenCalledWith(TXID, { awaitIndexing: true });
+  });
+
+  it("a node txid other than the Payjoin's gets no pj", async () => {
+    m.local = { payjoin: { claim, sessionId: "s1", sent: "payjoin" }, txid: TXID };
+    const { result } = renderHook(() => useScanner());
+    await act(async () => { result.current.handleBroadcastSuccess("d".repeat(64)); });
+    expect(m.setHash).toHaveBeenCalledWith(`tx=${"d".repeat(64)}`);
+  });
+
+  it("a payment handed over from the pill's dialog reaches the scanner", () => {
+    renderHook(() => useScanner());
+    const payjoin = { claim, sessionId: "s1", sent: "original" as const };
+    act(() => { payjoinHandoff.send(PSBT, { payjoin }); });
+    expect(m.analyze).toHaveBeenCalledWith(PSBT, { payjoin });
   });
 });

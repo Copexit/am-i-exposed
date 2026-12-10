@@ -27,7 +27,7 @@ test("animated UR PSBT scans into a Before you send result, with no CDN request"
   await mockMempoolApi(page);
   await page.goto("/");
   await page.getByTestId("scan-qr").click();
-  await expect(page.getByText(/% received/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/\d+ of \d+ parts/).first()).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("before-you-send")).toBeVisible({ timeout: 60_000 });
   expect(new URL(page.url()).hash).toBe("");
   expect(external).toEqual([]);
