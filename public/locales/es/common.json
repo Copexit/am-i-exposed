@@ -4132,7 +4132,7 @@
   "wallet.psbt.qrFrames": "Fotograma {{n}} de {{of}}, toca para pausar",
   "wallet.psbt.qrSingle": "Un solo código QR",
   "wallet.psbt.blockedMultisig": "Por ahora, crear transacciones solo funciona con billeteras de firma única.",
-  "wallet.psbt.blockedRecipient": "Introduce arriba la dirección del destinatario y sugiere una selección para crear esta transacción.",
+  "wallet.psbt.blockedRecipient": "Introduce arriba la dirección del destinatario para crear esta transacción.",
   "wallet.psbt.create": "Crear transacción",
   "wallet.psbt.err.no-fingerprint": "Introduce la huella maestra (8 caracteres, 0-9 y a-f).",
   "wallet.psbt.err.bad-path": "Introduce la ruta de la cuenta, por ejemplo m/84'/0'/0'.",

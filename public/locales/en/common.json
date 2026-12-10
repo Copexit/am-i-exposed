@@ -4126,7 +4126,7 @@
   "wallet.psbt.qrFrames": "Frame {{n}} of {{of}}, tap to pause",
   "wallet.psbt.qrSingle": "One QR code",
   "wallet.psbt.blockedMultisig": "Creating transactions works for single-signature wallets for now.",
-  "wallet.psbt.blockedRecipient": "Enter the recipient address above and suggest a selection to create this transaction.",
+  "wallet.psbt.blockedRecipient": "Enter the recipient address above to create this transaction.",
   "wallet.psbt.create": "Create transaction",
   "wallet.psbt.err.no-fingerprint": "Enter the master fingerprint (8 characters, 0-9 and a-f).",
   "wallet.psbt.err.bad-path": "Enter the account path, for example m/84'/0'/0'.",

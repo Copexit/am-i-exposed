@@ -4132,7 +4132,7 @@
   "wallet.psbt.qrFrames": "Image {{n}} sur {{of}}, touchez pour mettre en pause",
   "wallet.psbt.qrSingle": "Un seul code QR",
   "wallet.psbt.blockedMultisig": "La création de transactions fonctionne pour l'instant avec les portefeuilles à signature unique.",
-  "wallet.psbt.blockedRecipient": "Saisissez l'adresse du destinataire ci-dessus et proposez une sélection pour créer cette transaction.",
+  "wallet.psbt.blockedRecipient": "Saisissez l'adresse du destinataire ci-dessus pour créer cette transaction.",
   "wallet.psbt.create": "Créer une transaction",
   "wallet.psbt.err.no-fingerprint": "Saisissez l'empreinte maître (8 caractères, 0-9 et a-f).",
   "wallet.psbt.err.bad-path": "Saisissez le chemin du compte, par exemple m/84'/0'/0'.",

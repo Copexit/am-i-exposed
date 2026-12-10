@@ -4392,7 +4392,7 @@
   "wallet.psbt.qrFrames": "Klatka {{n}} z {{of}}, dotknij, aby wstrzymać",
   "wallet.psbt.qrSingle": "Jeden kod QR",
   "wallet.psbt.blockedMultisig": "Na razie tworzenie transakcji działa tylko dla portfeli single-sig.",
-  "wallet.psbt.blockedRecipient": "Wpisz powyżej adres odbiorcy i zaproponuj wybór, aby utworzyć tę transakcję.",
+  "wallet.psbt.blockedRecipient": "Wpisz powyżej adres odbiorcy, aby utworzyć tę transakcję.",
   "wallet.psbt.create": "Utwórz transakcję",
   "wallet.psbt.err.no-fingerprint": "Wpisz odcisk klucza głównego (8 znaków, 0-9 i a-f).",
   "wallet.psbt.err.bad-path": "Wpisz ścieżkę konta, na przykład m/84'/0'/0'.",

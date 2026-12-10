@@ -371,7 +371,7 @@ export function CoinSelector({ utxos, control, history, spend }: {
                   blocked: !singleSig
                     ? t("wallet.psbt.blockedMultisig", { defaultValue: "Creating transactions works for single-signature wallets for now." })
                     : !submitted?.recipient
-                      ? t("wallet.psbt.blockedRecipient", { defaultValue: "Enter the recipient address above and suggest a selection to create this transaction." })
+                      ? t("wallet.psbt.blockedRecipient", { defaultValue: "Enter the recipient address above to create this transaction." })
                       : !formMatches
                         ? t("wallet.psbt.blockedStale", { defaultValue: "The recipient, amount or fee rate changed. Suggest a selection again to create the transaction." })
                         : null,

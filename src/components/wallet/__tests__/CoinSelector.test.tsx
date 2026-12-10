@@ -284,7 +284,7 @@ describe("CoinSelector: create transaction flow", () => {
     fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "100000" } });
     fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
     expect(createButtons().every(b => b.disabled)).toBe(true);
-    expect(screen.getAllByText(/Enter the recipient address above/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Enter the recipient address above to create this transaction.").length).toBeGreaterThan(0);
     // A partial address changes nothing yet; the full one refreshes the plans for it.
     fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT.slice(0, 20) } });
     expect(createButtons().every(b => b.disabled)).toBe(true);
