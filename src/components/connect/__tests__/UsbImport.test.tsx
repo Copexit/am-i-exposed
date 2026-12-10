@@ -113,4 +113,70 @@ describe("UsbImport", () => {
     expect(hw.hwXpub).toHaveBeenCalledWith("hid:coldcard:1", "m/86'/0'/1'", "mainnet");
     expect(onPayload.mock.calls[0]![0]).toMatch(new RegExp(`^tr\\(\\[${FP}/86h/0h/1h\\]`));
   });
+  it("a read that ends after unmount hands nothing over and stops listening", async () => {
+    hw.hwList.mockResolvedValue([dev("bitbox02")]);
+    const off = vi.fn();
+    hw.onPairingCode.mockResolvedValue(off);
+    let resolveXpub: (x: string) => void = () => {};
+    hw.hwXpub.mockImplementation(() => new Promise((r) => { resolveXpub = r; }));
+    const onPayload = vi.fn();
+    const { unmount } = render(<UsbImport onPayload={onPayload} />);
+    await read();
+    await waitFor(() => expect(hw.hwXpub).toHaveBeenCalled());
+    unmount();
+    expect(off).toHaveBeenCalledTimes(1);
+    resolveXpub(xpubAt("m/84'/0'/0'"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onPayload).not.toHaveBeenCalled();
+  });
+
+  it("wrong-network from the device maps to the open-the-app line", async () => {
+    hw.hwList.mockResolvedValue([dev("ledger")]);
+    hw.hwXpub.mockRejectedValue(new HwError("wrong-network"));
+    render(<UsbImport onPayload={vi.fn()} />);
+    await read();
+    expect((await screen.findByRole("alert")).textContent).toBe("Open the Bitcoin app for this network on the device.");
+  });
+
+  it("a testnet key on a mainnet path maps to the open-the-app line", async () => {
+    hw.hwList.mockResolvedValue([dev("ledger")]);
+    const tpub = HDKey.fromMasterSeed(new Uint8Array(32).fill(9), { public: 0x043587cf, private: 0x04358394 }).derive("m/84'/1'/0'").publicExtendedKey;
+    hw.hwXpub.mockResolvedValue(tpub);
+    const onPayload = vi.fn();
+    render(<UsbImport onPayload={onPayload} />);
+    await read();
+    expect((await screen.findByRole("alert")).textContent).toBe("Open the Bitcoin app for this network on the device.");
+    expect(onPayload).not.toHaveBeenCalled();
+  });
+
+  it("other codes reuse the signing strings (transport)", async () => {
+    hw.hwList.mockResolvedValue([dev("ledger")]);
+    hw.hwFingerprint.mockRejectedValue(new HwError("transport"));
+    render(<UsbImport onPayload={vi.fn()} />);
+    await read();
+    expect((await screen.findByRole("alert")).textContent).toBe("The device could not be reached. Reconnect it and close other wallet apps that may hold it.");
+  });
+
+  it("a failed device list shows the error and the connect line", async () => {
+    hw.hwList.mockRejectedValue(new HwError("busy"));
+    render(<UsbImport onPayload={vi.fn()} />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^The device is busy/);
+    expect(screen.getByText("No device found. Connect it and unlock it.")).toBeTruthy();
+  });
+
+  it("usbKind preselects only a device of that kind, listed first", async () => {
+    hw.hwList.mockResolvedValue([dev("ledger"), dev("coldcard", 2)]);
+    const { unmount } = render(<UsbImport usbKind="coldcard" onPayload={vi.fn()} />);
+    await screen.findByRole("button", { name: "coldcard 2" });
+    const items = screen.getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual(["coldcard 2", "ledger 1"]);
+    expect(screen.getByRole("button", { name: "coldcard 2" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "ledger 1" }).getAttribute("aria-pressed")).toBe("false");
+    unmount();
+    // A lone device of another kind is listed but not preselected
+    hw.hwList.mockResolvedValue([dev("ledger")]);
+    render(<UsbImport usbKind="coldcard" onPayload={vi.fn()} />);
+    expect((await screen.findByRole("button", { name: "ledger 1" })).getAttribute("aria-pressed")).toBe("false");
+    expect((screen.getByRole("button", { name: "Read from device" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

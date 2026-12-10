@@ -170,7 +170,7 @@ export function ImportStep({ spec, method, error, onMethod, onImported, onFileEr
         </div>
       )}
 
-      {selected === "usb" && <UsbImport onPayload={submit} />}
+      {selected === "usb" && <UsbImport usbKind={spec.usbKind} onPayload={submit} />}
 
       {selected === "paste" && (
         <form

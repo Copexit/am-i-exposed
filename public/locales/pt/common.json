@@ -4500,7 +4500,7 @@
   "connect.multisigFooter": "Multisig ainda não é suportado.",
   "connect.usbNeedsApp": "USB precisa do app para desktop.",
   "connect.getApp": "Baixar o app",
-  "connect.usb.none": "Nenhum dispositivo encontrado. Conecte-o e desbloqueie-o.",
+  "connect.usb.none": "Nenhum dispositivo encontrado. Conecte e desbloqueie o dispositivo.",
   "connect.usb.read": "Ler do dispositivo",
   "connect.usb.account": "Conta",
   "connect.usb.pairing": "Verifique se a BitBox02 mostra o mesmo código.",

@@ -48,7 +48,7 @@ test("Coldcard over USB: Taproot account read, confirmed, synced to results", as
   await expect(sheet.getByRole("heading", { name: "Export from Coldcard Mk4" })).toBeVisible({ timeout: 20_000 });
   await sheet.getByRole("radio", { name: "USB" }).click();
   await expect(sheet.getByRole("button", { name: "Coldcard Mk4" })).toHaveAttribute("aria-pressed", "true");
-  await sheet.getByText("Advanced").click();
+  await sheet.locator("summary", { hasText: "Advanced" }).click();
   await sheet.getByLabel("Wallet type").selectOption("p2tr");
   await sheet.getByRole("button", { name: "Read from device" }).click();
 

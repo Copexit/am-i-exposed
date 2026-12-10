@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw, Usb } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
@@ -14,7 +14,11 @@ const TYPES: ScriptType[] = ["p2wpkh", "p2tr", "p2sh-p2wpkh", "p2pkh"];
 const codeOf = (e: unknown): HwCode => (e instanceof HwError ? e.code : "transport");
 
 /** USB tab of the import step (desktop app): reads the fingerprint and the account xpub, hands a descriptor with its origin. */
-export function UsbImport({ onPayload }: { onPayload: (descriptor: string) => void }) {
+export function UsbImport({ usbKind, onPayload }: {
+  /** The chosen device's kind (DeviceSpec.usbKind): only a device of this kind is preselected, and it is listed first */
+  usbKind?: string;
+  onPayload: (descriptor: string) => void;
+}) {
   const { t } = useTranslation();
   const { network } = useNetwork();
   const typeId = useId();
@@ -28,10 +32,17 @@ export function UsbImport({ onPayload }: { onPayload: (descriptor: string) => vo
   /** BitBox02 pairing code of the current read */
   const [pairing, setPairing] = useState<string | null>(null);
 
+  /** The current read: bumped on each read and on unmount, so a stale or orphaned read hands nothing over */
+  const readToken = useRef(0);
+  const offRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { readToken.current++; offRef.current?.(); offRef.current = null; }, []);
+
   const onList = useCallback((list: HwDevice[]) => {
-    setDevices(list); setBusy(null);
-    setId(list.length === 1 ? list[0]!.id : null);
-  }, []);
+    const sorted = usbKind ? [...list].sort((a, b) => Number(b.kind === usbKind) - Number(a.kind === usbKind)) : list;
+    const candidates = usbKind ? sorted.filter((d) => d.kind === usbKind) : sorted;
+    setDevices(sorted); setBusy(null);
+    setId(candidates.length === 1 ? candidates[0]!.id : null);
+  }, [usbKind]);
   const onListError = useCallback((e: unknown) => { setError(codeOf(e)); setDevices([]); setBusy(null); }, []);
   useEffect(() => { hwList().then(onList, onListError); }, [onList, onListError]);
   const refresh = () => { setBusy("list"); setError(null); hwList().then(onList, onListError); };
@@ -41,11 +52,16 @@ export function UsbImport({ onPayload }: { onPayload: (descriptor: string) => vo
 
   async function read() {
     if (!device || !accountOk) return;
+    const token = ++readToken.current;
+    const live = () => token === readToken.current;
     setBusy("read"); setError(null); setPairing(null);
-    let off: (() => void) | null = null;
     try {
       // A BitBox02 pairs on every opening: listen before the first read
-      if (device.kind === "bitbox02") off = await onPairingCode(setPairing);
+      if (device.kind === "bitbox02") {
+        const off = await onPairingCode((code) => { if (live()) setPairing(code); });
+        if (!live()) { off(); return; }
+        offRef.current = off;
+      }
       const path = usbAccountPath(scriptType, network, Number(account));
       // Fingerprint first, then the xpub (the Trezor root-key read is fixed in hw.rs, not here)
       const fp = await hwFingerprint(device.id, network);
@@ -56,13 +72,16 @@ export function UsbImport({ onPayload }: { onPayload: (descriptor: string) => vo
       } catch (e) {
         throw new HwError(e instanceof Error && /network/i.test(e.message) ? "wrong-network" : "unsupported");
       }
-      onPayload(descriptor);
+      if (live()) onPayload(descriptor);
     } catch (e) {
-      setError(codeOf(e));
+      if (live()) setError(codeOf(e));
     } finally {
-      off?.();
-      setPairing(null);
-      setBusy(null);
+      if (live()) {
+        offRef.current?.();
+        offRef.current = null;
+        setPairing(null);
+        setBusy(null);
+      }
     }
   }
 
@@ -96,7 +115,7 @@ export function UsbImport({ onPayload }: { onPayload: (descriptor: string) => vo
           {isLinux() && (
             <p>
               {t("wallet.psbt.usb.udev", { defaultValue: "Linux needs udev rules for hardware wallets." })}{" "}
-              <button type="button" onClick={() => void openExternal(UDEV_URL)} className="text-bitcoin hover:underline cursor-pointer">
+              <button type="button" onClick={() => void openExternal(UDEV_URL)} className="inline-flex items-center min-h-[44px] text-bitcoin hover:underline cursor-pointer">
                 {t("wallet.psbt.usb.udevLink", { defaultValue: "How to install them" })}
               </button>
             </p>
@@ -149,7 +168,7 @@ export function UsbImport({ onPayload }: { onPayload: (descriptor: string) => vo
         </div>
       )}
       {busy === "read" && !pairing && <p role="status" className="text-[13px] text-muted">{t("wallet.psbt.usb.reading", { defaultValue: "Reading the device..." })}</p>}
-      {error && <p role="alert" className="text-[13px] text-severity-critical">{errorText(error)}</p>}
+      {error && <p role="alert" className="text-sm text-severity-high">{errorText(error)}</p>}
     </div>
   );
 }
