@@ -199,8 +199,9 @@ test("after a locked save, IndexedDB holds no address string", async ({ page }) 
     (db) => new Promise<{ stores: Record<string, unknown[]> }>((resolve, reject) => {
       const req = indexedDB.open(db);
       // A missing database must not be created by the read
-      req.onupgradeneeded = () => req.transaction!.abort();
-      req.onerror = () => reject(req.error);
+      let missing = false;
+      req.onupgradeneeded = () => { missing = true; req.transaction!.abort(); };
+      req.onerror = () => (missing ? resolve({ stores: {} }) : reject(req.error));
       req.onsuccess = () => {
         const d = req.result;
         const names = Array.from(d.objectStoreNames);
