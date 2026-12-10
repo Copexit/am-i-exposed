@@ -16,9 +16,9 @@ export class WrongPasswordError extends Error {
   }
 }
 
-const DEFAULT_ITERATIONS = 600000;
-const MIN_ITERATIONS = 100000;
-const MAX_ITERATIONS = 10000000;
+export const DEFAULT_ITERATIONS = 600000;
+export const MIN_ITERATIONS = 100000;
+export const MAX_ITERATIONS = 10000000;
 
 export function isSealedEnvelope(x: unknown): x is SealedEnvelope {
   if (typeof x !== "object" || x === null) return false;

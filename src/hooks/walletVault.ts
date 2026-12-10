@@ -18,7 +18,8 @@ import { useSyncExternalStore } from "react";
 import { createLocalStorageStore } from "./createLocalStorageStore";
 import { bookmarkStore, forgetWalletFingerprints, isValidBookmark, matchesInput, type Bookmark } from "./useBookmarks";
 import {
-  VAULT_KEY, isLockOn, newVaultKey, openVault, openVaultWithKey, parseVault, placeholderFor, sealVault, type VaultEntries,
+  VAULT_KEY, isLockOn, newVaultKey, openVaultV1 as openVault, openVaultWithKey, parseVaultV1 as parseVault, placeholderFor, sealVault,
+  type VaultEntriesV1 as VaultEntries,
 } from "@/lib/backup/wallet-vault";
 import type { SealedEnvelope, SealKey } from "@/lib/crypto/envelope";
 
