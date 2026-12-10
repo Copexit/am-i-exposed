@@ -169,9 +169,10 @@ export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onCancelS
   };
   const saved = (r: "ok" | "locked" | "failed") => {
     if (r !== "ok") bookmarking.current = false;
+    // The bookmark exists: its fingerprint and signer answer go beside it, even after a dismissal
+    if (r === "ok") commitConnectChoices(s, deviceById(s.deviceId), "remember");
     if (cancelled.current) return;
     if (r !== "ok") return setSaveProblem(r);
-    commitConnectChoices(s, deviceById(s.deviceId), "remember");
     finish();
   };
   // Dismissed while the write was in flight and then refused: no bookmark points at the snapshot, it goes

@@ -362,6 +362,19 @@ describe("ConnectWalletSheet", () => {
     });
   });
 
+  it("a dismissal while the bookmark write lands still keeps the fingerprint and signer beside it", async () => {
+    const { onStartScan, setWallet } = open("trezor");
+    paste(ZPUB);
+    await toStorage("deadbeef");
+    await rememberClear();
+    await scan(onStartScan, setWallet, COMPLETE);
+    // The write is in flight (a promise): dismissed before it resolves
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(bookmarkStore.getSnapshot()).toHaveLength(1));
+    await waitFor(() => expect(rememberedFingerprint(ZPUB)).toBe("deadbeef"));
+    expect(getSigner(ZPUB_ID)).toBe("trezor");
+  });
+
   it("Skip stores nothing", async () => {
     const { onStartScan, setWallet, onFinish } = open("xpub");
     paste(ZPUB);
