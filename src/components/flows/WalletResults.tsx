@@ -34,6 +34,8 @@ import { receiveWalletRefresh } from "@/lib/payjoin/receive/wallet-refresh";
 
 const ReceiveScreen = lazy(() => import("@/components/wallet/receive/ReceiveScreen").then(m => ({ default: m.ReceiveScreen })));
 const ReceivePayjoin = lazy(() => import("@/components/wallet/payjoin/receive/ReceivePayjoin").then(m => ({ default: m.ReceivePayjoin })));
+/** The script types Payjoin receive contributes a coin for (receive/coins.ts, not imported: Payjoin code loads lazily) */
+const PAYJOIN_RECEIVE_TYPES: readonly string[] = ["p2wpkh", "p2tr", "p2sh-p2wpkh"];
 const ReceiveBanners = lazy(() => import("@/components/wallet/payjoin/receive/ReceiveOutcome").then(m => ({ default: m.ReceiveBanners })));
 
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
@@ -196,11 +198,11 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
         <Suspense fallback={null}>
           <ReceiveScreen key={receiving.address ?? "new"} walletId={receiveId} network={network} walletKey={receiveKey} infos={addressInfos}
             address={receiving.address} initialAmount={receiving.amount} onLabel={labelAddress} onClose={() => setReceiving(false)}
-            payjoinSlot={({ address, addressIndex, amount, hidePlain }) => (
+            payjoinSlot={PAYJOIN_RECEIVE_TYPES.includes(receiveKey.scriptType) ? ({ address, addressIndex, amount, hidePlain }) => (
               <Suspense fallback={null}>
                 <ReceivePayjoin walletId={receiveId} network={network} address={address} addressIndex={addressIndex} amount={amount} hidePlain={hidePlain} />
               </Suspense>
-            )} />
+            ) : undefined} />
         </Suspense>
       )}
       {/* One banner per receive session of this wallet (Open shows its Receive screen) */}

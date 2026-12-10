@@ -13,6 +13,7 @@ vi.mock("@/components/wallet/SavedScanBar", () => ({ SavedScanBar: () => null })
 vi.mock("@/components/wallet/WalletBookmarkButton", () => ({ WalletBookmarkButton: () => null }));
 vi.mock("@/components/wallet/CoinOrigins", () => ({ CoinOrigins: () => null }));
 vi.mock("@/components/services/ServiceCheck", () => ({ ServiceCheck: () => null }));
+vi.mock("@/components/wallet/payjoin/receive/ReceivePayjoin", () => ({ ReceivePayjoin: () => <div data-testid="pj-switch-slot" /> }));
 /** The sessions provider: its receives, and the wallets registered for receive refreshes */
 const pjs = vi.hoisted(() => ({ receives: [] as unknown[], registered: [] as [string, (n: string) => Promise<unknown>][] }));
 vi.mock("@/hooks/usePayjoinSessions", async (orig) => ({
@@ -111,4 +112,24 @@ describe("WalletResults audit scope", () => {
     );
     expect(screen.queryByTestId("receive-open")).toBeNull();
   });
+
+  it("the Payjoin switch only for the script types Payjoin receive supports: none for a legacy P2PKH wallet", async () => {
+    const account = HDKey.fromMasterSeed(new Uint8Array(32).fill(3)).derive("m/44'/1'/0'");
+    const tpub = new HDKey({ versions: { public: 0x043587cf, private: 0x04358394 }, publicKey: account.publicKey!, chainCode: account.chainCode! }).publicExtendedKey;
+    const result = new Proxy({ grade: "A", findings: [] } as Record<string, unknown>, { get: (o, k) => (k in o ? o[k as string] : 0) });
+    for (const [scriptType, shown] of [["p2wpkh", true], ["p2pkh", false]] as const) {
+      const descriptor = { xpub: tpub, scriptType, network: "testnet", receiveAddresses: [], changeAddresses: [] };
+      const { unmount } = render(
+        <WalletResults
+          {...({ descriptor, result, addressInfos: [], utxoTraces: [], onBack: () => {}, onScan: () => {}, durationMs: 1, labelRecords: [], onLabelsChange: () => {}, query: tpub } as unknown as React.ComponentProps<typeof WalletResults>)}
+        />,
+      );
+      fireEvent.click(screen.getByTestId("receive-open"));
+      await screen.findByTestId("receive-address");
+      if (shown) expect(await screen.findByTestId("pj-switch-slot")).toBeTruthy();
+      else expect(screen.queryByTestId("pj-switch-slot")).toBeNull();
+      unmount();
+    }
+  });
 });
+
