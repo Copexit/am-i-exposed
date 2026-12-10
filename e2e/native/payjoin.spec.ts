@@ -129,6 +129,8 @@ async function toWaiting(page: Page) {
   const d = dialog(page);
   const confirm = d.getByTestId("pj-confirm-warnings");
   if (await confirm.isVisible()) await confirm.check();
+  const experimental = d.getByTestId("pj-confirm-experimental");
+  if (await experimental.isVisible()) await experimental.check();
   await d.getByTestId("pj-build").click();
   await expect(d.getByTestId("pj-sign1")).toBeVisible({ timeout: 20_000 });
   await signStep(d);

@@ -123,6 +123,9 @@ async function sign1(page: Page, opts: { lockOutput?: boolean; shot?: string } =
   if (opts.lockOutput === false) await d.getByTestId("pj-lock-output").uncheck();
   const confirm = d.getByTestId("pj-confirm-warnings");
   if (await confirm.isVisible()) await confirm.check();
+  // Mainnet: Payjoin sending is experimental and asks for an explicit tick
+  const experimental = d.getByTestId("pj-confirm-experimental");
+  if (await experimental.isVisible()) await experimental.check();
   if (opts.shot) await shot(page, `review-${opts.shot}`);
   await d.getByTestId("pj-build").click();
   await expect(d.getByTestId("pj-sign1")).toBeVisible({ timeout: 20_000 });
