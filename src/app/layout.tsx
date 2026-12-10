@@ -28,7 +28,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://am-i.exposed"),
   title: "am-i.exposed - Bitcoin Privacy Scanner",
   description:
-    "Is your Bitcoin traceable? Paste an address or txid - get a privacy score with 33 chain analysis heuristics. Free, client-side, no tracking.",
+    "Bitcoin privacy scanner and watch-only wallet. Paste an address, txid or xpub for a privacy score, or watch a wallet and build PSBTs for your hardware wallet. Client-side, no tracking.",
   keywords: [
     "bitcoin transaction privacy",
     "check bitcoin privacy",
@@ -38,6 +38,7 @@ export const metadata: Metadata = {
     "is my bitcoin transaction traceable",
     "bitcoin chain analysis",
     "bitcoin privacy tool",
+    "bitcoin watch-only wallet",
   ],
   alternates: {
     canonical: "https://am-i.exposed/",
@@ -45,7 +46,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "am-i.exposed - Bitcoin Privacy Scanner",
     description:
-      "Is your Bitcoin traceable? Paste an address or txid - get a privacy score with 33 chain analysis heuristics. Free, client-side, no tracking.",
+      "Bitcoin privacy scanner and watch-only wallet. Paste an address, txid or xpub for a privacy score, or watch a wallet and build PSBTs for your hardware wallet. Client-side, no tracking.",
     url: "https://am-i.exposed/",
     siteName: "am-i.exposed",
     type: "website",
@@ -55,7 +56,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "am-i.exposed - Bitcoin Privacy Scanner",
     description:
-      "Is your Bitcoin traceable? Paste an address or txid - get a privacy score with 33 chain analysis heuristics. Free, client-side, no tracking.",
+      "Bitcoin privacy scanner and watch-only wallet. Paste an address, txid or xpub for a privacy score, or watch a wallet and build PSBTs for your hardware wallet. Client-side, no tracking.",
   },
   icons: {
     icon: [
@@ -101,7 +102,7 @@ export default function RootLayout({
               name: "am-i.exposed",
               url: "https://am-i.exposed/",
               description:
-                "Free, client-side Bitcoin privacy analyzer. Get a privacy score and actionable findings for any address or transaction.",
+                "Free, client-side Bitcoin privacy scanner and watch-only wallet. Get a privacy score and actionable findings for any address, transaction or xpub, and build PSBTs from a watch-only wallet to sign on a hardware wallet.",
               applicationCategory: "FinanceApplication",
               operatingSystem: "Any",
               browserRequirements: "Requires a modern web browser",
@@ -116,7 +117,7 @@ export default function RootLayout({
                 url: "https://github.com/Copexit",
               },
               datePublished: "2025-04-01",
-              dateModified: "2026-09-28",
+              dateModified: "2026-12-10",
               screenshot: "https://am-i.exposed/opengraph-image",
               featureList: [
                 "34 Bitcoin privacy heuristics",
@@ -124,6 +125,9 @@ export default function RootLayout({
                 "CoinJoin detection (Whirlpool, WabiSabi, JoinMarket)",
                 "Boltzmann entropy estimation",
                 "Wallet fingerprinting",
+                "Watch-only wallet: xpub, descriptor or hardware wallet export; balance, coins, BIP329 labels",
+                "Coin selection and PSBT creation, signed on a hardware wallet by QR code, file or USB (desktop app)",
+                "Payjoin sending (BIP77)",
                 "100% client-side analysis",
                 "No tracking or data collection",
                 "PWA - works offline",

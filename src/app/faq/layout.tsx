@@ -75,7 +75,7 @@ const FAQ_ITEMS = [
 export const metadata: Metadata = {
   title: "FAQ - Bitcoin Privacy Questions Answered | am-i.exposed",
   description:
-    "Answers to common Bitcoin privacy questions. Is Bitcoin traceable? What is CoinJoin? How does privacy scoring work? What happened to OXT and KYCP?",
+    "Answers to common Bitcoin privacy questions. Is Bitcoin traceable? What is CoinJoin? How does privacy scoring work? How does the watch-only wallet work?",
   keywords: [
     "bitcoin privacy FAQ",
     "is bitcoin traceable",
@@ -92,7 +92,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "FAQ - Bitcoin Privacy Questions Answered | am-i.exposed",
     description:
-      "Answers to common Bitcoin privacy questions. Is Bitcoin traceable? What is CoinJoin? How does privacy scoring work?",
+      "Answers to common Bitcoin privacy questions. Is Bitcoin traceable? What is CoinJoin? How does privacy scoring work? How does the watch-only wallet work?",
     url: "https://am-i.exposed/faq/",
     type: "article",
     siteName: "am-i.exposed",
@@ -102,7 +102,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "FAQ - Bitcoin Privacy Questions Answered | am-i.exposed",
     description:
-      "Answers to common Bitcoin privacy questions. Is Bitcoin traceable? What is CoinJoin? How does privacy scoring work?",
+      "Answers to common Bitcoin privacy questions. Is Bitcoin traceable? What is CoinJoin? How does privacy scoring work? How does the watch-only wallet work?",
   },
 };
 
