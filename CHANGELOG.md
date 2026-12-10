@@ -7,6 +7,10 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ## [Unreleased]
 
+### Added
+
+- **Payjoin send polish.** The review screen shows the highest fee the payment can reach and that the recipient may add one of their own coins; a "What is Payjoin?" panel explains the flow in the dialog; a confirming Payjoin notes that only the original coins can replace it.
+
 ## [0.46.0] - 2026-12-10
 
 ### Added
