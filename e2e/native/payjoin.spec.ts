@@ -127,6 +127,9 @@ async function toWaiting(page: Page) {
   await selector(page).getByRole("button", { name: "Suggest selection" }).click();
   await selector(page).getByTestId("plan-create-tx").first().click();
   const d = dialog(page);
+  // The dialog animates in: wait for it before probing the optional checkboxes
+  await expect(d.getByTestId("pj-build")).toBeVisible();
+  await page.waitForTimeout(300);
   const confirm = d.getByTestId("pj-confirm-warnings");
   if (await confirm.isVisible()) await confirm.check();
   const experimental = d.getByTestId("pj-confirm-experimental");

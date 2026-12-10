@@ -121,6 +121,9 @@ async function signStep(d: Locator) {
 async function sign1(page: Page, opts: { lockOutput?: boolean; shot?: string } = {}) {
   const d = dialog(page);
   if (opts.lockOutput === false) await d.getByTestId("pj-lock-output").uncheck();
+  // The dialog animates in: wait for it before probing the optional checkboxes
+  await expect(d.getByTestId("pj-build")).toBeVisible();
+  await page.waitForTimeout(300);
   const confirm = d.getByTestId("pj-confirm-warnings");
   if (await confirm.isVisible()) await confirm.check();
   // Mainnet: Payjoin sending is experimental and asks for an explicit tick
