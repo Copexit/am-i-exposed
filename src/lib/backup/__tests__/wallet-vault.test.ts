@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { ZPUB } from "@/lib/wallet/__tests__/fake-chain";
 import { WrongPasswordError, wrapAad, wrapDataKey, newDataKey, derivePasswordKey, sealJson, type SealedEnvelope } from "@/lib/crypto/envelope";
 import {
-  newVault, openVault, openBody, parseVault, placeholderFor, sealBody, DamagedVaultError, newVaultKey, sealVault,
+  newVault, openVault, openBody, parseVault, placeholderFor, sealBody, DamagedVaultError,
   type VaultEntries, type VaultV2,
 } from "../wallet-vault";
 import v1Fixture from "./v1-vault.json";
@@ -19,12 +19,12 @@ const entries: VaultEntries = {
 };
 
 /**
- * The v1 fixture: a vault sealed by the v1 code (sealVault + newVaultKey, as at
- * commit 9dd5c4e1) with PW. Regenerate only if it is lost:
+ * The v1 fixture: a vault in the v1 format (`{ entries: { placeholder: input } }`
+ * sealed directly with PW, as the v1 code did up to commit 9dd5c4e1). Regenerate only if it is lost:
  *   REGEN_V1_VAULT=1 pnpm exec vitest run src/lib/backup/__tests__/wallet-vault.test.ts
  */
 async function makeV1Fixture(): Promise<SealedEnvelope> {
-  return sealVault({ [placeholderFor(ZPUB)]: ZPUB, [placeholderFor(DESC)]: DESC }, await newVaultKey(PW));
+  return sealJson({ entries: { [placeholderFor(ZPUB)]: ZPUB, [placeholderFor(DESC)]: DESC } }, PW);
 }
 
 it.runIf(process.env.REGEN_V1_VAULT)("regenerates the v1 fixture", async () => {
@@ -154,6 +154,8 @@ describe("parseVault", () => {
     expect(bad({ wraps: [{ ...pw, legacy: false }] })).toBeNull();
     expect(bad({ kid: "" })).toBeNull();
     expect(bad({ body: { iv: "x", ct: "y" } })).toBeNull();
+    expect(bad({ body: { ...v.body, iv: btoa("x".repeat(11)) } })).toBeNull();
+    expect(bad({ body: { ...v.body, iv: "!!not base64!!" } })).toBeNull();
   });
 
   it("rejects wraps whose base64 fields have the wrong length or are not base64", async () => {

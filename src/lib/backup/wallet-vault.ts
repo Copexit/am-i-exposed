@@ -10,9 +10,9 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { storage } from "@/lib/platform";
 import {
-  DEFAULT_ITERATIONS, MAX_ITERATIONS, MIN_ITERATIONS, WrongPasswordError, derivePasswordKey, isSealedEnvelope, newDataKey, newSealKey,
-  openJsonKeyed, openJsonWithKey, openWithDek, sealJsonWithKey, sealWithDek, unwrapDataKey, wrapAad, wrapDataKey,
-  type DataKey, type SealedEnvelope, type SealKey,
+  DEFAULT_ITERATIONS, MAX_ITERATIONS, MIN_ITERATIONS, WrongPasswordError, derivePasswordKey, isSealedEnvelope, newDataKey,
+  openJsonKeyed, openWithDek, sealWithDek, unwrapDataKey, wrapAad, wrapDataKey,
+  type DataKey, type SealedEnvelope,
 } from "@/lib/crypto/envelope";
 import { SIGNER_DEVICES, type SignerDevice } from "@/lib/payjoin/signer";
 
@@ -27,8 +27,6 @@ export type StoredVault = SealedEnvelope | VaultV2;
 export interface VaultEntry { input: string; label?: string; fingerprint?: string; signer?: SignerDevice; scriptType?: string; network?: string }
 /** Sealed contents: placeholder -> entry. */
 export type VaultEntries = Record<string, VaultEntry>;
-/** @deprecated v1 contents (placeholder -> raw input); goes with the v1 shims in Task 17. */
-export type VaultEntriesV1 = Record<string, string>;
 
 /**
  * Stable placeholder for a wallet's input. Hashed with its own domain tag, so
@@ -73,10 +71,13 @@ function isPasskeyWrap(w: Record<string, unknown>): boolean {
 function isVaultV2(x: unknown): x is VaultV2 {
   if (!isObj(x) || x.format !== "am-i-exposed-vault" || x.v !== 2 || !isStr(x.kid) || x.kid === "") return false;
   const b = x.body;
-  if (!isObj(b) || !isStr(b.iv) || typeof b.gzip !== "boolean" || !isStr(b.ct)) return false;
+  if (!isObj(b) || !isB64(b.iv, 12) || typeof b.gzip !== "boolean" || !isStr(b.ct)) return false;
   if (!Array.isArray(x.wraps) || !x.wraps.every((w) => isObj(w) && (isPasswordWrap(w) || isPasskeyWrap(w)))) return false;
   return x.wraps.filter((w: Record<string, unknown>) => w.kind === "password").length === 1;
 }
+
+/** A well-formed vault of either version. */
+export const isStoredVault = (x: unknown): x is StoredVault => isVaultV1(x) || isVaultV2(x);
 
 /** A stored vault of either version; null when absent, malformed or of an unknown version. */
 export function parseVault(raw: string): StoredVault | null {
@@ -86,13 +87,7 @@ export function parseVault(raw: string): StoredVault | null {
   } catch {
     return null;
   }
-  return isVaultV1(v) || isVaultV2(v) ? v : null;
-}
-
-/** @deprecated v1 only (the hook's store until Task 17). */
-export function parseVaultV1(raw: string): SealedEnvelope | null {
-  const v: unknown = JSON.parse(raw);
-  return isVaultV1(v) ? v : null;
+  return isStoredVault(v) ? v : null;
 }
 
 /** The lock is on while a (well-formed) vault is stored. */
@@ -105,9 +100,6 @@ export function isLockOn(): boolean {
   }
 }
 
-/** @deprecated v1 seal; Task 17 deletes it. */
-export const sealVault = (entries: VaultEntriesV1, k: SealKey): Promise<SealedEnvelope> => sealJsonWithKey({ entries }, k);
-
 /** Raised when the vault decrypts but its content is not a vault. */
 export class DamagedVaultError extends Error {
   constructor() {
@@ -116,7 +108,8 @@ export class DamagedVaultError extends Error {
   }
 }
 
-function toEntriesV1(value: { entries?: unknown } | null): VaultEntriesV1 {
+/** v1 contents: placeholder -> raw input. */
+function toEntriesV1(value: { entries?: unknown } | null): Record<string, string> {
   const e = value?.entries;
   if (!isObj(e)) throw new DamagedVaultError();
   return Object.fromEntries(Object.entries(e).filter((x): x is [string, string] => isPlaceholder(x[0]) && typeof x[1] === "string"));
@@ -196,7 +189,8 @@ export async function openBody(vault: VaultV2, dek: DataKey): Promise<VaultEntri
  */
 export async function openVault(v: StoredVault, password: string): Promise<{ vault: VaultV2; dek: DataKey; entries: VaultEntries; migrated: boolean }> {
   if (isSealedEnvelope(v)) {
-    const { entries: v1, sealKey } = await damagedUnlessWrongPassword(openVaultV1(v, password));
+    const { value, sealKey } = await damagedUnlessWrongPassword(openJsonKeyed<{ entries?: unknown } | null>(v, password));
+    const v1 = toEntriesV1(value);
     const entries: VaultEntries = Object.fromEntries(Object.entries(v1).map(([ph, input]) => [ph, { input }]));
     const wrap = { kind: "password", kdf: "PBKDF2-SHA256", iterations: sealKey.iterations, salt: sealKey.salt, legacy: true } as const;
     const { vault, dek } = await buildVault(sealKey.key, wrap, entries);
@@ -214,17 +208,3 @@ export async function openVault(v: StoredVault, password: string): Promise<{ vau
 /** WrongPasswordError passes through; any other failure to open is a damaged vault. */
 const damagedUnlessWrongPassword = <T>(p: Promise<T>): Promise<T> =>
   p.catch((e: unknown) => { throw e instanceof WrongPasswordError || e instanceof DamagedVaultError ? e : new DamagedVaultError(); });
-
-/** @deprecated v1 key (fresh salt); Task 17 deletes it. */
-export const newVaultKey = (password: string): Promise<SealKey> => newSealKey(password);
-
-/** @deprecated v1 open (the hook until Task 17). Throws WrongPasswordError / DamagedVaultError. */
-export async function openVaultV1(env: SealedEnvelope, password: string): Promise<{ entries: VaultEntriesV1; sealKey: SealKey }> {
-  const { value, sealKey } = await openJsonKeyed<{ entries?: unknown } | null>(env, password);
-  return { entries: toEntriesV1(value), sealKey };
-}
-
-/** @deprecated v1: open another vault sealed under the same key; WrongPasswordError otherwise. Task 17 deletes it. */
-export async function openVaultWithKey(env: SealedEnvelope, k: SealKey): Promise<VaultEntriesV1> {
-  return toEntriesV1(await openJsonWithKey<{ entries?: unknown } | null>(env, k));
-}

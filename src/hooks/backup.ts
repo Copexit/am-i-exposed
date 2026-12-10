@@ -14,7 +14,7 @@ import { validateSavedGraph, type SavedGraph } from "@/lib/graph/saved-graph-typ
 import { exportSavedWallets, importSavedWallets, SavedWalletError, type SavedWalletEntry } from "@/lib/wallet/saved-wallets";
 import { sanitizeAnalysisSettings, saveAnalysisSettings } from "@/lib/analysis/settings";
 import { normalizeBackendUrl } from "@/lib/api/normalize-api-url";
-import { isSealedEnvelope, type SealedEnvelope } from "@/lib/crypto/envelope";
+import { isStoredVault, type StoredVault } from "@/lib/backup/wallet-vault";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
@@ -33,7 +33,7 @@ export interface BackupPayload {
   savedWallets?: SavedWalletEntry[];
   settings?: Record<string, string>;
   /** The wallet key lock's vault, carried as is (it is already sealed). */
-  walletVault?: SealedEnvelope;
+  walletVault?: StoredVault;
 }
 
 export interface BackupOptions {
@@ -95,7 +95,7 @@ export function parseBackup(x: unknown): BackupPayload | null {
       Object.entries(o.settings).filter((e): e is [string, string] => (SETTINGS_KEYS as readonly string[]).includes(e[0]) && typeof e[1] === "string"),
     );
   }
-  if (isSealedEnvelope(o.walletVault)) payload.walletVault = o.walletVault;
+  if (isStoredVault(o.walletVault)) payload.walletVault = o.walletVault;
   return payload;
 }
 

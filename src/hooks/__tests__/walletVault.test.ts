@@ -4,11 +4,13 @@ import "fake-indexeddb/auto";
 import { bookmarkStore, mergeBookmarks, type Bookmark } from "@/hooks/useBookmarks";
 import { ZPUB } from "@/lib/wallet/__tests__/fake-chain";
 import { placeholderFor, VAULT_KEY } from "@/lib/backup/wallet-vault";
+import v1Fixture from "@/lib/backup/__tests__/v1-vault.json";
 import { walletKey } from "@/lib/wallet/saved-wallets";
 import { parseXpub } from "@/lib/bitcoin/descriptor";
 import { WrongPasswordError } from "@/lib/crypto/envelope";
 import {
-  disableLock, enableLock, forgetLockedWallets, isUnlocked, lockNow, resolveBookmarkInput, saveWalletBookmark, unlock, vaultStore,
+  disableLock, enableLock, forgetLockedWallets, isUnlocked, lockNow, resolveBookmarkInput, saveWalletBookmark, unlock, updateVaultEntry, vaultEntry,
+  vaultStore,
 } from "../walletVault";
 import { buildBackup, restoreBackup } from "../backup";
 
@@ -37,7 +39,7 @@ describe("wallet key lock", () => {
     expect(w).toMatchObject({ input: placeholderFor(ZPUB), locked: true, label: "Savings", scriptType: "p2wpkh" });
     expect(w!.input).toMatch(/^wallet-locked:[0-9a-f]{16}$/);
     expect(walletKey(parseXpub(ZPUB), "https://mempool.space/api")).not.toContain(w!.input.slice(14));
-    expect(localStorage.getItem(VAULT_KEY)).toContain("am-i-exposed-sealed");
+    expect(localStorage.getItem(VAULT_KEY)).toContain("am-i-exposed-vault");
   });
 
   it("enable drops a wallet's remembered fingerprint: none is kept beside a locked wallet", async () => {
@@ -126,6 +128,87 @@ describe("wallet key lock", () => {
     expect(r.skippedWallets).toBe(1);
     expect(localStorage.getItem(VAULT_KEY)).toBe(vaultBefore);
     expect(bookmarkStore.getSnapshot()).toEqual([tx]);
+  });
+
+  describe("v2 vault", () => {
+    const DESC = `wpkh(${ZPUB}/0/*)`;
+    /** Storage as a v1 build left it: the v1 fixture (ZPUB and DESC under PW) and their locked bookmarks. */
+    const seedV1 = () => {
+      localStorage.setItem(VAULT_KEY, JSON.stringify(v1Fixture));
+      bookmarkStore.set([{ ...wallet(placeholderFor(ZPUB)), locked: true }, { ...wallet(placeholderFor(DESC), 3), locked: true }, tx]);
+    };
+    const stored = () => JSON.parse(localStorage.getItem(VAULT_KEY)!) as { format: string; wraps: { legacy?: boolean; salt: string }[] };
+
+    it("a v1 vault in storage migrates on the first unlock and the stored vault is v2", async () => {
+      seedV1();
+      await unlock(PW);
+      expect(stored()).toMatchObject({ format: "am-i-exposed-vault", v: 2 });
+      expect(stored().wraps[0]).toMatchObject({ kind: "password", legacy: true, salt: v1Fixture.salt, iterations: v1Fixture.iterations });
+      expect(isUnlocked()).toBe(true);
+      expect(bookmarkStore.getSnapshot().filter((b) => b.locked).map((b) => resolveBookmarkInput(b))).toEqual([ZPUB, DESC]);
+      expect(JSON.stringify(localStorage)).not.toContain(ZPUB);
+
+      // The migrated vault opens again with the same password, and a wrong one still fails
+      lockNow();
+      await expect(unlock("wrong password")).rejects.toBeInstanceOf(WrongPasswordError);
+      await unlock(PW);
+      expect(resolveBookmarkInput(bookmarkStore.getSnapshot()[0]!)).toBe(ZPUB);
+    });
+
+    it("two unlocks racing a migration end with one v2 vault and both tabs' bookmarks intact", async () => {
+      seedV1();
+      vi.resetModules();
+      const tabB = await import("../walletVault");
+      const { bookmarkStore: storeB } = await import("@/hooks/useBookmarks");
+      // Tab B migrates and stores its v2 vault between tab A's seal and its compare-and-swap check
+      const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+      let dekSeals = 0;
+      const spy = vi.spyOn(crypto.subtle, "encrypt").mockImplementation(async (alg, key, data) => {
+        const out = await encrypt(alg, key, data);
+        const aad = (alg as AesGcmParams).additionalData;
+        // seal 1: the migrated body inside openVault; seal 2: tab A's commit
+        if (aad && new TextDecoder().decode(aad as Uint8Array).startsWith("ami-dek-v1|") && ++dekSeals === 2) {
+          spy.mockRestore();
+          await tabB.unlock(PW);
+        }
+        return out;
+      });
+      await unlock(PW);
+      expect(dekSeals).toBe(2);
+      expect(stored().format).toBe("am-i-exposed-vault");
+      expect(stored().wraps).toHaveLength(1);
+      expect(isUnlocked()).toBe(true);
+      expect(tabB.isUnlocked()).toBe(true);
+      for (const [resolve, list] of [[resolveBookmarkInput, bookmarkStore.getSnapshot()], [tabB.resolveBookmarkInput, storeB.getSnapshot()]] as const) {
+        expect(list).toHaveLength(3);
+        expect(list.filter((b) => b.locked).map((b) => resolve(b))).toEqual([ZPUB, DESC]);
+      }
+    });
+
+    it("vaultEntry returns the entry while unlocked and null when locked", async () => {
+      bookmarkStore.set([wallet()]);
+      await enableLock(PW);
+      const ph = placeholderFor(ZPUB);
+      expect(vaultEntry(ph)).toEqual({ input: ZPUB });
+      expect(vaultEntry(placeholderFor(DESC))).toBeNull();
+      lockNow();
+      expect(vaultEntry(ph)).toBeNull();
+    });
+
+    it("updateVaultEntry stores a label in the sealed body", async () => {
+      bookmarkStore.set([wallet()]);
+      await enableLock(PW);
+      const ph = placeholderFor(ZPUB);
+      expect(await updateVaultEntry(ph, { label: "Cold storage" })).toBe("ok");
+      expect(vaultEntry(ph)).toEqual({ input: ZPUB, label: "Cold storage" });
+      expect(localStorage.getItem(VAULT_KEY)).not.toContain("Cold storage");
+      expect(await updateVaultEntry(placeholderFor(DESC), { label: "x" })).toBe("ok"); // no such entry: nothing to do
+      // Sealed, not only in memory: a fresh unlock reads it back
+      lockNow();
+      expect(await updateVaultEntry(ph, { label: "y" })).toBe("locked");
+      await unlock(PW);
+      expect(vaultEntry(ph)).toEqual({ input: ZPUB, label: "Cold storage" });
+    });
   });
 
   describe("races (compare-and-swap)", () => {

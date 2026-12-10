@@ -5,9 +5,10 @@
  * vault (`ami-wallet-vault`) and back, and holds this tab's unlocked copy.
  *
  * The unlocked state is module memory only: a reload locks again. It holds
- * the derived non-extractable AES key (never the password), so a save re-seals
- * without PBKDF2. The state is tied to the stored vault it opened: when another
- * tab rewrites the vault, this tab counts as locked again.
+ * the vault's non-extractable data key (never the password), so a save re-seals
+ * without PBKDF2. A v1 vault migrates to v2 on its first unlock. The state is
+ * tied to the stored vault it opened: when another tab rewrites the vault, this
+ * tab counts as locked again.
  *
  * Every write is a compare-and-swap: after the (async) seal, the vault and the
  * bookmarks must still be what the write was computed from, else it is redone
@@ -18,20 +19,21 @@ import { useSyncExternalStore } from "react";
 import { createLocalStorageStore } from "./createLocalStorageStore";
 import { bookmarkStore, forgetWalletFingerprints, isValidBookmark, matchesInput, type Bookmark } from "./useBookmarks";
 import {
-  VAULT_KEY, isLockOn, newVaultKey, openVaultV1 as openVault, openVaultWithKey, parseVaultV1 as parseVault, placeholderFor, sealVault,
-  type VaultEntriesV1 as VaultEntries,
+  VAULT_KEY, isLockOn, newVault, openBody, openVault, parseVault, placeholderFor, sealBody,
+  type StoredVault, type VaultEntries, type VaultEntry, type VaultV2,
 } from "@/lib/backup/wallet-vault";
-import type { SealedEnvelope, SealKey } from "@/lib/crypto/envelope";
+import type { DataKey } from "@/lib/crypto/envelope";
 
-export const vaultStore = createLocalStorageStore<SealedEnvelope | null>(VAULT_KEY, null, parseVault);
+export const vaultStore = createLocalStorageStore<StoredVault | null>(VAULT_KEY, null, parseVault);
 
-interface Unlocked { sealKey: SealKey; entries: VaultEntries; raw: string }
+/** `vault` is the v2 vault the next write seals into; `raw` is the stored vault it opened (v1 until a migration lands). */
+interface Unlocked { dek: DataKey; vault: VaultV2; entries: VaultEntries; raw: string }
 let mem: Unlocked | null = null;
 const listeners = new Set<() => void>();
 const setMem = (m: Unlocked | null) => { mem = m; listeners.forEach((l) => l()); };
 const subscribeMem = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
-const rawOf = (v: SealedEnvelope | null) => (v ? JSON.stringify(v) : "");
+const rawOf = (v: StoredVault | null) => (v ? JSON.stringify(v) : "");
 const vaultRaw = () => rawOf(vaultStore.getSnapshot());
 const current = (): Unlocked | null => (mem && mem.raw === vaultRaw() ? mem : null);
 
@@ -40,11 +42,17 @@ export const lockNow = () => setMem(null);
 
 /** The key to scan for a bookmark, or null while its wallet is locked. Never returns a placeholder. */
 export function resolveBookmarkInput(b: Bookmark): string | null {
-  return b.locked === true ? current()?.entries[b.input] ?? null : b.input;
+  return b.locked === true ? resolvePlaceholder(b.input) : b.input;
 }
 
 /** The key behind a placeholder (from a `#xpub=` hash), or null while locked or unknown. */
-export const resolvePlaceholder = (ph: string): string | null => current()?.entries[ph] ?? null;
+export const resolvePlaceholder = (ph: string): string | null => current()?.entries[ph]?.input ?? null;
+
+/** The vault entry behind a placeholder (key, name, fingerprint, ...), or null while locked or unknown. */
+export const vaultEntry = (ph: string): VaultEntry | null => current()?.entries[ph] ?? null;
+
+/** The data key of the unlocked vault, or null while locked. */
+export const snapshotDek = (): DataKey | null => current()?.dek ?? null;
 
 /** The placeholder to show in the URL for `input` when it is a locked bookmark, else null. */
 export function lockedPlaceholder(input: string): string | null {
@@ -63,16 +71,16 @@ const readBase = (): Base => {
  * Seal `entries` (pruned to the locked bookmarks of `list` plus `keep`) as the
  * vault, then store `list` if it differs: only when nothing changed since `base`.
  */
-async function commit(k: SealKey, entries: VaultEntries, list: Bookmark[], base: Base, keep: VaultEntries = {}): Promise<Result> {
+async function commit(u: Unlocked, entries: VaultEntries, list: Bookmark[], base: Base, keep: VaultEntries = {}): Promise<Result> {
   const used = new Set(list.filter((b) => b.locked === true).map((b) => b.input).concat(Object.keys(keep)));
   const pruned = Object.fromEntries(Object.entries(entries).filter(([ph]) => used.has(ph)));
   // Never a locked bookmark without its key
   if (list.some((b) => b.locked === true && !Object.hasOwn(pruned, b.input))) return "failed";
-  const env = await sealVault(pruned, k);
+  const vault = await sealBody(u.vault, pruned, u.dek);
   // Synchronous from here: the checks and both writes cannot interleave with another write
   if (vaultRaw() !== base.vault || JSON.stringify(bookmarkStore.getSnapshot()) !== base.bookmarks) return "conflict";
-  if (!vaultStore.set(env)) return "failed";
-  setMem({ sealKey: k, entries: pruned, raw: rawOf(env) });
+  if (!vaultStore.set(vault)) return "failed";
+  setMem({ dek: u.dek, vault, entries: pruned, raw: rawOf(vault) });
   return JSON.stringify(list) === base.bookmarks || bookmarkStore.set(list) ? "ok" : "failed";
 }
 
@@ -84,7 +92,7 @@ function lockWallets(list: Bookmark[]): { list: Bookmark[]; extra: VaultEntries 
     let e = b;
     if (b.type === "wallet" && b.locked !== true) {
       const ph = placeholderFor(b.input);
-      extra[ph] = b.input;
+      extra[ph] = { input: b.input };
       // No fingerprint is kept beside a locked wallet (session memory only while the lock is on)
       const { fingerprint: _fingerprint, ...rest } = b;
       e = { ...rest, input: ph, locked: true };
@@ -97,7 +105,7 @@ function lockWallets(list: Bookmark[]): { list: Bookmark[]; extra: VaultEntries 
 
 const sealInto = (u: Unlocked, list: Bookmark[], base: Base): Promise<Result> => {
   const locked = lockWallets(list);
-  return commit(u.sealKey, { ...u.entries, ...locked.extra }, locked.list, base);
+  return commit(u, { ...u.entries, ...locked.extra }, locked.list, base);
 };
 
 /** Run a write against the unlocked state, redone from fresh state when another write landed meanwhile. */
@@ -114,12 +122,12 @@ async function withUnlocked(f: (u: Unlocked, base: Base) => Promise<Result>): Pr
 /** Turn the lock on: every wallet bookmark's key moves into a new vault. Leaves this tab unlocked. */
 export async function enableLock(password: string): Promise<boolean> {
   if (vaultStore.getSnapshot()) return false; // turned on meanwhile (another tab)
-  const k = await newVaultKey(password);
+  const { vault, dek } = await newVault(password, {});
   for (let i = 0; i < 3; i++) {
     const base = readBase();
     if (base.vault) return false;
     const locked = lockWallets(base.list);
-    const r = await commit(k, locked.extra, locked.list, base);
+    const r = await commit({ dek, vault, entries: {}, raw: "" }, locked.extra, locked.list, base);
     if (r === "ok") return true;
     if (r === "failed") {
       // Roll back only a vault this call wrote
@@ -132,21 +140,27 @@ export async function enableLock(password: string): Promise<boolean> {
 }
 
 /**
- * Open the vault (throws WrongPasswordError / DamagedVaultError), then lock any
- * wallet stored in clear meanwhile and drop keys no bookmark uses.
+ * Open the vault (throws WrongPasswordError / DamagedVaultError), then store a
+ * v1 vault migrated to v2, lock any wallet stored in clear meanwhile and drop
+ * keys no bookmark uses. When another tab rewrites the vault first (say it won
+ * the migration), the vault it wrote is opened instead; when the write keeps
+ * conflicting otherwise, the tab stays unlocked on the vault as found and the
+ * next write or unlock migrates it.
  */
 export async function unlock(password: string): Promise<void> {
   for (let i = 0; i < 3; i++) {
-    const env = vaultStore.getSnapshot();
-    if (!env) return; // turned off meanwhile
-    const { entries, sealKey } = await openVault(env, password);
-    if (vaultRaw() !== rawOf(env)) continue; // rewritten while opening: open the new one
-    setMem({ sealKey, entries, raw: rawOf(env) });
-    await withUnlocked((u, base) => {
-      const needed = base.list.some((b) => b.type === "wallet" && b.locked !== true) ||
+    const stored = vaultStore.getSnapshot();
+    if (!stored) return; // turned off meanwhile
+    const { vault, dek, entries } = await openVault(stored, password);
+    if (vaultRaw() !== rawOf(stored)) continue; // rewritten while opening: open the new one
+    setMem({ dek, vault, entries, raw: rawOf(stored) });
+    const r = await withUnlocked((u, base) => {
+      const needed = u.raw !== rawOf(u.vault) /* not yet stored as v2 */ ||
+        base.list.some((b) => b.type === "wallet" && b.locked !== true) ||
         Object.keys(u.entries).some((ph) => !base.list.some((b) => b.input === ph));
       return needed ? sealInto(u, base.list, base) : Promise.resolve("ok");
     });
+    if (r === "locked" && vaultStore.getSnapshot()) continue; // rewritten by another tab meanwhile: open what it wrote
     return;
   }
   throw new Error("Wallet vault keeps changing");
@@ -159,17 +173,17 @@ export async function unlock(password: string): Promise<void> {
  */
 export async function disableLock(password: string): Promise<boolean> {
   for (let i = 0; i < 3; i++) {
-    const env = vaultStore.getSnapshot();
-    if (!env) return true;
-    const { entries } = await openVault(env, password);
+    const stored = vaultStore.getSnapshot();
+    if (!stored) return true;
+    const { entries } = await openVault(stored, password);
     // Synchronous from here
-    if (vaultRaw() !== rawOf(env)) continue;
+    if (vaultRaw() !== rawOf(stored)) continue;
     const list = bookmarkStore.getSnapshot();
     const byInput = new Map<string, Bookmark>();
     for (const b of list) {
       let e = b;
       if (b.locked === true) {
-        const input = entries[b.input];
+        const input = entries[b.input]?.input;
         if (input === undefined) return false;
         const { locked: _locked, ...rest } = b;
         e = { ...rest, input };
@@ -217,7 +231,7 @@ export async function saveWalletBookmark(bookmark: Omit<Bookmark, "savedAt">): P
  * - Lock on and locked: only locked wallets of this very vault are taken.
  * Returns null when storage is full (or the vault kept changing).
  */
-export async function prepareWalletImport(items: unknown[], fileVault?: SealedEnvelope): Promise<
+export async function prepareWalletImport(items: unknown[], fileVault?: StoredVault): Promise<
   { items: unknown[]; acceptLocked: boolean; lockOn: boolean; dropped: number } | null
 > {
   const isLocked = (b: unknown): b is Bookmark => isValidBookmark(b) && b.type === "wallet" && b.locked === true;
@@ -233,8 +247,9 @@ export async function prepareWalletImport(items: unknown[], fileVault?: SealedEn
   let dropped = 0;
   const r = await withUnlocked(async (u, base) => {
     let fileEntries: VaultEntries = {};
-    if (fileVault && hasLocked && !same) {
-      try { fileEntries = await openVaultWithKey(fileVault, u.sealKey); } catch { /* another lock: its locked wallets are skipped */ }
+    // Only a v2 file under this same data key opens with it; from a v1 file or another lock, locked wallets are skipped
+    if (fileVault && hasLocked && !same && fileVault.format === "am-i-exposed-vault") {
+      try { fileEntries = await openBody(fileVault, u.dek); } catch { /* another lock: its locked wallets are skipped */ }
     }
     const extra: VaultEntries = {};
     dropped = 0;
@@ -247,14 +262,22 @@ export async function prepareWalletImport(items: unknown[], fileVault?: SealedEn
         return [b];
       }
       const ph = placeholderFor(b.input);
-      extra[ph] = b.input;
+      extra[ph] = { input: b.input };
       const { fingerprint: _fingerprint, ...rest } = b;
       return [{ ...rest, input: ph, locked: true }];
     });
     if (Object.keys(extra).length === 0) return "ok";
-    return commit(u.sealKey, { ...u.entries, ...extra }, base.list, base, extra);
+    return commit(u, { ...u.entries, ...extra }, base.list, base, extra);
   });
   return r === "ok" ? { items: out, acceptLocked: true, lockOn: true, dropped } : null;
+}
+
+/** Change a vault entry's fields (never its key); "ok" without a write when there is no such entry. */
+export function updateVaultEntry(ph: string, patch: Omit<Partial<VaultEntry>, "input">): Promise<"ok" | "locked" | "failed"> {
+  return withUnlocked((u, base) => {
+    const e = u.entries[ph];
+    return e ? commit(u, { ...u.entries, [ph]: { ...e, ...patch, input: e.input } }, base.list, base) : Promise.resolve("ok");
+  });
 }
 
 /** Lock status for the UI: on = a vault is stored, unlocked = opened in this tab. */
