@@ -11,8 +11,9 @@
  * a placeholder ref, labels of other xpubs are dropped. Nothing is saved or
  * read while the "Persist cache across sessions" setting is off.
  *
- * Wallet lock on (web): the snapshot json is sealed with the vault's data key
- * (`meta` stays clear); without the key nothing is read or written. Native
+ * Wallet lock on (web): the snapshot json is sealed with the vault's data key,
+ * and so are the script type and backend of its `meta` (the clear meta keeps
+ * only key, scan time and size); without the key nothing is read or written. Native
  * apps store it in clear in their encrypted store.
  */
 
@@ -68,12 +69,18 @@ export interface WalletSnapshot {
 /** Settings list entry. */
 export interface SavedWalletMeta {
   key: string;
-  scriptType: ScriptType;
-  /** cacheKeyPrefix of the backend, e.g. "signet@https://mempool.space/signet/api" */
-  backend: string;
+  /** Absent for a sealed record: sealed with the snapshot */
+  scriptType?: ScriptType;
+  /** cacheKeyPrefix of the backend, e.g. "signet@https://mempool.space/signet/api"; absent for a sealed record */
+  backend?: string;
   scannedAt: number;
   size: number;
 }
+
+/** The meta fields a sealed record keeps inside its sealed text, out of the clear meta. */
+type SealedFields = Pick<SavedWalletMeta, "scriptType" | "backend">;
+const sealedFields = ({ scriptType, backend }: SavedWalletMeta): SealedFields => ({ scriptType, backend });
+const clearMeta = ({ key, scannedAt, size }: SavedWalletMeta): SavedWalletMeta => ({ key, scannedAt, size });
 
 /** A trace layer's Map as a plain array (JSON drops Maps). */
 type StoredLayer = { depth: number; txs: MempoolTransaction[] };
@@ -287,20 +294,31 @@ function isSealedJson(json: string): boolean {
   }
 }
 
-/** The record's key goes inside the sealed text, so a record moved to another wallet's slot does not open. */
-const seal = async (key: string, json: string, dek: DataKey) => JSON.stringify(await sealWithDek(`${key}\n${json}`, dek));
+/**
+ * The record's key goes inside the sealed text, so a record moved to another wallet's slot does not open.
+ * The meta's script type and backend follow on a last line (JSON.stringify output holds no newline).
+ */
+const seal = async (key: string, json: string, dek: DataKey, fields: SealedFields) =>
+  JSON.stringify(await sealWithDek(`${key}\n${json}\n${JSON.stringify(fields)}`, dek));
 
-/** The clear json of a sealed record, or null when it does not open (other key, damaged, another slot). */
-async function unseal(key: string, json: string, dek: DataKey): Promise<string | null> {
+/** A sealed record's clear json and sealed meta fields, or null when it does not open (other key, damaged, another slot). */
+async function unsealRecord(key: string, json: string, dek: DataKey): Promise<{ json: string; fields: SealedFields } | null> {
   try {
     const s: unknown = JSON.parse(json);
     if (!isDekSealed(s)) return null;
     const text = await openWithDek(s, dek);
-    return text.startsWith(`${key}\n`) ? text.slice(key.length + 1) : null;
+    if (!text.startsWith(`${key}\n`)) return null;
+    const body = text.slice(key.length + 1);
+    const nl = body.indexOf("\n");
+    if (nl < 0) return { json: body, fields: {} };
+    const f = JSON.parse(body.slice(nl + 1)) as SealedFields;
+    return { json: body.slice(0, nl), fields: { scriptType: f.scriptType, backend: f.backend } };
   } catch {
     return null;
   }
 }
+
+const unseal = async (key: string, json: string, dek: DataKey): Promise<string | null> => (await unsealRecord(key, json, dek))?.json ?? null;
 
 /** Web with the lock on and no data key: snapshots are neither read nor written. */
 const lockedOut = (dek: DataKey | null | undefined) => !IS_NATIVE && !dek && isLockOn();
@@ -331,15 +349,18 @@ export async function saveSnapshot(
   key: string, xpub: string, backend: string, snap: WalletSnapshot, epoch?: string, dek?: DataKey | null,
 ): Promise<boolean> {
   if (!enabled() || lockedOut(dek)) return false;
+  const sealWith = dek && !IS_NATIVE ? dek : null;
+  const fields: SealedFields = { scriptType: snap.scriptType, backend: cacheKeyPrefix(backend) };
   const encode = (s: WalletSnapshot) => {
     const json = JSON.stringify(toStored(s, xpub));
-    return dek && !IS_NATIVE ? seal(key, json, dek) : json;
+    return sealWith ? seal(key, json, sealWith, fields) : json;
   };
   let json = await encode(snap);
   if (json.length > MAX_SNAPSHOT_BYTES && snap.traces.length > 0) json = await encode({ ...snap, traces: [] });
   if (json.length > MAX_SNAPSHOT_BYTES) throw new SavedWalletError("tooLarge", json.length);
 
-  const meta: SavedWalletMeta = { key, scriptType: snap.scriptType, backend: cacheKeyPrefix(backend), scannedAt: snap.scannedAt, size: json.length };
+  const full: SavedWalletMeta = { key, ...fields, scannedAt: snap.scannedAt, size: json.length };
+  const meta = sealWith ? clearMeta(full) : full;
   const others = (await listSavedWallets()).filter(m => m.key !== key);
   let total = json.length + others.reduce((n, m) => n + m.size, 0);
   const evict: string[] = [];
@@ -386,7 +407,8 @@ function toSavedWalletEntry(e: unknown): SavedWalletEntry | null {
   if (typeof e !== "object" || e === null) return null;
   const { meta, json } = e as Partial<SavedWalletEntry>;
   if (typeof json !== "string" || json.length > MAX_SNAPSHOT_BYTES || typeof meta !== "object" || meta === null) return null;
-  if (!/^[0-9a-f]{64}$/.test(String(meta.key)) || typeof meta.scriptType !== "string" || typeof meta.backend !== "string" || typeof meta.scannedAt !== "number") return null;
+  const optStr = (x: unknown) => x === undefined || typeof x === "string";
+  if (!/^[0-9a-f]{64}$/.test(String(meta.key)) || !optStr(meta.scriptType) || !optStr(meta.backend) || typeof meta.scannedAt !== "number") return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
@@ -435,7 +457,7 @@ export interface RecordImport {
 const AS_IS: RecordImport = { open: [], seal: null, keepSealed: true, clear: true };
 
 /** A sealed record opened with the first of `keys` that decrypts it, or null. */
-async function openWithAny(key: string, json: string, keys: CryptoKey[]): Promise<string | null> {
+async function openWithAny(key: string, json: string, keys: CryptoKey[]): Promise<{ json: string; fields: SealedFields } | null> {
   let kid: unknown;
   try {
     kid = (JSON.parse(json) as { kid?: unknown }).kid;
@@ -444,24 +466,28 @@ async function openWithAny(key: string, json: string, keys: CryptoKey[]): Promis
   }
   if (typeof kid !== "string") return null;
   for (const k of keys) {
-    const text = await unseal(key, json, { key: k, kid });
-    if (text !== null) return text;
+    const rec = await unsealRecord(key, json, { key: k, kid });
+    if (rec !== null) return rec;
   }
   return null;
 }
 
-/** The json to store for a backup's record, or null when it is skipped. Native apps store clear json in their encrypted store. */
-async function importRecord(key: string, json: string, how: RecordImport): Promise<string | null> {
+/** The record to store for a backup's entry, or null when it is skipped. Native apps store clear json in their encrypted store. */
+async function importRecord({ meta, json }: SavedWalletEntry, how: RecordImport): Promise<SavedWalletEntry | null> {
   if (isSealedJson(json)) {
-    if (how.keepSealed && !IS_NATIVE) return json;
-    const text = await openWithAny(key, json, how.open);
-    if (text === null) return null;
-    json = text;
+    if (how.keepSealed && !IS_NATIVE) return { meta: clearMeta(meta), json };
+    const rec = await openWithAny(meta.key, json, how.open);
+    if (rec === null) return null;
+    json = rec.json;
+    meta = { ...meta, ...defined(rec.fields) };
   }
-  if (IS_NATIVE) return json;
-  if (how.seal) return seal(key, json, how.seal);
-  return how.clear ? json : null;
+  if (IS_NATIVE) return { meta, json };
+  if (how.seal) return { meta: clearMeta(meta), json: await seal(meta.key, json, how.seal, sealedFields(meta)) };
+  return how.clear ? { meta, json } : null;
 }
+
+const defined = <T extends object>(o: T): Partial<T> =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
 /**
  * Merge saved wallets from a backup: a missing key is added, an existing one
@@ -484,18 +510,18 @@ export async function importSavedWallets(entries: unknown[], how: RecordImport =
   }
   let skipped = 0;
   for (const e of [...incoming.values()]) {
-    const json = await importRecord(e.meta.key, e.json, how);
-    if (json === null || json.length > MAX_SNAPSHOT_BYTES) {
+    const rec = await importRecord(e, how);
+    if (rec === null || rec.json.length > MAX_SNAPSHOT_BYTES) {
       incoming.delete(e.meta.key);
       skipped++;
     } else {
-      incoming.set(e.meta.key, { meta: e.meta, json });
+      incoming.set(e.meta.key, rec);
     }
   }
   if (incoming.size === 0) return { written: 0, skipped };
   const metas = new Map(existing);
   for (const { meta, json } of incoming.values()) {
-    metas.set(meta.key, { key: meta.key, scriptType: meta.scriptType, backend: meta.backend, scannedAt: meta.scannedAt, size: json.length });
+    metas.set(meta.key, { key: meta.key, ...defined({ scriptType: meta.scriptType, backend: meta.backend }), scannedAt: meta.scannedAt, size: json.length });
   }
   // Oldest first: drop them until the total fits
   let total = [...metas.values()].reduce((n, m) => n + m.size, 0);
@@ -528,22 +554,25 @@ export async function importSavedWallets(entries: unknown[], how: RecordImport =
   return stale ? { written: 0, skipped: skipped + written.length } : { written: written.length, skipped };
 }
 
-/** Web: rewrite every record whose json `f` maps to a new string; returns the count rewritten. */
-async function rewriteRecords(f: (key: string, json: string) => Promise<string | null>): Promise<number> {
+/** Web: rewrite every record that `f` maps to a new json (and meta fields); returns the count rewritten. */
+async function rewriteRecords(f: (key: string, json: string, meta: SavedWalletMeta | undefined) => Promise<{ json: string; meta?: SavedWalletMeta } | null>): Promise<number> {
   // Not gated on the cache setting: records stored before it was turned off are sealed or opened too
   if (IS_NATIVE || typeof indexedDB === "undefined" || indexedDB === null) return 0;
   const rows = await run<{ key: string; json: string }[]>(["data"], "readonly", tx => tx.objectStore("data").getAll());
-  const out: { key: string; was: string; json: string }[] = [];
+  // Read after the data: a save in between changes the json, and the compare-and-swap below skips that record
+  const metas = await run<SavedWalletMeta[]>(["meta"], "readonly", tx => tx.objectStore("meta").getAll());
+  const metaOf = new Map(metas.map(m => [m.key, m]));
+  const out: { key: string; was: string; json: string; meta?: SavedWalletMeta }[] = [];
   for (const r of rows) {
-    const json = await f(r.key, r.json);
-    if (json !== null) out.push({ key: r.key, was: r.json, json });
+    const next = await f(r.key, r.json, metaOf.get(r.key));
+    if (next !== null) out.push({ key: r.key, was: r.json, ...next });
   }
   if (out.length === 0) return 0;
   let written = 0;
   await run(["meta", "data"], "readwrite", tx => {
     const meta = tx.objectStore("meta");
     const data = tx.objectStore("data");
-    for (const { key, was, json } of out) {
+    for (const { key, was, json, meta: next } of out) {
       // Compare-and-swap: a record saved meanwhile (the transform awaited crypto) is newer, keep it
       const cur = data.get(key);
       cur.onsuccess = () => {
@@ -551,7 +580,8 @@ async function rewriteRecords(f: (key: string, json: string) => Promise<string |
         written++;
         data.put({ key, json });
         const m = meta.get(key);
-        m.onsuccess = () => { if (m.result) meta.put({ ...(m.result as SavedWalletMeta), size: json.length }); };
+        // The meta read with the record (unchanged while its json is), else the stored one
+        m.onsuccess = () => { if (m.result) meta.put({ ...(next ?? m.result as SavedWalletMeta), size: json.length }); };
       };
     }
   });
@@ -560,12 +590,17 @@ async function rewriteRecords(f: (key: string, json: string) => Promise<string |
 
 /** Lock turned on: seal every clear snapshot with the data key (a sealed one is left as is). */
 export function sealClearSnapshots(dek: DataKey): Promise<number> {
-  return rewriteRecords(async (key, json) => isSealedJson(json) ? null : seal(key, json, dek));
+  return rewriteRecords(async (key, json, meta) => isSealedJson(json)
+    ? null
+    : { json: await seal(key, json, dek, meta ? sealedFields(meta) : {}), meta: meta && clearMeta(meta) });
 }
 
 /** Lock turned off: every snapshot sealed under this data key back to clear json. */
 export function openSealedSnapshots(dek: DataKey): Promise<number> {
-  return rewriteRecords(async (key, json) => isSealedJson(json) ? unseal(key, json, dek) : null);
+  return rewriteRecords(async (key, json, meta) => {
+    const rec = isSealedJson(json) ? await unsealRecord(key, json, dek) : null;
+    return rec && { json: rec.json, meta: meta && { ...meta, ...defined(rec.fields) } };
+  });
 }
 
 /** "Forgot password": the sealed snapshots (data and meta) go, clear ones stay. */

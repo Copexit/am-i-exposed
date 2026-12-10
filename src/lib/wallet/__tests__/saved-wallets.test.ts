@@ -201,6 +201,9 @@ describe("saved wallets", () => {
       const row = (await rowOf(KEY))!;
       expect(row.meta.size).toBe(row.json.length);
       expect(JSON.parse(row.json)).toMatchObject({ format: "am-i-exposed-dek", kid: "k1" });
+      // Script type and backend (its network) are sealed, not in the clear meta
+      expect(row.meta).toEqual({ key: KEY, scannedAt: s.scannedAt, size: row.json.length });
+      expect(await rawDump()).not.toContain("mempool.space");
     });
 
     it("the stored json holds no address of the snapshot", async () => {
@@ -253,6 +256,8 @@ describe("saved wallets", () => {
       const sealed = (await rowOf(KEY))!;
       expect(sealed.json).not.toContain(addr(0, 0));
       expect(sealed.meta.size).toBe(sealed.json.length);
+      expect(sealed.meta).not.toHaveProperty("scriptType");
+      expect(sealed.meta).not.toHaveProperty("backend");
       lock.on = true;
       expect(await loadSnapshot(KEY, ZPUB, dek)).not.toBeNull();
       expect(await openSealedSnapshots(dek)).toBe(1);

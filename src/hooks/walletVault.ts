@@ -101,6 +101,12 @@ export function walletDisplay(b: Bookmark): { name: string | null; scriptType: s
   return { name: f?.label || null, scriptType: f?.scriptType ?? null, network: f?.network ?? null };
 }
 
+/** The name ("" when unnamed or locked) of the wallet bookmark for `input`, or undefined when it is not bookmarked. */
+export function walletBookmarkName(bookmarks: readonly Bookmark[], input: string): string | undefined {
+  const b = bookmarks.find((x) => x.type === "wallet" && matchesInput(x, input));
+  return b && (walletDisplay(b).name ?? "");
+}
+
 /** The data key of the unlocked vault, or null while locked or before a v1 vault's migration is stored (never an unstored key). */
 export const snapshotDek = (): DataKey | null => {
   const u = current();

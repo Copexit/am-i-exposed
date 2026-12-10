@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { useScanner } from "@/hooks/useScanner";
-import { matchesInput, type Bookmark } from "@/hooks/useBookmarks";
+import { useWalletLock, walletBookmarkName } from "@/hooks/walletVault";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { XpubPrivacyWarning } from "@/components/wallet/XpubPrivacyWarning";
 import { UnlockWalletsPrompt } from "@/components/history/UnlockWalletsPrompt";
@@ -39,6 +39,8 @@ export default function ScannerPage() {
     handleSubmit, handleBack, handleBroadcastSuccess, handleXpubConfirm, handleXpubCancel,
     pendingLocked, sessionWalletGone, handleLockedUnlocked, handleLockedCancel, connect, closeConnect, finishConnect, startWalletScan,
   } = useScanner();
+  // Re-render on unlock: a locked bookmark's name (the xpub warning) is on its vault entry
+  useWalletLock();
   const {
     phase, query, inputType, steps, result, txData, addressData,
     txBreakdown, addressTxs, addressUtxos, preSendResult, error,
@@ -254,10 +256,4 @@ export default function ScannerPage() {
       )}
     </div>
   );
-}
-
-/** The name ("" when unnamed) of the wallet bookmark for `input`, or undefined when it is not bookmarked. */
-function walletBookmarkName(bookmarks: Bookmark[], input: string): string | undefined {
-  const b = bookmarks.find((x) => x.type === "wallet" && matchesInput(x, input));
-  return b && (b.label ?? "");
 }

@@ -8,6 +8,7 @@ import { useAnalysisSettings } from "@/hooks/useAnalysisSettings";
 import { clearSavedWallets, forgetWallet, listSavedWallets, onSavedWalletsChanged, type SavedWalletMeta } from "@/lib/wallet/saved-wallets";
 import { formatSize, formatTimeAgo } from "@/lib/format";
 import { useBookmarks } from "@/hooks/useBookmarks";
+import { useWalletLock, walletDisplay } from "@/hooks/walletVault";
 
 export function CacheSettingsPanel() {
   const { t, i18n } = useTranslation();
@@ -20,6 +21,9 @@ export function CacheSettingsPanel() {
   const { bookmarks, removeWalletBookmarks } = useBookmarks();
   const walletBookmarks = bookmarks.filter((b) => b.type === "wallet");
   const bookmarkFor = (key: string) => walletBookmarks.find((b) => b.snapshotKey === key);
+  const lock = useWalletLock();
+  // While locked, no saved wallet shows its script type or network (a locked wallet's are sealed)
+  const hideDetails = lock.on && !lock.unlocked;
 
   const refreshCount = useCallback(() => {
     idbCount().then(setCount).catch(() => setCount(0));
@@ -113,17 +117,22 @@ export function CacheSettingsPanel() {
         <div className="mt-2">
           <span className="text-xs text-muted">{t("settings.savedWallets", { defaultValue: "Saved wallets" })}</span>
           <ul className="mt-1 space-y-0.5" data-testid="saved-wallets">
-            {wallets.map((w) => (
+            {wallets.map((w) => {
+              const bm = bookmarkFor(w.key);
+              // A sealed record's meta has neither: the bookmark's vault entry tells once unlocked
+              const d = bm ? walletDisplay(bm) : null;
+              const details = hideDetails ? [] : [w.scriptType ?? d?.scriptType, w.backend?.split("@")[0] ?? d?.network];
+              return (
               <li key={w.key} className="flex items-center gap-2 text-[11px] text-muted">
                 <span className="font-mono text-foreground" title={t("settings.savedWalletId", { defaultValue: "Wallet ID (a hash, not the key)" })}>{w.key.slice(0, 8)}</span>
-                {bookmarkFor(w.key) && (
+                {bm && (
                   <span className="inline-flex items-center gap-0.5 text-bitcoin" title={t("settings.bookmarked", { defaultValue: "Bookmarked" })}>
                     <Star size={10} className="fill-bitcoin" aria-label={t("settings.bookmarked", { defaultValue: "Bookmarked" })} />
-                    {bookmarkFor(w.key)?.label}
+                    {d?.name}
                   </span>
                 )}
                 <span className="flex-1 min-w-0 truncate">
-                  {w.scriptType} · {w.backend.split("@")[0]} · {formatTimeAgo(Math.floor(w.scannedAt / 1000), i18n.language)} · {formatSize(w.size)}
+                  {[...details, formatTimeAgo(Math.floor(w.scannedAt / 1000), i18n.language), formatSize(w.size)].filter(Boolean).join(" · ")}
                 </span>
                 {confirmForget === w.key ? (
                   <span role="group" aria-label={t("wallet.saved.forget", { defaultValue: "Forget this wallet" })} className="inline-flex items-center gap-2 shrink-0">
@@ -151,7 +160,8 @@ export function CacheSettingsPanel() {
                   </button>
                 )}
               </li>
-            ))}
+              );
+            })}
           </ul>
         </div>
       )}

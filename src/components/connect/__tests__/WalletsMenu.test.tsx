@@ -87,6 +87,7 @@ describe("WalletsMenu", () => {
     // Cancel goes back to the count row, the menu stays open
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByText("2 locked wallets")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Unlock" }));
     fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
     fireEvent.change(screen.getByTestId("unlock-wallets-password"), { target: { value: "correct horse" } });
     fireEvent.click(screen.getByTestId("unlock-wallets-submit"));
@@ -94,6 +95,8 @@ describe("WalletsMenu", () => {
     expect(cold.textContent).toContain("p2wpkh · mainnet");
     expect(screen.getByRole("button", { name: /Spending/ }).textContent).toContain("p2tr · testnet4");
     await waitFor(() => expect(screen.queryByText("2 locked wallets")).toBeNull());
+    // Focus on the first wallet row (the newest, Spending)
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Spending/ }));
   });
 
   it("picking one hands its input to the scanner", () => {

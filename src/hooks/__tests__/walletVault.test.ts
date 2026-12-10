@@ -16,7 +16,7 @@ import { walletId, walletKey as psbtWalletKey } from "@/lib/wallet/psbt-builder"
 import { addr } from "@/lib/wallet/__tests__/fake-chain";
 import {
   disableLock, enableLock, forgetLockedWallets, isUnlocked, lockNow, resolveBookmarkInput, saveWalletBookmark, sealPassPending, snapshotDek, unlock, updateVaultEntry, vaultEntry,
-  vaultStore,
+  vaultStore, walletBookmarkName, walletDisplay,
 } from "../walletVault";
 import { buildBackup, restoreBackup } from "../backup";
 
@@ -43,6 +43,20 @@ beforeEach(() => {
 });
 
 describe("wallet key lock", () => {
+  it("walletDisplay and walletBookmarkName: nothing of a locked wallet while locked, its vault entry once unlocked", async () => {
+    bookmarkStore.set([wallet(), tx]);
+    expect(walletBookmarkName(bookmarkStore.getSnapshot(), ZPUB)).toBe("Savings");
+    expect(await enableLock(PW)).toBe(true);
+    lockNow();
+    const [w] = bookmarkStore.getSnapshot().filter((b) => b.type === "wallet");
+    expect(walletDisplay(w!)).toEqual({ name: null, scriptType: null, network: null });
+    expect(walletBookmarkName(bookmarkStore.getSnapshot(), ZPUB)).toBe("");
+    await unlock(PW);
+    expect(walletDisplay(w!)).toEqual({ name: "Savings", scriptType: "p2wpkh", network: "mainnet" });
+    expect(walletBookmarkName(bookmarkStore.getSnapshot(), ZPUB)).toBe("Savings");
+    expect(walletBookmarkName(bookmarkStore.getSnapshot(), TXID)).toBeUndefined();
+  });
+
   it("enable: localStorage holds no raw key, only a placeholder distinct from walletKey", async () => {
     bookmarkStore.set([wallet(), tx]);
     expect(await enableLock(PW)).toBe(true);

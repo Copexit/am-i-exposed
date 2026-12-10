@@ -27,11 +27,20 @@ export function WalletsMenu({ compact = false, onNavigate }: { compact?: boolean
   const [unlocking, setUnlocking] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const unlockRef = useRef<HTMLButtonElement>(null);
+  /** Where focus goes once the prompt closes: back to Unlock (Cancel) or to the first row (unlocked) */
+  const refocus = useRef<"unlock" | "row" | null>(null);
   const all = bookmarks.filter((b) => b.type === "wallet");
   // While locked, locked wallets are one count row: nothing about each shows until unlocked
   const hidden = lock.on && !lock.unlocked ? all.filter((b) => b.locked === true).length : 0;
   const wallets = hidden ? all.filter((b) => b.locked !== true) : all;
   const label = t("connect.menu.label", { defaultValue: "Wallets" });
+
+  useEffect(() => {
+    if (!refocus.current) return;
+    (refocus.current === "unlock" ? unlockRef.current : ref.current?.querySelector<HTMLElement>("ul button"))?.focus();
+    refocus.current = null;
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -80,12 +89,15 @@ export function WalletsMenu({ compact = false, onNavigate }: { compact?: boolean
           {hidden > 0 && (
             <li>
               {unlocking ? (
-                <UnlockWalletsPrompt onUnlocked={() => setUnlocking(false)} onCancel={() => setUnlocking(false)} />
+                <UnlockWalletsPrompt
+                  onUnlocked={() => { refocus.current = "row"; setUnlocking(false); }}
+                  onCancel={() => { refocus.current = "unlock"; setUnlocking(false); }}
+                />
               ) : (
                 <div className="flex items-center gap-2 pl-3 min-h-[44px] text-[13px]">
                   <Lock size={13} className="text-bitcoin shrink-0" aria-hidden="true" />
                   <span className="flex-1 text-foreground">{t("connect.menu.lockedCount", { count: hidden, defaultValue: "{{count}} locked wallets" })}</span>
-                  <button type="button" onClick={() => setUnlocking(true)} className={`rounded-lg px-3 min-h-[44px] text-bitcoin hover:text-bitcoin-hover font-medium cursor-pointer ${FOCUS}`}>
+                  <button ref={unlockRef} type="button" onClick={() => setUnlocking(true)} className={`rounded-lg px-3 min-h-[44px] text-bitcoin hover:text-bitcoin-hover font-medium cursor-pointer ${FOCUS}`}>
                     {t("walletLock.unlock", { defaultValue: "Unlock" })}
                   </button>
                 </div>

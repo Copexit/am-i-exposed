@@ -57,7 +57,8 @@ export const BookmarkList = memo(function BookmarkList({
             className="inline-flex items-center gap-2 cursor-pointer min-w-0"
           >
             {bm.type === "wallet" && (bm.locked
-              ? <Lock size={12} className="text-bitcoin shrink-0" aria-label={t("walletLock.lockedWallet", { defaultValue: "Locked wallet" })} />
+              // No name: the text beside it already says "Locked wallet"
+              ? <Lock size={12} className="text-bitcoin shrink-0" aria-hidden={d.name ? undefined : true} aria-label={d.name ? t("walletLock.lockedWallet", { defaultValue: "Locked wallet" }) : undefined} />
               : <Lock size={12} className="text-muted shrink-0" aria-label={t("history.walletBookmark", { defaultValue: "Wallet" })} />)}
             <span className={`font-bold ${gradeColor(bm.grade)}`}>
               {bm.grade}
