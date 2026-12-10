@@ -24,6 +24,33 @@ describe("connectionGrade", () => {
     expect(connectionGrade(ctx)).toMatchObject({ row, severity });
   });
 
+  it("app custom server on mempool.space or its onion is public", () => {
+    const onion = "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api";
+    expect(connectionGrade(app({ server: "mempool", url: "https://mempool.space/api" }))).toMatchObject({ row: "app-public", severity: "high" });
+    expect(connectionGrade(app({ server: "mempool", url: "https://a.mempool.space/api", route: "builtin" }))).toMatchObject({ row: "app-tor" });
+    expect(connectionGrade(app({ server: "mempool", url: onion, route: "direct" }))).toMatchObject({ row: "app-public" });
+    expect(connectionGrade(app({ server: "mempool", url: onion, route: "builtin" }))).toMatchObject({ row: "app-tor" });
+    expect(connectionGrade(app({ server: "mempool", url: "https://my-vps.example.org/api" }))).toMatchObject({ row: "app-own" });
+  });
+
+  it("app external Tor route is app-tor", () => {
+    expect(connectionGrade(app({ route: "external", proxy: "socks5://127.0.0.1:9050" })).row).toBe("app-tor");
+  });
+
+  it("a custom URL beats Umbrel, as in resolveNetworkConfig", () => {
+    expect(connectionGrade(web({ isUmbrel: true, customApiUrl: "https://mempool.space/api" })).row).toBe("hosted-public");
+    expect(connectionGrade(web({ isUmbrel: true, customApiUrl: "http://192.168.1.5/api" })).row).toBe("hosted-own");
+  });
+
+  it("public-hostname custom URL is hosted-public", () => {
+    expect(connectionGrade(web({ customApiUrl: "https://mempool.example.org/api" })).row).toBe("hosted-public");
+  });
+
+  it("checking resolves to tor-public on an onion page or mempool onion", () => {
+    expect(connectionGrade(web({ tor: "checking", onionPage: true })).row).toBe("tor-public");
+    expect(connectionGrade(web({ tor: "checking", customApiUrl: "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api" })).row).toBe("tor-public");
+  });
+
   it("mempool.space onion as custom URL is tor-public", () => {
     const g = connectionGrade(web({ customApiUrl: "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api" }));
     expect(g).toMatchObject({ row: "tor-public", severity: "medium" });

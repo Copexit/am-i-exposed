@@ -1,5 +1,5 @@
 import { backendClass, isPublicOnion } from "@/lib/api/backend-class";
-import type { Setup } from "@/lib/native-backend";
+import { hostOf, type Setup } from "@/lib/native-backend";
 
 export type ConnectionRow = "hosted-public" | "tor-public" | "hosted-own" | "self-hosted" | "app-public" | "app-tor" | "app-own";
 
@@ -17,15 +17,25 @@ const SEVERITY: Record<ConnectionRow, "high" | "medium" | "good"> = {
   "hosted-own": "good", "self-hosted": "good", "app-own": "good",
 };
 
+function isMempoolSpace(url: string): boolean {
+  const h = hostOf(url);
+  return h === "mempool.space" || h.endsWith(".mempool.space");
+}
+
 export function connectionGrade(ctx: ConnectionCtx): ConnectionGrade {
   let row: ConnectionRow;
   if (ctx.app) {
     const { server, route } = ctx.setup;
-    row = server !== "public" ? "app-own" : route === "direct" ? "app-public" : "app-tor";
+    // readSetup gives any custom URL server "mempool", so mempool.space itself (or its onion) is still public.
+    // Any other host stays own: it could be the user's VPS, and the UI names the host.
+    const publicHost = server === "public" || (server === "mempool" && (isMempoolSpace(ctx.setup.url) || isPublicOnion(ctx.setup.url)));
+    row = !publicHost ? "app-own" : route === "direct" ? "app-public" : "app-tor";
     return { row, severity: SEVERITY[row], electrum: server === "electrum" };
   }
-  if (ctx.isUmbrel) row = "self-hosted";
-  else if (backendClass(ctx) === "self-hosted") row = "hosted-own";
+  // Same priority as resolveNetworkConfig: a custom URL beats Umbrel.
+  // Any .onion other than mempool.space's counts as own (cannot be enumerated).
+  if (ctx.customApiUrl ? backendClass({ isUmbrel: false, customApiUrl: ctx.customApiUrl }) === "self-hosted" : ctx.isUmbrel)
+    row = ctx.customApiUrl ? "hosted-own" : "self-hosted";
   else if (ctx.onionPage || ctx.tor === true || (ctx.customApiUrl && isPublicOnion(ctx.customApiUrl))) row = "tor-public";
   else if (ctx.tor === "checking") return { row: "checking", severity: null };
   else row = "hosted-public";
