@@ -143,3 +143,28 @@ describe("UnlockWalletsPrompt passkey", () => {
     await waitFor(() => expect(onUnlocked).toHaveBeenCalledTimes(1));
   });
 });
+
+describe("WalletLockSettings idle row and copy", () => {
+  it("every idle action is 44 px tall, locked and unlocked", () => {
+    for (const state of [{ on: true, unlocked: false }, { on: true, unlocked: true }, { on: false, unlocked: false }]) {
+      Object.assign(lock, state);
+      render(<WalletLockSettings />);
+      const buttons = screen.getAllByRole("button");
+      expect(buttons.length).toBeGreaterThan(0);
+      for (const b of buttons) expect(b.className).toContain("min-h-[44px]");
+      cleanup();
+    }
+  });
+
+  it("the status names everything the lock covers, and turning it on states the in-memory caveat", () => {
+    Object.assign(lock, { on: true, unlocked: false });
+    render(<WalletLockSettings />);
+    expect(screen.getByTestId("wallet-lock-status").textContent).toContain("saved scans");
+    cleanup();
+    Object.assign(lock, { on: false, unlocked: false });
+    render(<WalletLockSettings />);
+    expect(screen.getByTestId("wallet-lock-status").textContent).toContain("saved scans");
+    fireEvent.click(screen.getByTestId("wallet-lock-enable"));
+    expect(screen.getByText(/cannot be copied out, but code running on this page can still use it/)).toBeTruthy();
+  });
+});

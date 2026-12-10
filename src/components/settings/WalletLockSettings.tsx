@@ -25,7 +25,7 @@ type Mode = "idle" | "enable" | "unlock" | "disable" | "forgot" | "passkey";
 /** Storage events: another tab finishing (or leaving) a sealing pass updates the note here */
 const subscribeStorage = (cb: () => void) => { window.addEventListener("storage", cb); return () => window.removeEventListener("storage", cb); };
 
-/** "Lock saved wallet keys with a password": turn on/off, unlock, lock now, forgot password, passkeys (web). */
+/** "Lock saved wallets with a password": turn on/off, unlock, lock now, forgot password, passkeys (web). */
 export function WalletLockSettings() {
   const { t, i18n } = useTranslation();
   const id = useId();
@@ -71,8 +71,7 @@ export function WalletLockSettings() {
 
   const tooShort = pw.length < MIN_PASSWORD_LENGTH;
   const mismatch = pw2.length > 0 && pw !== pw2;
-  const btn = "text-[11px] min-h-[32px] px-2 rounded-lg border border-card-border hover:border-muted/50 text-muted hover:text-foreground transition-colors cursor-pointer";
-  const btn44 = btn.replace("min-h-[32px]", "min-h-[44px]");
+  const btn = "text-[11px] min-h-[44px] px-2 rounded-lg border border-card-border hover:border-muted/50 text-muted hover:text-foreground transition-colors cursor-pointer";
   const formBox = "rounded-lg border border-card-border bg-surface-elevated p-3 space-y-2 text-xs";
   const actions = (submitLabel: string, disabled: boolean, danger = false) => (
     <div className="flex justify-end gap-3">
@@ -95,6 +94,7 @@ export function WalletLockSettings() {
   const passkeyScope = <p className="text-muted leading-relaxed">{t("walletLock.passkeyScope", { defaultValue: "A passkey unlocks the same encrypted data as the password. It does not make the unlocked wallet safer: while unlocked, code running on this page can use the key." })}</p>;
   const notes = (
     <ul className="space-y-1 text-muted list-disc pl-4 leading-relaxed">
+      <li>{t("connect.storage.encryptedNote", { defaultValue: "Encrypted with your password. While unlocked, the key stays in this tab's memory and cannot be copied out, but code running on this page can still use it. Reloading the page locks it again." })}</li>
       <li>{t("walletLock.noRecovery", { defaultValue: "The password cannot be recovered. Without it, locked wallet bookmarks can only be deleted." })}</li>
       <li>{t("walletLock.scope", { defaultValue: "The lock protects the keys from anyone reading this browser's storage. It does not protect against malware on this device." })}</li>
     </ul>
@@ -104,14 +104,14 @@ export function WalletLockSettings() {
     <div className="border-t border-card-border pt-3 space-y-2" data-testid="wallet-lock-settings">
       <p className="flex items-center gap-1.5 text-sm text-foreground">
         {on ? <Lock size={12} className="text-bitcoin" aria-hidden="true" /> : <LockOpen size={12} aria-hidden="true" />}
-        {t("walletLock.title", { defaultValue: "Lock saved wallet keys with a password" })}
+        {t("walletLock.title", { defaultValue: "Lock saved wallets with a password" })}
       </p>
       <p className="text-[11px] text-muted/70" data-testid="wallet-lock-status">
         {!on
-          ? t("walletLock.statusOff", { defaultValue: "Off: the keys (xpubs) of wallet bookmarks are stored unencrypted in this browser." })
+          ? t("walletLock.statusOff", { defaultValue: "Off: wallet bookmarks (keys, names, fingerprints) and their saved scans are stored unencrypted in this browser." })
           : unlocked
             ? t("walletLock.statusUnlocked", { defaultValue: "On, unlocked in this tab until a reload or \"Lock now\"." })
-            : t("walletLock.statusLocked", { defaultValue: "On: wallet bookmark keys are encrypted. The password is asked before a locked wallet opens." })}
+            : t("walletLock.statusLocked", { defaultValue: "On: the keys, names, fingerprints, signer answers and saved scans of wallet bookmarks are encrypted. The password is asked before a locked wallet opens." })}
         {on && plainCount > 0 && ` ${t("walletLock.notLocked", { count: plainCount, defaultValue: "{{count}} wallet bookmarks are not locked yet. Unlock to lock them." })}`}
       </p>
       {on && !busy && pending && (
@@ -132,7 +132,7 @@ export function WalletLockSettings() {
           {on && unlocked && <button type="button" className={btn} onClick={lockNow} data-testid="wallet-lock-now">{t("walletLock.lockNow", { defaultValue: "Lock now" })}</button>}
           {on && <button type="button" className={btn} onClick={() => go("disable")}>{t("walletLock.turnOff", { defaultValue: "Turn off" })}</button>}
           {on && !unlocked && <button type="button" className={`${btn} hover:text-severity-critical`} onClick={() => go("forgot")}>{t("walletLock.forgot", { defaultValue: "Forgot password" })}</button>}
-          {on && unlocked && canPasskey && <button type="button" className={btn44} onClick={() => go("passkey")} data-testid="wallet-lock-add-passkey">{t("walletLock.addPasskey", { defaultValue: "Add a passkey" })}</button>}
+          {on && unlocked && canPasskey && <button type="button" className={btn} onClick={() => go("passkey")} data-testid="wallet-lock-add-passkey">{t("walletLock.addPasskey", { defaultValue: "Add a passkey" })}</button>}
         </div>
       )}
 
@@ -149,7 +149,7 @@ export function WalletLockSettings() {
                   <span className="text-foreground">{k.label} <span className="text-muted">· {date}</span></span>
                   {/* The wrap is rewritten under the data key, so only while unlocked */}
                   {unlocked && (
-                    <button type="button" className={btn44} disabled={busy} onClick={() => void run(async () => (await removePasskey(k.credId)) === "ok")}
+                    <button type="button" className={btn} disabled={busy} onClick={() => void run(async () => (await removePasskey(k.credId)) === "ok")}
                       aria-label={t("walletLock.removePasskeyAria", { label: k.label, date, defaultValue: "Remove {{label}}, added {{date}}" })}>
                       {t("walletLock.removePasskey", { defaultValue: "Remove" })}
                     </button>
@@ -166,7 +166,7 @@ export function WalletLockSettings() {
       {mode === "unlock" && <UnlockWalletsPrompt onUnlocked={() => go("idle")} onCancel={() => go("idle")} />}
 
       {mode === "enable" && (
-        <form className={formBox} aria-label={t("walletLock.title", { defaultValue: "Lock saved wallet keys with a password" })} aria-busy={busy}
+        <form className={formBox} aria-label={t("walletLock.title", { defaultValue: "Lock saved wallets with a password" })} aria-busy={busy}
           onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.stopPropagation(); go("idle"); } }}
           onSubmit={(e) => {
             e.preventDefault();
