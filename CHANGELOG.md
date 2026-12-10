@@ -7,6 +7,10 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ## [Unreleased]
 
+### Changed
+
+- **The watch-only wallet is named where people meet am-i.exposed.** The scan field placeholders name xpub (and descriptor), the file and QR buttons say they take wallet exports, How it works says an xpub or hardware wallet export opens as a watch-only wallet, four new FAQ entries (what it does, what leaves the device, which hardware wallets work, spending safety on the hosted site vs the apps and self-hosting), a Watch-only Wallet glossary entry, metadata and JSON-LD that say "Bitcoin privacy scanner and watch-only wallet", and a README section listing what the wallet does today.
+
 ## [0.46.0] - 2026-12-10
 
 ### Added
