@@ -59,6 +59,10 @@ describe("answerChecks", () => {
     expect(outpointHash("x:0")).toBe(bytesToHex(sha256(new TextEncoder().encode("x:0"))));
   });
 
+  it("outpointHash lowercases: the same coin in another case hits the same mark", () => {
+    expect(outpointHash(`${"AB".repeat(32)}:1`)).toBe(outpointHash(`${"ab".repeat(32)}:1`));
+  });
+
   it("reuses a cached seen answer without asking the seen set", async () => {
     const isSeen = vi.fn(async () => true);
     const a = await answerChecks(original([{ outpoint: `${T(4)}:0`, scriptHex: FOREIGN }], [script(0)]), { infos: [info(0)], utxos: new Set() }, isSeen, [false]);

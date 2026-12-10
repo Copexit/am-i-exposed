@@ -1,6 +1,9 @@
 /**
  * The receiver's answers to the BIP78 checklist about a sender's Original (spec section 3).
  * Fail closed: an error never answers "not owned" or "not seen"; it fails the check.
+ * Local only: prevouts come from the Original's own UTXO data (never looked up), and only
+ * P2WPKH, P2SH-P2WPKH and P2TR key-path signatures are verified; other script types are left
+ * to the network at broadcast.
  */
 import * as btc from "@scure/btc-signer";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -10,9 +13,12 @@ import { bytesToHex } from "@/lib/bitcoin/hex";
 import { verifyRecipientInputs } from "../psbt";
 import type { CheckAnswers, OriginalInfo } from "./types";
 
-/** Hex SHA-256 of "txid:vout": the seen set's key, so it cannot be read back as a list of coins. */
+/**
+ * Hex SHA-256 of "txid:vout": the seen set's key, so it cannot be read back as a list of coins.
+ * Lowercased first: the same coin written in another case must hit the same mark (else a replay passes).
+ */
 export function outpointHash(outpoint: string): string {
-  return bytesToHex(sha256(new TextEncoder().encode(outpoint)));
+  return bytesToHex(sha256(new TextEncoder().encode(outpoint.toLowerCase())));
 }
 
 /**
