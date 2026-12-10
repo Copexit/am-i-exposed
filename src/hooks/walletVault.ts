@@ -30,8 +30,8 @@ import { PasskeyError, createPasskeyWrap, signalUnknownPasskey, unwrapWithPasske
 import type { DataKey } from "@/lib/crypto/envelope";
 import { storage } from "@/lib/platform";
 import { parseXpub, type ScriptType } from "@/lib/bitcoin/descriptor";
-import { FINGERPRINT_PREFIX, fingerprintStorageKey, primeAccountPath, primeFingerprint } from "@/lib/wallet/fingerprint-memory";
-import { SIGNER_DEVICES, SIGNER_PREFIX, primeSigner, storeSignerMemory } from "@/lib/payjoin/signer";
+import { FINGERPRINT_PREFIX, clearFingerprintMemory, fingerprintStorageKey, primeAccountPath, primeFingerprint } from "@/lib/wallet/fingerprint-memory";
+import { SIGNER_DEVICES, SIGNER_PREFIX, clearSignerMemory, primeSigner, storeSignerMemory } from "@/lib/payjoin/signer";
 import { isFingerprint, walletId, walletKey } from "@/lib/wallet/psbt-builder";
 import { forgetSealedSnapshots, openSealedSnapshots, sealClearSnapshots, type RecordImport } from "@/lib/wallet/saved-wallets";
 
@@ -63,7 +63,14 @@ const current = (): Unlocked | null => {
 let lockGen = 0;
 
 export const isUnlocked = () => current() !== null;
-export const lockNow = () => { lockGen++; sessionWallets.clear(); setMem(null); };
+/** Counts as locked: the vault's fingerprints, paths and signer answers leave memory too. */
+export const lockNow = () => { lockGen++; sessionWallets.clear(); clearFingerprintMemory(); clearSignerMemory(); setMem(null); };
+
+/** The vault goes (lock off, Forgot password, adoption undone): its passkeys are signalled as unknown first. */
+function removeVault(): void {
+  for (const p of passkeys()) void signalUnknownPasskey(p.credId);
+  vaultStore.remove();
+}
 
 /** The key to scan for a bookmark, or null while its wallet is locked. Never returns a placeholder. */
 export function resolveBookmarkInput(b: Bookmark): string | null {
@@ -442,7 +449,7 @@ export async function disableLock(password: string): Promise<boolean> {
         if (!cur || e.savedAt > cur.savedAt) byInput.set(e.input, e);
       }
       if (!bookmarkStore.set([...byInput.values()].sort((a, b) => b.savedAt - a.savedAt))) return await refuse();
-      vaultStore.remove();
+      removeVault();
       setMem(null);
       // The lock is off now: every signer answer in memory (vault entries, bare xpubs) is stored
       storeSignerMemory();
@@ -467,7 +474,9 @@ export async function forgetLockedWallets(): Promise<void> {
   const list = bookmarkStore.getSnapshot();
   forgetWalletFingerprints(list.filter((b) => b.locked === true));
   bookmarkStore.set(list.filter((b) => b.locked !== true));
-  vaultStore.remove();
+  removeVault();
+  clearFingerprintMemory();
+  clearSignerMemory();
   setMem(null);
   storage.removeItem(PASS_KEY);
   await forgetSealedSnapshots().catch(() => {});
@@ -585,7 +594,7 @@ export async function prepareWalletImport(items: unknown[], fileVault?: StoredVa
  */
 export async function undoAdoption(vault: StoredVault): Promise<void> {
   if (vaultRaw() !== rawOf(vault)) return; // changed since (another tab): left as is
-  vaultStore.remove();
+  removeVault();
   setMem(null);
   try { storage.removeItem(PASS_KEY); } catch { /* nothing to seal without a vault */ }
   await forgetSealedSnapshots().catch(() => {});

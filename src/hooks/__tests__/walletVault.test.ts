@@ -11,13 +11,13 @@ import { walletKey, type WalletSnapshot } from "@/lib/wallet/saved-wallets";
 import { parseXpub } from "@/lib/bitcoin/descriptor";
 import { WrongPasswordError } from "@/lib/crypto/envelope";
 import { storage } from "@/lib/platform";
-import { fingerprintStorageKey, storeFingerprint } from "@/lib/wallet/fingerprint-memory";
-import { getSigner, setSigner } from "@/lib/payjoin/signer";
+import { fingerprintStorageKey, primeAccountPath, primeFingerprint, sessionAccountPath, storedFingerprint, storeFingerprint } from "@/lib/wallet/fingerprint-memory";
+import { getSigner, primeSigner, setSigner } from "@/lib/payjoin/signer";
 import { walletId, walletKey as psbtWalletKey } from "@/lib/wallet/psbt-builder";
 import { addr } from "@/lib/wallet/__tests__/fake-chain";
 import {
   addPasskey, disableLock, enableLock, forgetLockedWallets, isUnlocked, lockNow, passkeys, removePasskey, resolveBookmarkInput, saveWalletBookmark, sealPassPending, snapshotDek,
-  unlock, unlockWithPasskey, updateVaultEntry, vaultEntry, vaultStore, walletBookmarkName, walletDisplay,
+  undoAdoption, unlock, unlockWithPasskey, updateVaultEntry, vaultEntry, vaultStore, walletBookmarkName, walletDisplay,
 } from "../walletVault";
 import { buildBackup, restoreBackup } from "../backup";
 
@@ -73,6 +73,22 @@ beforeEach(() => {
 });
 
 describe("wallet key lock", () => {
+  it("Lock now and Forgot password drop the fingerprints, paths and signer answers held in memory", async () => {
+    const id = walletId(psbtWalletKey(ZPUB, "p2wpkh"));
+    for (const forget of [lockNow, () => void forgetLockedWallets()]) {
+      await enableLock(PW);
+      primeFingerprint(ZPUB, "deadbeef");
+      primeAccountPath(ZPUB, "m/84'/0'/1'");
+      primeSigner(id, "trezor");
+      forget();
+      expect(storedFingerprint(ZPUB)).toBeNull();
+      expect(sessionAccountPath(ZPUB)).toBeNull();
+      expect(getSigner(id)).toBeNull();
+      vaultStore.remove();
+      lockNow();
+    }
+  });
+
   it("walletDisplay and walletBookmarkName: nothing of a locked wallet while locked, its vault entry once unlocked", async () => {
     bookmarkStore.set([wallet(), tx]);
     expect(walletBookmarkName(bookmarkStore.getSnapshot(), ZPUB)).toBe("Savings");
@@ -634,6 +650,28 @@ describe("wallet key lock", () => {
       const [a] = passkeys();
       expect(signalUnknownPasskey).not.toHaveBeenCalled();
       expect(await removePasskey(a!.credId)).toBe("ok");
+      expect(signalUnknownPasskey).toHaveBeenCalledWith(a!.credId);
+    });
+
+    it("turning the lock off, Forgot password and undoing an adoption signal every passkey as unknown", async () => {
+      await enableLock(PW);
+      expect(await addPasskey(PW, "A")).toBe("ok");
+      let [a] = passkeys();
+      expect(await disableLock(PW)).toBe(true);
+      expect(signalUnknownPasskey).toHaveBeenCalledWith(a!.credId);
+
+      vi.mocked(signalUnknownPasskey).mockClear();
+      await enableLock(PW);
+      expect(await addPasskey(PW, "B")).toBe("ok");
+      [a] = passkeys();
+      await forgetLockedWallets();
+      expect(signalUnknownPasskey).toHaveBeenCalledWith(a!.credId);
+
+      vi.mocked(signalUnknownPasskey).mockClear();
+      await enableLock(PW);
+      expect(await addPasskey(PW, "C")).toBe("ok");
+      [a] = passkeys();
+      await undoAdoption(vaultStore.getSnapshot()!);
       expect(signalUnknownPasskey).toHaveBeenCalledWith(a!.credId);
     });
 
