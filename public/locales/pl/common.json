@@ -4012,6 +4012,7 @@
   "backup.settingsReload": "Odśwież stronę, aby zastosować przywrócone ustawienia.",
   "backup.useCustomApi": "Użyj własnego serwera: {{host}}",
   "backup.restoreFailed": "Przywracanie nie powiodło się. Spróbuj ponownie.",
+  "walletLock.clearCache": "Wyczyść też pamięć podręczną odpowiedzi",
   "walletLock.title": "Zablokuj hasłem klucze zapisanych portfeli",
   "walletLock.statusOff": "Wyłączona: klucze (xpub) zakładek portfeli są przechowywane w tej przeglądarce bez szyfrowania.",
   "walletLock.statusLocked": "Włączona: klucze zakładek portfeli są zaszyfrowane. Przed otwarciem zablokowanego portfela wymagane jest hasło.",

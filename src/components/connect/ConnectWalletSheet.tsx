@@ -9,9 +9,7 @@ import { useModal } from "@/components/native/top-modal";
 import { useNetwork } from "@/context/NetworkContext";
 import { deviceById, type DeviceSpec } from "@/lib/connect/devices";
 import { connectReducer, initialConnect, type ConnectState } from "@/lib/connect/state";
-import { setSigner } from "@/lib/payjoin/signer";
-import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
-import { rememberFingerprint } from "@/components/wallet/sign/build";
+import { rememberFingerprint, rememberSigner } from "@/components/wallet/sign/build";
 import type { WalletPayloadResult } from "@/lib/connect/payload";
 import type { WalletScanOptions } from "@/hooks/useScanner";
 import { ConfirmStep } from "./ConfirmStep";
@@ -36,7 +34,7 @@ export interface ConnectWalletSheetProps {
 export function commitConnectChoices(s: ConnectState, spec: DeviceSpec | null): void {
   if (!s.payload || !s.parsed) return;
   if (s.fingerprint && !s.parsed.fingerprint) rememberFingerprint(s.payload, s.fingerprint);
-  if (spec?.signer) setSigner(walletId(walletKey(s.payload, s.parsed.scriptType)), spec.signer);
+  if (spec?.signer) rememberSigner(s.payload, s.parsed.scriptType, spec.signer);
 }
 
 /** Guided watch-only import: pick a device, follow its export steps, hand over the payload. */

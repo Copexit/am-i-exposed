@@ -262,7 +262,8 @@ export function useWalletAnalysis() {
         }
 
         // Session only, or wallet lock on (responses would sit unsealed in the cache): no response cache
-        const api = createApiClient(cfg, controller.signal, { fresh: !persist || isLockOn() });
+        // The lock asked per request: turned on mid-scan (any tab), no response lands in the clear cache
+        const api = createApiClient(cfg, controller.signal, { fresh: !persist, skipCache: isLockOn });
         const backend = cfg.mempoolBaseUrl;
         found ??= await findSaved(backend);
         if (controller.signal.aborted) return;

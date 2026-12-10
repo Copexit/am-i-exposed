@@ -362,6 +362,8 @@ export async function saveSnapshot(
       if (epoch !== undefined && epoch !== savedEpoch(key)) { stale = true; return; }
       // The lock turned on while this clear save was being prepared: it is not written
       if (!dek && lockedOut(null)) { stale = true; return; }
+      // The lock turned off meanwhile: a record sealed with its data key would never open again
+      if (dek && !isLockOn()) { stale = true; return; }
       for (const k of evict) { tx.objectStore("meta").delete(k); tx.objectStore("data").delete(k); }
       tx.objectStore("meta").put(meta);
       tx.objectStore("data").put({ key, json });
@@ -508,6 +510,8 @@ export async function forgetSealedSnapshots(): Promise<void> {
   const rows = await run<{ key: string; json: string }[]>(["data"], "readonly", tx => tx.objectStore("data").getAll());
   const sealed = rows.filter(r => isSealedJson(r.json)).map(r => r.key);
   if (sealed.length === 0) return;
+  // Other tabs (and a scan running here) learn the wallets are gone
+  for (const key of sealed) announce({ type: "forget", key });
   await run(["meta", "data"], "readwrite", tx => {
     for (const k of sealed) { tx.objectStore("meta").delete(k); tx.objectStore("data").delete(k); }
   });

@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { idbCount, idbClear } from "@/lib/api/idb-cache";
 import { useAnalysisSettings } from "@/hooks/useAnalysisSettings";
-import { clearSavedWallets, forgetWallet, listSavedWallets, type SavedWalletMeta } from "@/lib/wallet/saved-wallets";
+import { clearSavedWallets, forgetWallet, listSavedWallets, onSavedWalletsChanged, type SavedWalletMeta } from "@/lib/wallet/saved-wallets";
 import { formatSize, formatTimeAgo } from "@/lib/format";
 import { useBookmarks } from "@/hooks/useBookmarks";
 
@@ -28,6 +28,8 @@ export function CacheSettingsPanel() {
 
   useEffect(() => {
     refreshCount();
+    // A forget or clear here or in another tab (the wallet lock's "Forgot password" too)
+    return onSavedWalletsChanged(() => refreshCount());
   }, [refreshCount]);
 
   const handleClear = async () => {

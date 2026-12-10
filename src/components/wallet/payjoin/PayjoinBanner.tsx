@@ -7,6 +7,7 @@ import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import type { PaymentRequest } from "@/lib/payjoin/bip21";
 import type { ParsedUri, PjInfo } from "@/lib/payjoin/types";
 import { getSigner, setSigner, signerSupport, type SignerDevice } from "@/lib/payjoin/signer";
+import { rememberSigner } from "@/components/wallet/sign/build";
 import { SignerQuestion, useSignerName } from "./SignerQuestion";
 
 export type PayjoinReason = "v1" | "expired" | "p2pkh" | "signer" | "used" | "store" | "invalid";
@@ -47,11 +48,13 @@ async function checkUri(uri: string): Promise<UriCheck> {
  * Payment mode for the entered request (spec sections 3 and 4). The engine loads only
  * once a request with `pj` is entered in a wallet that can use it.
  */
-export function usePayjoinMode({ request, walletType, walletId, mailboxKey }: {
+export function usePayjoinMode({ request, walletType, walletId, query, mailboxKey }: {
   request: PaymentRequest | null;
   walletType: ScriptType;
   /** null: Payjoin is not offered here (no single-sig wallet to build with, or nowhere to hand it over) */
   walletId: string | null;
+  /** The wallet as scanned: the signer answer also goes into its vault entry while the wallet lock is on */
+  query?: string;
   /** Changes when the open sessions' mailboxes change: the used-mailbox check runs again */
   mailboxKey: string;
 }) {
@@ -92,7 +95,8 @@ export function usePayjoinMode({ request, walletType, walletId, mailboxKey }: {
     editing,
     chooseSigner: (d: SignerDevice) => {
       if (walletId === null) return;
-      setSigner(walletId, d);
+      if (query) rememberSigner(query, walletType, d);
+      else setSigner(walletId, d);
       setChosen({ id: walletId, d });
       setEditing(false);
     },

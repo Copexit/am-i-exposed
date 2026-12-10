@@ -3762,6 +3762,7 @@
   "backup.settingsReload": "Recarga la página para aplicar la configuración restaurada.",
   "backup.useCustomApi": "Usar servidor personalizado: {{host}}",
   "backup.restoreFailed": "La restauración falló. Inténtalo de nuevo.",
+  "walletLock.clearCache": "Borrar también la caché de respuestas",
   "walletLock.title": "Bloquear con contraseña las claves de billeteras guardadas",
   "walletLock.statusOff": "Desactivado: las claves (xpubs) de los marcadores de billetera se guardan sin cifrar en este navegador.",
   "walletLock.statusLocked": "Activado: las claves de los marcadores de billetera están cifradas. Se pide la contraseña antes de abrir una billetera bloqueada.",

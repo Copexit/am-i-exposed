@@ -7,6 +7,7 @@ import { Lock, LockOpen } from "lucide-react";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { disableLock, enableLock, forgetLockedWallets, lockNow, useWalletLock } from "@/hooks/walletVault";
 import { WrongPasswordError } from "@/lib/crypto/envelope";
+import { idbClear } from "@/lib/api/idb-cache";
 import { UnlockWalletsPrompt } from "@/components/history/UnlockWalletsPrompt";
 import { MIN_PASSWORD_LENGTH, inputClass } from "./BackupExportDialog";
 // Inlined per module, not imported: Turbopack folds the env check here
@@ -29,6 +30,8 @@ export function WalletLockSettings() {
   const [pw2, setPw2] = useState("");
   const [error, setError] = useState<"wrong" | "failed" | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Enable: also delete the response cache (past lookups of the wallets' addresses, kept in clear) */
+  const [clearCache, setClearCache] = useState(true);
   const lockedCount = bookmarks.filter((b) => b.locked === true).length;
   const plainCount = bookmarks.filter((b) => b.type === "wallet" && b.locked !== true).length;
 
@@ -108,7 +111,15 @@ export function WalletLockSettings() {
       {mode === "enable" && (
         <form className={formBox} aria-label={t("walletLock.title", { defaultValue: "Lock saved wallet keys with a password" })} aria-busy={busy}
           onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.stopPropagation(); go("idle"); } }}
-          onSubmit={(e) => { e.preventDefault(); if (!tooShort && pw === pw2) void run(() => enableLock(pw)); }}>
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (tooShort || pw !== pw2) return;
+            void run(async () => {
+              const ok = await enableLock(pw);
+              if (ok && clearCache) await idbClear().catch(() => {});
+              return ok;
+            });
+          }}>
           <label className="block space-y-1">
             <span className="text-muted">{t("backup.password", { defaultValue: "Password" })}</span>
             <input type="password" autoComplete="new-password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)}
@@ -124,6 +135,10 @@ export function WalletLockSettings() {
               ? t("backup.passwordMismatch", { defaultValue: "The passwords do not match." })
               : t("backup.passwordMin", { min: MIN_PASSWORD_LENGTH, defaultValue: "At least {{min}} characters" })}
           </p>
+          <label className="flex items-center gap-2 min-h-[32px] cursor-pointer">
+            <input type="checkbox" checked={clearCache} onChange={(e) => setClearCache(e.target.checked)} className="accent-bitcoin" data-testid="wallet-lock-clear-cache" />
+            <span className="text-muted">{t("walletLock.clearCache", { defaultValue: "Also clear the response cache" })}</span>
+          </label>
           {notes}
           {errorLine}
           {actions(t("walletLock.turnOn", { defaultValue: "Turn on" }), tooShort || pw !== pw2)}
@@ -147,7 +162,7 @@ export function WalletLockSettings() {
       {mode === "forgot" && (
         <form className={formBox} aria-label={t("walletLock.forgot", { defaultValue: "Forgot password" })}
           onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); go("idle"); } }}
-          onSubmit={(e) => { e.preventDefault(); forgetLockedWallets(); go("idle"); }}>
+          onSubmit={(e) => { e.preventDefault(); void forgetLockedWallets(); go("idle"); }}>
           <p className="text-foreground leading-relaxed">
             {t("walletLock.forgotConfirm", { count: lockedCount, defaultValue: "Delete the wallet lock and the {{count}} locked wallet bookmarks? Their keys cannot be recovered. Other bookmarks, saved graphs and saved wallet scans are kept." })}
           </p>

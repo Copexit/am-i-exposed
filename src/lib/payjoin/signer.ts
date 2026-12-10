@@ -3,15 +3,22 @@
  * localStorage under `ami-signer-<walletId>` (the psbt-builder reservation id, so the
  * answer follows the key, not the backend). In the apps it lives in the encrypted store
  * (platform.ts SECURE_LOCAL_PREFIXES), like the saved wallets it describes.
+ * While the wallet lock is on nothing is stored here: the answer stays in this
+ * tab's memory and (for a locked wallet) in its vault entry.
  */
 import { storage } from "@/lib/platform";
+import { isLockOn } from "@/lib/backup/wallet-vault";
 
 export const SIGNER_DEVICES = ["ledger", "coldcard", "jade", "keepkey", "keystone", "passport", "seedsigner", "software", "trezor", "bitbox02", "other"] as const;
 export type SignerDevice = (typeof SIGNER_DEVICES)[number];
 
-const key = (walletId: string) => `ami-signer-${walletId}`;
+export const SIGNER_PREFIX = "ami-signer-";
+const key = (walletId: string) => SIGNER_PREFIX + walletId;
+const memory = new Map<string, SignerDevice>();
 
 export function getSigner(walletId: string): SignerDevice | null {
+  const m = memory.get(walletId);
+  if (m) return m;
   try {
     const v = storage.getItem(key(walletId));
     return SIGNER_DEVICES.find((d) => d === v) ?? null;
@@ -20,7 +27,14 @@ export function getSigner(walletId: string): SignerDevice | null {
   }
 }
 
+/** Memory only (the vault's answers at unlock, keys moved out of storage by the lock). */
+export function primeSigner(walletId: string, d: SignerDevice): void {
+  memory.set(walletId, d);
+}
+
 export function setSigner(walletId: string, d: SignerDevice): void {
+  if (isLockOn()) return primeSigner(walletId, d);
+  memory.delete(walletId);
   try { storage.setItem(key(walletId), d); } catch { /* storage off: asked again next time */ }
 }
 

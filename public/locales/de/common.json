@@ -3756,6 +3756,7 @@
   "backup.settingsReload": "Lade die Seite neu, um die wiederhergestellten Einstellungen anzuwenden.",
   "backup.useCustomApi": "Eigenen Server verwenden: {{host}}",
   "backup.restoreFailed": "Die Wiederherstellung ist fehlgeschlagen. Versuche es erneut.",
+  "walletLock.clearCache": "Auch den Antwort-Cache leeren",
   "walletLock.title": "Gespeicherte Wallet-Schlüssel mit einem Passwort sperren",
   "walletLock.statusOff": "Aus: Die Schlüssel (xpubs) der Wallet-Lesezeichen liegen unverschlüsselt in diesem Browser.",
   "walletLock.statusLocked": "An: Die Schlüssel der Wallet-Lesezeichen sind verschlüsselt. Vor dem Öffnen einer gesperrten Wallet wird das Passwort abgefragt.",

@@ -13,6 +13,10 @@
  * Every write is a compare-and-swap: after the (async) seal, the vault and the
  * bookmarks must still be what the write was computed from, else it is redone
  * from the fresh state. No write ever stores a locked bookmark without its key.
+ *
+ * With the lock on, nothing about a locked wallet stays in clear: its name,
+ * script type, network, fingerprint and signer answer live on its vault entry,
+ * its saved scan is sealed with the data key (sealAllClearRecords).
  */
 
 import { useSyncExternalStore } from "react";
@@ -23,6 +27,12 @@ import {
   type StoredVault, type VaultEntries, type VaultEntry, type VaultV2,
 } from "@/lib/backup/wallet-vault";
 import type { DataKey } from "@/lib/crypto/envelope";
+import { storage } from "@/lib/platform";
+import { parseXpub, type ScriptType } from "@/lib/bitcoin/descriptor";
+import { FINGERPRINT_PREFIX, fingerprintStorageKey, primeFingerprint } from "@/lib/wallet/fingerprint-memory";
+import { SIGNER_DEVICES, SIGNER_PREFIX, primeSigner, setSigner, type SignerDevice } from "@/lib/payjoin/signer";
+import { isFingerprint, walletId, walletKey } from "@/lib/wallet/psbt-builder";
+import { forgetSealedSnapshots, openSealedSnapshots, sealClearSnapshots } from "@/lib/wallet/saved-wallets";
 
 export const vaultStore = createLocalStorageStore<StoredVault | null>(VAULT_KEY, null, parseVault);
 
@@ -30,7 +40,11 @@ export const vaultStore = createLocalStorageStore<StoredVault | null>(VAULT_KEY,
 interface Unlocked { dek: DataKey; vault: VaultV2; entries: VaultEntries; raw: string }
 let mem: Unlocked | null = null;
 const listeners = new Set<() => void>();
-const setMem = (m: Unlocked | null) => { mem = m; listeners.forEach((l) => l()); };
+const setMem = (m: Unlocked | null) => {
+  mem = m;
+  if (m) prime(m.entries);
+  listeners.forEach((l) => l());
+};
 const subscribeMem = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
 const rawOf = (v: StoredVault | null) => (v ? JSON.stringify(v) : "");
@@ -73,6 +87,55 @@ export function lockedPlaceholder(input: string): string | null {
   return bookmarkStore.getSnapshot().some((b) => b.locked === true && b.input === ph) ? ph : null;
 }
 
+/** The signer-answer id of an entry's wallet; null without a script type or for a key the PSBT builder does not take. */
+function signerIdOf(e: VaultEntry): string | null {
+  if (!e.scriptType) return null;
+  try {
+    return walletId(walletKey(e.input, e.scriptType as ScriptType));
+  } catch {
+    return null;
+  }
+}
+
+/** The vault's fingerprints and signer answers into session memory: rememberedFingerprint and getSigner read them as before. */
+function prime(entries: VaultEntries): void {
+  for (const e of Object.values(entries)) {
+    if (e.fingerprint) primeFingerprint(e.input, e.fingerprint);
+    const id = e.signer ? signerIdOf(e) : null;
+    if (id && e.signer) primeSigner(id, e.signer);
+  }
+}
+
+const defined = <T extends object>(o: T): Partial<T> =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+/** A locked bookmark's clear fields (name, script type, network, fingerprint) moved onto its vault entry. */
+function sealFields(b: Bookmark, e: VaultEntry): { b: Bookmark; e: VaultEntry } {
+  const { label, scriptType, network, fingerprint, ...rest } = b;
+  return { b: rest, e: { ...e, ...defined({ label, scriptType, network, fingerprint }) } };
+}
+
+/** The bookmark of an entry's wallet in clear again (lock off): key and fields back from the entry. */
+function openFields(b: Bookmark, e: VaultEntry): Bookmark {
+  let scriptType = e.scriptType ?? b.scriptType;
+  let network = e.network ?? b.network;
+  if (scriptType === undefined || network === undefined) {
+    // A plain wallet bookmark needs both: taken from the key itself
+    try {
+      const p = parseXpub(e.input);
+      scriptType ??= p.scriptType;
+      network ??= p.network;
+    } catch { /* an unparsable key is not a valid plain bookmark either way */ }
+  }
+  return { ...b, input: e.input, ...defined({ label: e.label ?? b.label, scriptType, network, fingerprint: e.fingerprint ?? b.fingerprint }) };
+}
+
+const hasClearFields = (b: Bookmark) =>
+  b.locked === true && (b.label !== undefined || b.scriptType !== undefined || b.network !== undefined || b.fingerprint !== undefined);
+
+/** Set while a sealing pass is unfinished: the next unlock runs it again. */
+const PASS_KEY = "ami-wallet-lock-pass";
+
 type Result = "ok" | "conflict" | "failed";
 interface Base { vault: string; bookmarks: string; list: Bookmark[] }
 const readBase = (): Base => {
@@ -99,28 +162,34 @@ async function commit(u: Unlocked, entries: VaultEntries, list: Bookmark[], base
   return JSON.stringify(list) === base.bookmarks || bookmarkStore.set(list) ? "ok" : "failed";
 }
 
-/** Plain wallet entries of `list` swapped for placeholders, and their keys. */
-function lockWallets(list: Bookmark[]): { list: Bookmark[]; extra: VaultEntries } {
-  const extra: VaultEntries = {};
+/**
+ * Plain wallet entries of `list` swapped for placeholders, their keys added to
+ * `entries`; every locked bookmark's clear fields move onto its entry.
+ */
+function lockWallets(list: Bookmark[], entries: VaultEntries): { list: Bookmark[]; entries: VaultEntries } {
+  const out = { ...entries };
   const byInput = new Map<string, Bookmark>();
   for (const b of list) {
     let e = b;
-    if (b.type === "wallet" && b.locked !== true) {
-      const ph = placeholderFor(b.input);
-      extra[ph] = { input: b.input };
-      // No fingerprint is kept beside a locked wallet (session memory only while the lock is on)
-      const { fingerprint: _fingerprint, ...rest } = b;
-      e = { ...rest, input: ph, locked: true };
+    if (b.type === "wallet") {
+      const ph = b.locked === true ? b.input : placeholderFor(b.input);
+      const prev = b.locked === true ? out[ph] : { ...out[ph], input: b.input };
+      // A locked bookmark without its key stays as it is: commit refuses it
+      if (prev) {
+        const sealed = sealFields({ ...b, input: ph, locked: true }, prev);
+        out[ph] = sealed.e;
+        e = sealed.b;
+      }
     }
     const cur = byInput.get(e.input);
     if (!cur || e.savedAt > cur.savedAt) byInput.set(e.input, e);
   }
-  return { list: [...byInput.values()].sort((a, b) => b.savedAt - a.savedAt), extra };
+  return { list: [...byInput.values()].sort((a, b) => b.savedAt - a.savedAt), entries: out };
 }
 
 const sealInto = (u: Unlocked, list: Bookmark[], base: Base): Promise<Result> => {
-  const locked = lockWallets(list);
-  return commit(u, { ...u.entries, ...locked.extra }, locked.list, base);
+  const locked = lockWallets(list, u.entries);
+  return commit(u, locked.entries, locked.list, base);
 };
 
 /** Run a write against the unlocked state, redone from fresh state when another write landed meanwhile. */
@@ -134,16 +203,80 @@ async function withUnlocked(f: (u: Unlocked, base: Base) => Promise<Result>): Pr
   return "failed";
 }
 
-/** Turn the lock on: every wallet bookmark's key moves into a new vault. Leaves this tab unlocked. */
+/**
+ * Seal every record still in clear (idempotent), in this order:
+ * 1. entries: each locked bookmark's name, script type and network, each
+ *    `ami-fingerprint-<id>` of an entry's placeholder and each `ami-signer-<walletId>`
+ *    of an entry's wallet move onto the entry;
+ * 2. the vault and the stripped bookmarks are committed (compare-and-swap);
+ * 3. the moved clear keys are deleted (the others go to session memory first);
+ * 4. clear saved scans are sealed with the data key.
+ * A failure at any step leaves every wallet readable (the vault is written before
+ * any clear copy goes) and PASS_KEY set, so the next unlock runs the pass again.
+ */
+export async function sealAllClearRecords(): Promise<"ok" | "locked" | "failed"> {
+  try {
+    storage.setItem(PASS_KEY, "1");
+    const isClearKey = (k: string) => k.startsWith(FINGERPRINT_PREFIX) || k.startsWith(SIGNER_PREFIX);
+    let moved = new Set<string>();
+    const r = await withUnlocked((u, base) => {
+      moved = new Set();
+      const { list, entries } = lockWallets(base.list, u.entries);
+      for (const [ph, e] of Object.entries(entries)) {
+        const fk = fingerprintStorageKey(ph);
+        const fp = storage.getItem(fk);
+        if (fp !== null) moved.add(fk);
+        if (!e.fingerprint && fp && isFingerprint(fp)) entries[ph] = { ...entries[ph]!, fingerprint: fp };
+        const id = signerIdOf(e);
+        const sk = id === null ? null : SIGNER_PREFIX + id;
+        const sv = sk === null ? null : storage.getItem(sk);
+        if (sk === null || sv === null) continue;
+        moved.add(sk);
+        const d = SIGNER_DEVICES.find((x) => x === sv);
+        if (!e.signer && d) entries[ph] = { ...entries[ph]!, signer: d };
+      }
+      return commit(u, entries, list, base);
+    });
+    if (r !== "ok") return r;
+    for (const k of storage.keys().filter(isClearKey)) {
+      const v = storage.getItem(k);
+      if (v !== null && !moved.has(k)) {
+        if (k.startsWith(FINGERPRINT_PREFIX)) {
+          if (isFingerprint(v)) primeFingerprint(`wallet-locked:${k.slice(FINGERPRINT_PREFIX.length)}`, v);
+        } else {
+          const d = SIGNER_DEVICES.find((x) => x === v);
+          if (d) primeSigner(k.slice(SIGNER_PREFIX.length), d);
+        }
+      }
+      storage.removeItem(k);
+    }
+    const dek = snapshotDek();
+    if (!dek) return "locked";
+    await sealClearSnapshots(dek);
+    storage.removeItem(PASS_KEY);
+    return "ok";
+  } catch {
+    return "failed";
+  }
+}
+
+/**
+ * Turn the lock on: every wallet bookmark's key moves into a new vault, then
+ * every clear record is sealed. Leaves this tab unlocked. True once the vault is
+ * stored (a sealing pass that fails midway is finished by the next unlock).
+ */
 export async function enableLock(password: string): Promise<boolean> {
   if (vaultStore.getSnapshot()) return false; // turned on meanwhile (another tab)
   const { vault, dek } = await newVault(password, {});
   for (let i = 0; i < 3; i++) {
     const base = readBase();
     if (base.vault) return false;
-    const locked = lockWallets(base.list);
-    const r = await commit({ dek, vault, entries: {}, raw: "" }, locked.extra, locked.list, base);
-    if (r === "ok") return true;
+    const locked = lockWallets(base.list, {});
+    const r = await commit({ dek, vault, entries: {}, raw: "" }, locked.entries, locked.list, base);
+    if (r === "ok") {
+      await sealAllClearRecords();
+      return true;
+    }
     if (r === "failed") {
       // Roll back only a vault this call wrote
       if (mem && vaultRaw() === mem.raw) vaultStore.remove();
@@ -160,7 +293,8 @@ export async function enableLock(password: string): Promise<boolean> {
  * keys no bookmark uses. When another tab rewrites the vault first (say it won
  * the migration), the vault it wrote is opened instead; when the write keeps
  * conflicting otherwise, the tab stays unlocked on the vault as found and the
- * next write or unlock migrates it.
+ * next write or unlock migrates it. After a migration, or a sealing pass left
+ * unfinished, every clear record is sealed (sealAllClearRecords).
  */
 export async function unlock(password: string): Promise<void> {
   // Lock now pressed at any point of this unlock (an open, a retry) wins
@@ -168,63 +302,90 @@ export async function unlock(password: string): Promise<void> {
   for (let i = 0; i < 3; i++) {
     const stored = vaultStore.getSnapshot();
     if (!stored) return; // turned off meanwhile
-    const { vault, dek, entries } = await openVault(stored, password);
+    const { vault, dek, entries, migrated } = await openVault(stored, password);
     if (gen !== lockGen) return;
     if (vaultRaw() !== rawOf(stored)) continue; // rewritten while opening: open the new one
     setMem({ dek, vault, entries, raw: rawOf(stored) });
     const r = await withUnlocked((u, base) => {
       const needed = u.raw !== rawOf(u.vault) /* not yet stored as v2 */ ||
-        base.list.some((b) => b.type === "wallet" && b.locked !== true) ||
+        base.list.some((b) => b.type === "wallet" && b.locked !== true) || base.list.some(hasClearFields) ||
         Object.keys(u.entries).some((ph) => !base.list.some((b) => b.input === ph));
       return needed ? sealInto(u, base.list, base) : Promise.resolve("ok");
     });
     // Rewritten by another tab meanwhile: open what it wrote. Lock now pressed meanwhile wins.
     if (r === "locked" && gen === lockGen && vaultRaw() !== rawOf(stored)) continue;
+    if (r === "ok" && (migrated || storage.getItem(PASS_KEY) !== null)) await sealAllClearRecords();
     return;
   }
   throw new Error("Wallet vault keeps changing");
 }
 
 /**
- * Turn the lock off (throws WrongPasswordError): keys go back into the
- * bookmarks first, then the vault is deleted. Refuses (false) when a locked
- * bookmark has no key, so nothing is dropped.
+ * Turn the lock off (throws WrongPasswordError): sealed saved scans are opened
+ * first, then keys, names, script types, networks and fingerprints go back into
+ * the bookmarks and signer answers back to storage, then the vault is deleted.
+ * Refuses (false) when a locked bookmark has no key or the scans cannot be
+ * opened, so nothing is dropped; scans already opened are sealed again then.
  */
 export async function disableLock(password: string): Promise<boolean> {
+  let opened: DataKey | null = null;
+  // The lock stays on: nothing opened stays in clear
+  const refuse = async () => {
+    if (opened) await sealClearSnapshots(opened).catch(() => 0);
+    return false;
+  };
   for (let i = 0; i < 3; i++) {
     const stored = vaultStore.getSnapshot();
     if (!stored) return true;
-    const { entries } = await openVault(stored, password);
+    const { entries, dek, migrated } = await openVault(stored, password);
+    if (vaultRaw() !== rawOf(stored)) continue; // rewritten while opening: open the new one
+    if (bookmarkStore.getSnapshot().some((b) => b.locked === true && entries[b.input] === undefined)) return refuse();
+    // A v1 vault's fresh data key sealed nothing
+    if (!migrated) {
+      opened = dek;
+      try { await openSealedSnapshots(dek); } catch { return refuse(); }
+    }
     // Synchronous from here
     if (vaultRaw() !== rawOf(stored)) continue;
     const list = bookmarkStore.getSnapshot();
     const byInput = new Map<string, Bookmark>();
+    const signers: [string, SignerDevice][] = [];
     for (const b of list) {
       let e = b;
       if (b.locked === true) {
-        const input = entries[b.input]?.input;
-        if (input === undefined) return false;
+        const entry = entries[b.input];
+        if (entry === undefined) return refuse();
         const { locked: _locked, ...rest } = b;
-        e = { ...rest, input };
+        e = openFields(rest, entry);
+        const id = entry.signer ? signerIdOf(entry) : null;
+        if (id && entry.signer) signers.push([id, entry.signer]);
       }
       const cur = byInput.get(e.input);
       if (!cur || e.savedAt > cur.savedAt) byInput.set(e.input, e);
     }
-    if (!bookmarkStore.set([...byInput.values()].sort((a, b) => b.savedAt - a.savedAt))) return false;
+    if (!bookmarkStore.set([...byInput.values()].sort((a, b) => b.savedAt - a.savedAt))) return refuse();
     vaultStore.remove();
     setMem(null);
+    // The lock is off now: stored, not kept in memory
+    for (const [id, d] of signers) setSigner(id, d);
+    storage.removeItem(PASS_KEY);
+    // A sealed save that took the data key before the vault went may have landed after the first
+    // pass: opened here. None lands after this one (saveSnapshot refuses a sealed write once the lock is off).
+    if (!migrated) await openSealedSnapshots(dek).catch(() => 0);
     return true;
   }
-  return false;
+  return refuse();
 }
 
-/** "Forgot password": delete the vault and every locked wallet bookmark. */
-export function forgetLockedWallets(): void {
+/** "Forgot password": delete the vault, every locked wallet bookmark and every sealed saved scan. */
+export async function forgetLockedWallets(): Promise<void> {
   const list = bookmarkStore.getSnapshot();
   forgetWalletFingerprints(list.filter((b) => b.locked === true));
   bookmarkStore.set(list.filter((b) => b.locked !== true));
   vaultStore.remove();
   setMem(null);
+  storage.removeItem(PASS_KEY);
+  await forgetSealedSnapshots().catch(() => {});
 }
 
 /**
@@ -234,7 +395,7 @@ export function forgetLockedWallets(): void {
 export async function saveWalletBookmark(bookmark: Omit<Bookmark, "savedAt">): Promise<"ok" | "locked" | "failed"> {
   const entry = { ...bookmark, savedAt: Date.now() };
   const withEntry = (list: Bookmark[]) => {
-    // A re-save keeps the wallet's remembered fingerprint, in clear only (lockWallets drops it when sealing)
+    // A re-save keeps the wallet's remembered fingerprint (lockWallets moves it onto the vault entry when sealing)
     const fingerprint = entry.fingerprint ?? list.find((b) => matchesInput(b, bookmark.input))?.fingerprint;
     return [fingerprint ? { ...entry, fingerprint } : entry, ...list.filter((b) => !matchesInput(b, bookmark.input))];
   };
@@ -277,13 +438,14 @@ export async function prepareWalletImport(items: unknown[], fileVault?: StoredVa
       if (b.locked === true) {
         const key = fileEntries[b.input] ?? u.entries[b.input];
         if (key === undefined) { dropped++; return []; }
-        extra[b.input] = key;
-        return [b];
+        const sealed = sealFields(b, key);
+        extra[b.input] = sealed.e;
+        return [sealed.b];
       }
       const ph = placeholderFor(b.input);
-      extra[ph] = { input: b.input };
-      const { fingerprint: _fingerprint, ...rest } = b;
-      return [{ ...rest, input: ph, locked: true }];
+      const sealed = sealFields({ ...b, input: ph, locked: true }, { ...u.entries[ph], input: b.input });
+      extra[ph] = sealed.e;
+      return [sealed.b];
     });
     if (Object.keys(extra).length === 0) return "ok";
     return commit(u, { ...u.entries, ...extra }, base.list, base, extra);

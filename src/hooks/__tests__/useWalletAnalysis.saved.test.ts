@@ -227,14 +227,18 @@ describe("useWalletAnalysis saved wallets", () => {
       expect((await loadSnapshot(KEY, ZPUB))!.infos.flatMap((i) => i.txs)).toHaveLength(1);
     });
 
-    it("lock on uses fresh clients; locked, nothing is saved", async () => {
+    it("lock on: no client uses the response cache; locked, nothing is saved", async () => {
       localStorage.setItem(VAULT_KEY, JSON.stringify(v1Fixture));
       const r = await scan();
       expect(r.current.phase).toBe("complete");
       expect(r.current.saved).toBeNull();
       expect(await listSavedWallets()).toEqual([]);
-      expect(clientOpts()).toContainEqual({ fresh: true });
-      expect(clientOpts().every((o) => (o as { fresh?: boolean } | undefined)?.fresh === true)).toBe(true);
+      // Every client bypasses the response cache: fresh, or skipping it while the lock is on
+      expect(clientOpts().length).toBeGreaterThan(0);
+      expect(clientOpts().every((o) => {
+        const x = o as { fresh?: boolean; skipCache?: () => boolean } | undefined;
+        return x?.fresh === true || x?.skipCache?.() === true;
+      })).toBe(true);
     });
 
     it("a stale tab (vault rewritten elsewhere) neither reads nor writes a snapshot", async () => {

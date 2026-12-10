@@ -3762,6 +3762,7 @@
   "backup.settingsReload": "Recarregue a página para aplicar as configurações restauradas.",
   "backup.useCustomApi": "Usar servidor personalizado: {{host}}",
   "backup.restoreFailed": "A restauração falhou. Tente novamente.",
+  "walletLock.clearCache": "Limpar também o cache de respostas",
   "walletLock.title": "Bloquear com senha as chaves de carteiras salvas",
   "walletLock.statusOff": "Desativado: as chaves (xpubs) dos favoritos de carteira ficam sem criptografia neste navegador.",
   "walletLock.statusLocked": "Ativado: as chaves dos favoritos de carteira estão criptografadas. A senha é pedida antes de abrir uma carteira bloqueada.",

@@ -20,7 +20,7 @@ export interface Bookmark {
   /** User label (a wallet bookmark's name) */
   label?: string;
   savedAt: number;
-  /** Wallet only: address type, network, and the hashed key of its saved scan */
+  /** Wallet only: address type, network (absent on a locked wallet: in its vault entry), and the hashed key of its saved scan */
   scriptType?: string;
   network?: string;
   snapshotKey?: string;
@@ -32,9 +32,10 @@ export interface Bookmark {
 
 /** A wallet entry must carry a key that parses (checksum included), or a lock placeholder. */
 function isValidWallet(b: Bookmark): boolean {
-  if (typeof b.scriptType !== "string" || typeof b.network !== "string") return false;
   if (b.snapshotKey !== undefined && !/^[0-9a-f]{64}$/.test(b.snapshotKey)) return false;
+  // A locked entry's script type and network live in the vault
   if (b.locked === true) return isPlaceholder(b.input);
+  if (typeof b.scriptType !== "string" || typeof b.network !== "string") return false;
   try {
     parseXpub(b.input);
     return true;

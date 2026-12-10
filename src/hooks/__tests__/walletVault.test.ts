@@ -5,14 +5,26 @@ import { bookmarkStore, mergeBookmarks, type Bookmark } from "@/hooks/useBookmar
 import { ZPUB } from "@/lib/wallet/__tests__/fake-chain";
 import { placeholderFor, VAULT_KEY } from "@/lib/backup/wallet-vault";
 import v1Fixture from "@/lib/backup/__tests__/v1-vault.json";
-import { walletKey } from "@/lib/wallet/saved-wallets";
+import * as saved from "@/lib/wallet/saved-wallets";
+import { walletKey, type WalletSnapshot } from "@/lib/wallet/saved-wallets";
 import { parseXpub } from "@/lib/bitcoin/descriptor";
 import { WrongPasswordError } from "@/lib/crypto/envelope";
+import { storage } from "@/lib/platform";
+import { fingerprintStorageKey, storeFingerprint } from "@/lib/wallet/fingerprint-memory";
+import { getSigner, setSigner } from "@/lib/payjoin/signer";
+import { walletId, walletKey as psbtWalletKey } from "@/lib/wallet/psbt-builder";
+import { addr } from "@/lib/wallet/__tests__/fake-chain";
 import {
   disableLock, enableLock, forgetLockedWallets, isUnlocked, lockNow, resolveBookmarkInput, saveWalletBookmark, snapshotDek, unlock, updateVaultEntry, vaultEntry,
   vaultStore,
 } from "../walletVault";
 import { buildBackup, restoreBackup } from "../backup";
+
+// Pass-through spies: the lock passes are checked to call the snapshot passes, in order
+vi.mock("@/lib/wallet/saved-wallets", async (orig) => {
+  const m = await orig<typeof import("@/lib/wallet/saved-wallets")>();
+  return { ...m, sealClearSnapshots: vi.fn(m.sealClearSnapshots), openSealedSnapshots: vi.fn(m.openSealedSnapshots), forgetSealedSnapshots: vi.fn(m.forgetSealedSnapshots) };
+});
 
 // PBKDF2 at 600k iterations per seal/open
 vi.setConfig({ testTimeout: 30_000 });
@@ -36,7 +48,11 @@ describe("wallet key lock", () => {
     expect(await enableLock(PW)).toBe(true);
     expect(JSON.stringify(localStorage)).not.toContain(ZPUB);
     const [w] = bookmarkStore.getSnapshot().filter((b) => b.type === "wallet");
-    expect(w).toMatchObject({ input: placeholderFor(ZPUB), locked: true, label: "Savings", scriptType: "p2wpkh" });
+    expect(w).toMatchObject({ input: placeholderFor(ZPUB), locked: true });
+    // Name, script type and network moved into the vault
+    expect(w).not.toHaveProperty("label");
+    expect(w).not.toHaveProperty("scriptType");
+    expect(vaultEntry(w!.input)).toMatchObject({ input: ZPUB, label: "Savings", scriptType: "p2wpkh", network: "mainnet" });
     expect(w!.input).toMatch(/^wallet-locked:[0-9a-f]{16}$/);
     expect(walletKey(parseXpub(ZPUB), "https://mempool.space/api")).not.toContain(w!.input.slice(14));
     expect(localStorage.getItem(VAULT_KEY)).toContain("am-i-exposed-vault");
@@ -77,10 +93,10 @@ describe("wallet key lock", () => {
     expect(w).toEqual(wallet());
   });
 
-  it("forgot password removes the vault and only the locked wallets", () => {
+  it("forgot password removes the vault and only the locked wallets", async () => {
     bookmarkStore.set([{ ...wallet(placeholderFor(ZPUB)), locked: true }, tx]);
     localStorage.setItem(VAULT_KEY, JSON.stringify({ format: "am-i-exposed-sealed", v: 1, kdf: "PBKDF2-SHA256", iterations: 600000, salt: "", iv: "", gzip: true, ct: "" }));
-    forgetLockedWallets();
+    await forgetLockedWallets();
     expect(bookmarkStore.getSnapshot()).toEqual([tx]);
     expect(localStorage.getItem(VAULT_KEY)).toBeNull();
   });
@@ -281,7 +297,7 @@ describe("wallet key lock", () => {
       bookmarkStore.set([wallet()]);
       await enableLock(PW);
       const ph = placeholderFor(ZPUB);
-      expect(vaultEntry(ph)).toEqual({ input: ZPUB });
+      expect(vaultEntry(ph)).toEqual({ input: ZPUB, label: "Savings", scriptType: "p2wpkh", network: "mainnet" });
       expect(vaultEntry(placeholderFor(DESC))).toBeNull();
       lockNow();
       expect(vaultEntry(ph)).toBeNull();
@@ -292,14 +308,172 @@ describe("wallet key lock", () => {
       await enableLock(PW);
       const ph = placeholderFor(ZPUB);
       expect(await updateVaultEntry(ph, { label: "Cold storage" })).toBe("ok");
-      expect(vaultEntry(ph)).toEqual({ input: ZPUB, label: "Cold storage" });
+      expect(vaultEntry(ph)).toMatchObject({ input: ZPUB, label: "Cold storage" });
       expect(localStorage.getItem(VAULT_KEY)).not.toContain("Cold storage");
       expect(await updateVaultEntry(placeholderFor(DESC), { label: "x" })).toBe("ok"); // no such entry: nothing to do
       // Sealed, not only in memory: a fresh unlock reads it back
       lockNow();
       expect(await updateVaultEntry(ph, { label: "y" })).toBe("locked");
       await unlock(PW);
-      expect(vaultEntry(ph)).toEqual({ input: ZPUB, label: "Cold storage" });
+      expect(vaultEntry(ph)).toMatchObject({ input: ZPUB, label: "Cold storage" });
+    });
+  });
+
+  describe("sealing pass (names, fingerprints, signer answers, saved scans)", () => {
+    const BASE = "https://mempool.space/api";
+    const SNAP_KEY = walletKey(parseXpub(ZPUB), BASE);
+    const FP = "a1b2c3d4";
+    const SID = walletId(psbtWalletKey(ZPUB, "p2wpkh"));
+    const ADDRESS = addr(0, 0);
+    const snap = (): WalletSnapshot => {
+      const now = Date.now();
+      return {
+        v: saved.SNAPSHOT_VERSION, scannedAt: now, fullScanAt: now, gapLimit: 20, tipHeight: 1000, scriptType: "p2wpkh", lastUsed: { 0: 0, 1: -1 },
+        infos: [{ derived: { path: "0/0", address: ADDRESS, isChange: false, index: 0 }, addressData: null, txs: [], utxos: [] }], traces: [], labels: [],
+      };
+    };
+    /** Every json row of the saved-scan DB, raw. */
+    const rows = async () => {
+      const db = await new Promise<IDBDatabase>((res) => { const q = indexedDB.open("aie-wallets"); q.onsuccess = () => res(q.result); });
+      const all = await new Promise<{ key: string; json: string }[]>((res) => { const q = db.transaction("data").objectStore("data").getAll(); q.onsuccess = () => res(q.result as { key: string; json: string }[]); });
+      db.close();
+      return all;
+    };
+    /** Clear state as the lock-off app leaves it: a named bookmark, a remembered fingerprint, a signer answer, a saved scan. */
+    const seedClear = async () => {
+      bookmarkStore.set([{ ...wallet(), snapshotKey: SNAP_KEY }]);
+      storeFingerprint(ZPUB, FP);
+      setSigner(SID, "coldcard");
+      expect(await saved.saveSnapshot(SNAP_KEY, ZPUB, BASE, snap())).toBe(true);
+    };
+    const leaks = async () => {
+      const ls = JSON.stringify(localStorage);
+      const db = JSON.stringify(await rows());
+      return ["Savings", FP, "coldcard", ADDRESS].filter((x) => ls.includes(x) || db.includes(x));
+    };
+
+    beforeEach(async () => {
+      await saved.clearSavedWallets();
+      vi.mocked(saved.sealClearSnapshots).mockClear();
+      vi.mocked(saved.openSealedSnapshots).mockClear();
+      vi.mocked(saved.forgetSealedSnapshots).mockClear();
+    });
+
+    it("enable seals names, fingerprints, signer answers and snapshots, and leaves none in clear", async () => {
+      await seedClear();
+      expect(await leaks()).toEqual(["Savings", FP, "coldcard", ADDRESS]);
+      expect(await enableLock(PW)).toBe(true);
+      expect(saved.sealClearSnapshots).toHaveBeenCalledTimes(1);
+      expect(await leaks()).toEqual([]);
+      expect(localStorage.getItem(fingerprintStorageKey(ZPUB))).toBeNull();
+      expect(localStorage.getItem(`ami-signer-${SID}`)).toBeNull();
+      expect(vaultEntry(placeholderFor(ZPUB))).toEqual({ input: ZPUB, label: "Savings", scriptType: "p2wpkh", network: "mainnet", fingerprint: FP, signer: "coldcard" });
+      expect(getSigner(SID)).toBe("coldcard");
+      expect(await saved.loadSnapshot(SNAP_KEY, ZPUB, snapshotDek())).toMatchObject({ infos: [{ derived: { address: ADDRESS } }] });
+    });
+
+    it("disable restores all of them in clear (scans opened before the vault goes)", async () => {
+      await seedClear();
+      await enableLock(PW);
+      const openPass = vi.mocked(saved.openSealedSnapshots);
+      const vaultAtOpen: (string | null)[] = [];
+      openPass.mockImplementation(async (dek) => {
+        vaultAtOpen.push(localStorage.getItem(VAULT_KEY));
+        return (await vi.importActual<typeof import("@/lib/wallet/saved-wallets")>("@/lib/wallet/saved-wallets")).openSealedSnapshots(dek);
+      });
+      expect(await disableLock(PW)).toBe(true);
+      openPass.mockImplementation((await vi.importActual<typeof import("@/lib/wallet/saved-wallets")>("@/lib/wallet/saved-wallets")).openSealedSnapshots);
+      // First pass with the vault still stored; a second one once it is gone
+      expect(vaultAtOpen[0]).not.toBeNull();
+      expect(vaultAtOpen.at(-1)).toBeNull();
+      expect(localStorage.getItem(VAULT_KEY)).toBeNull();
+      expect(bookmarkStore.getSnapshot()).toEqual([{ ...wallet(), snapshotKey: SNAP_KEY, fingerprint: FP }]);
+      expect(localStorage.getItem(`ami-signer-${SID}`)).toBe("coldcard");
+      expect((await rows())[0]!.json).toContain(ADDRESS);
+      expect(await saved.loadSnapshot(SNAP_KEY, ZPUB)).not.toBeNull();
+    });
+
+    it("disable: a sealed save landing after the first open pass is opened too", async () => {
+      await seedClear();
+      await enableLock(PW);
+      const actual = await vi.importActual<typeof import("@/lib/wallet/saved-wallets")>("@/lib/wallet/saved-wallets");
+      vi.mocked(saved.openSealedSnapshots).mockImplementationOnce(async (dek) => {
+        const n = await actual.openSealedSnapshots(dek);
+        // A running scan saves with the data key it took earlier
+        expect(await actual.saveSnapshot(SNAP_KEY, ZPUB, BASE, snap(), undefined, dek)).toBe(true);
+        expect((await rows())[0]!.json).not.toContain(ADDRESS);
+        return n;
+      });
+      expect(await disableLock(PW)).toBe(true);
+      expect((await rows())[0]!.json).toContain(ADDRESS);
+    });
+
+    it("disable failing after the scans were opened (storage full) keeps the lock and seals them again", async () => {
+      await seedClear();
+      await enableLock(PW);
+      const set = storage.setItem.bind(storage);
+      const spy = vi.spyOn(storage, "setItem").mockImplementation((k, v) => {
+        if (k === "bookmarks") throw new DOMException("full", "QuotaExceededError");
+        set(k, v);
+      });
+      expect(await disableLock(PW)).toBe(false);
+      spy.mockRestore();
+      expect(saved.openSealedSnapshots).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem(VAULT_KEY)).not.toBeNull();
+      expect(await leaks()).toEqual([]);
+      expect(await saved.loadSnapshot(SNAP_KEY, ZPUB, snapshotDek())).toMatchObject({ infos: [{ derived: { address: ADDRESS } }] });
+    });
+
+    it("forget deletes sealed snapshots and their meta", async () => {
+      await seedClear();
+      await enableLock(PW);
+      lockNow();
+      expect(await saved.listSavedWallets()).toHaveLength(1);
+      await forgetLockedWallets();
+      expect(saved.forgetSealedSnapshots).toHaveBeenCalledTimes(1);
+      expect(await saved.listSavedWallets()).toEqual([]);
+      expect(await rows()).toEqual([]);
+    });
+
+    it("unlock primes rememberedFingerprint and getSigner from the vault", async () => {
+      await seedClear();
+      await enableLock(PW);
+      // A reload: fresh module memory
+      vi.resetModules();
+      const vault = await import("../walletVault");
+      const { rememberedFingerprint } = await import("@/components/wallet/sign/build");
+      const signer = await import("@/lib/payjoin/signer");
+      expect(rememberedFingerprint(ZPUB)).toBeNull();
+      expect(signer.getSigner(SID)).toBeNull();
+      await vault.unlock(PW);
+      expect(rememberedFingerprint(ZPUB)).toBe(FP);
+      expect(signer.getSigner(SID)).toBe("coldcard");
+    });
+
+    it("interrupted pass: commit succeeds, the clear-key deletion throws; the next unlock finishes, every record sealed once and openable", async () => {
+      await seedClear();
+      const remove = storage.removeItem.bind(storage);
+      let thrown = 0;
+      const spy = vi.spyOn(storage, "removeItem").mockImplementation((k) => {
+        if (thrown === 0 && (k.startsWith("ami-fingerprint-") || k.startsWith("ami-signer-"))) { thrown++; throw new Error("storage error"); }
+        remove(k);
+      });
+      expect(await enableLock(PW)).toBe(true);
+      spy.mockRestore();
+      expect(thrown).toBe(1);
+      // The vault holds everything already; clear copies are left until the next unlock
+      expect(bookmarkStore.getSnapshot()[0]).not.toHaveProperty("label");
+      expect(vaultEntry(placeholderFor(ZPUB))).toMatchObject({ label: "Savings", fingerprint: FP, signer: "coldcard" });
+      expect(saved.sealClearSnapshots).not.toHaveBeenCalled();
+      lockNow();
+      await unlock(PW);
+      expect(await leaks()).toEqual([]);
+      expect(vaultEntry(placeholderFor(ZPUB))).toEqual({ input: ZPUB, label: "Savings", scriptType: "p2wpkh", network: "mainnet", fingerprint: FP, signer: "coldcard" });
+      // Sealed once: it opens to the snapshot itself, not to another sealed record
+      expect(await saved.loadSnapshot(SNAP_KEY, ZPUB, snapshotDek())).toMatchObject({ v: saved.SNAPSHOT_VERSION, infos: [{ derived: { address: ADDRESS } }] });
+      expect(await disableLock(PW)).toBe(true);
+      expect(await saved.loadSnapshot(SNAP_KEY, ZPUB)).toMatchObject({ infos: [{ derived: { address: ADDRESS } }] });
+      expect(bookmarkStore.getSnapshot()[0]).toMatchObject({ input: ZPUB, label: "Savings", fingerprint: FP });
     });
   });
 
