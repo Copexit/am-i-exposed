@@ -42,7 +42,7 @@ Users it is aimed at: a Spanish-speaking Sparrow + Coldcard user who expects dev
 
 ## Constraints
 
-- **Copy:** never "we", "us", "our"; passive voice or "am-i.exposed". No em dash character anywhere (code, comments, copy, locale JSON, this doc). Never "proprietary". All strings through `t("<area>.<key>", { defaultValue })`; keys land in all 6 locales (`public/locales/{en,es,de,fr,pl,pt}`) before merge (locale-parity test). Spanish: standard Castilian tuteo ("conecta", "escanea", "elige"), never voseo. Portuguese: Brazilian.
+- **Copy:** never "we", "us", "our"; passive voice or "am-i.exposed". No em dash character anywhere (code, comments, copy, locale JSON, this doc). Never "proprietary". All strings through `t("<area>.<key>", { defaultValue })`; keys land in all 6 locales (`public/locales/{en,es,de,fr,pl,pt}`) before merge (locale-parity test). Spanish: standard Castilian tuteo ("conecta", "escanea", "elige"), never voseo; the word for wallet is "billetera", never "cartera" or "monedero" (the button is "Conectar billetera") (owner decision 2026-12-10). Portuguese: Brazilian.
 - **Severity colors** (`docs/ui/design.md` tokens): critical red, high orange, medium amber, low blue, good green. Meaning only. Orange `--bitcoin` stays the single accent for the primary action.
 - **Static export:** Next.js 16 `output: "export"`, every component `"use client"`. Deep links are hash URLs (`/#connect`, `/#connect=coldcard-q`).
 - **Backends:** mempool.space only on the web (own instance allowed). The apps keep their backend choice (public mempool direct or via Tor, own mempool, own Electrum) from `src/components/native/BackendSetup.tsx`.
@@ -108,6 +108,7 @@ interface DeviceSpec {
   steps: string[];               // i18n keys, 3-5 numbered lines
   signer: SignerDevice | null;   // src/lib/payjoin/signer.ts; null = ask later
   usbKind?: string;              // HwDevice.kind in src/lib/hw when USB is offered
+  verified: boolean;             // menu paths checked on real firmware; false until a tester confirms
 }
 ```
 
@@ -115,7 +116,7 @@ Payjoin support is not duplicated: it is read from `signerSupport(spec.signer)`.
 
 A device is a hint, not a gate: every method tab accepts every input, and the parser decides what it is. Picking "Keystone" and then loading a Coldcard JSON file works.
 
-Menu paths below are from vendor documentation and community guides. **Every menu path is "to verify on real firmware"**: a tester checks each on the device before the strings ship, and the builder marks them in the locale JSON review.
+Menu paths below are from vendor documentation and community guides. **Every menu path is "to verify on real firmware"**: the strings ship in phase 1 marked for verification (`verified: false` in the DEVICES table, never shown to users); a tester checks them on a Coldcard after phase 1, and each device flips to `verified: true` once its paths are confirmed on the device (owner decision 2026-12-10).
 
 | id | Name | importVia (best first) | Export steps (menu paths in mono, to verify on real firmware) | signer | USB |
 |---|---|---|---|---|---|
@@ -253,7 +254,7 @@ It owns the hash placeholder logic (Fix 1), skips `XpubPrivacyWarning` when `ack
    - Lock already on and unlocked: no fields; one line "Saved under your wallet lock."
    - Lock on and locked: password field (or "Unlock with passkey"); the unlock happens at step 5, the entry is added at scan completion.
    - Unchecked (lock off only; with the lock on there is no clear option, as today `walletAllowed` refuses clear wallets beside a vault): a faint line "Anyone using this browser profile can open this wallet and see its addresses and balance." Saves a clear bookmark as today.
-2. **"Only this session"**: nothing is written. No bookmark, no snapshot, no fingerprint entry, no signer entry (both kept in module memory for the tab). Mechanism: a per-scan options object `{ persist: false }` threaded from `startWalletScan` into `useWalletAnalysis` (every `saveSnapshot` call site, including quick refresh, checks it) and into the analysis-cache writes (`withIdbCache` in `src/lib/api/cached-client.ts` gets the flag through the client options for that scan). No module-level ephemeral mode exists (builder's call settled 2026-12-10). Line: "Closing or reloading this tab forgets the wallet."
+2. **"Only this session"**: nothing is written. No bookmark, no snapshot, no fingerprint entry, no signer entry (both kept in module memory for the tab). Mechanism: a per-scan options object `{ persist: false }` threaded from `startWalletScan` into `useWalletAnalysis` (every `saveSnapshot` call site, including quick refresh, checks it) and into the response cache: the scan's API client is built with `createApiClient`'s existing `{ fresh: true }` option (`src/lib/api/client.ts`), so `aie-cache` is neither read nor written for it (same mechanism as the lock-on rule in Fix 2). No module-level ephemeral mode exists (builder's call settled 2026-12-10). Line: "Closing or reloading this tab forgets the wallet."
 
 Wallet name field (optional, 40 characters, as bookmark labels today) above the choices, placeholder "My Coldcard".
 
@@ -331,7 +332,7 @@ Change, while the lock is on:
 | Bookmark `scriptType` / `network` | clear | v2: moved into the vault entry for locked wallets (`isValidWallet` in `src/hooks/useBookmarks.ts` currently requires both as strings: relax it for v2 locked entries); v1 vaults keep them on the bookmark as today for compatibility (builder's call settled 2026-12-10) |
 | Master fingerprint (bare xpub) | session memory only | vault entry |
 | Signer answer | clear `ami-signer-<walletId>` | vault entry (key by `walletId`); `getSigner` reads the vault first while unlocked |
-| `aie-cache` address responses from wallet scans | clear | not written: wallet scans use the cache read-only while the lock is on (enabling the lock offers "Also clear the response cache") |
+| `aie-cache` address responses from wallet scans | clear | skipped: wallet scans neither read nor write the response cache while the lock is on (`createApiClient(..., { fresh: true })`); the cache is not encrypted (owner decision 2026-12-10). Enabling the lock offers "Also clear the response cache" |
 
 Rules:
 
@@ -719,7 +720,7 @@ Each phase merges on its own, behind no flag, and leaves the app working. Tests 
 
 - Step 5 (web and native), including Safari note and Persist-cache line; `persist: false` scan option for session-only.
 - Fix 1: placeholder hash, session map, `resolvePlaceholder` order, unresolvable-placeholder notice.
-- Vault v2 (data key + password wrap, legacy v1 wrap) with v1 migration; entries v2 (name, fingerprint, signer, scriptType, network); `sealAllClearRecords`; backup restore by decrypt attempt then password; header popover locked state; bookmark written at scan completion; sealed snapshot records; response cache not written for wallet scans while the lock is on; lock on/off/forget passes over `aie-wallets`.
+- Vault v2 (data key + password wrap, legacy v1 wrap) with v1 migration; entries v2 (name, fingerprint, signer, scriptType, network); `sealAllClearRecords`; backup restore by decrypt attempt then password; header popover locked state; bookmark written at scan completion; sealed snapshot records; response cache skipped (no read, no write) for wallet scans while the lock is on; lock on/off/forget passes over `aie-wallets`.
 - Tests: envelope units (wrap/unwrap round trip, AAD binding: a wrap moved to another `kid` or kind fails, wrong password = `WrongPasswordError`); v1 vault fixture migrates and still opens; `walletVault` CAS tests extended for v2; saved-wallets tests: sealed record round trip, locked = no read/no write, enable seals all, disable restores, forget deletes; useScanner/useHashRouting tests: hash never contains an xpub (assert on every `setHash` call across a scan, bookmark open, return-to-scan); e2e: reload of a session-only wallet shows the notice; IndexedDB contains no address string after a locked save (scan the stored JSON for the fixture's first address).
 
 ### Phase 5: wallet bar and spending warning
@@ -749,5 +750,5 @@ Each phase merges on its own, behind no flag, and leaves the app working. Tests 
 
 ## Open questions
 
-1. **Menu paths:** every device's export path and the "where to see the address" hint need a tester with real firmware (Coldcard Q/Mk4 first) before the strings ship.
-2. **Response cache with the lock on:** this spec stops writing `aie-cache` for wallet scans while locked-on, which makes non-snapshot repeat scans slower. Acceptable, or seal those entries too (more code)?
+1. **Menu paths:** resolved 2026-12-10: the strings ship in phase 1 marked `verified: false`; a tester checks them on a Coldcard after phase 1 (Coldcard Q/Mk4 first), other devices as testers are found.
+2. **Response cache with the lock on:** resolved 2026-12-10: wallet scans skip `aie-cache` entirely (no read, no write) while the lock is on; no cache encryption. Non-snapshot repeat scans are slower; accepted.
