@@ -26,7 +26,7 @@ import {
   DamagedVaultError, VAULT_KEY, isLockOn, newVault, openBody, openVault, parseVault, placeholderFor, sealBody, unwrapPasswordWrap,
   type PasskeyWrap, type StoredVault, type VaultEntries, type VaultEntry, type VaultV2,
 } from "@/lib/backup/wallet-vault";
-import { PasskeyError, createPasskeyWrap, unwrapWithPasskey } from "@/lib/crypto/passkey";
+import { PasskeyError, createPasskeyWrap, signalUnknownPasskey, unwrapWithPasskey } from "@/lib/crypto/passkey";
 import type { DataKey } from "@/lib/crypto/envelope";
 import { storage } from "@/lib/platform";
 import { parseXpub, type ScriptType } from "@/lib/bitcoin/descriptor";
@@ -623,16 +623,21 @@ export async function addPasskey(password: string, label: string): Promise<"ok" 
   } finally {
     raw.fill(0);
   }
-  return setWraps((v) => (v.kid === kid ? [...v.wraps, wrap] : null));
+  const r = await setWraps((v) => (v.kid === kid ? [...v.wraps, wrap] : null));
+  // Not stored (Lock now, the vault changed): the new credential is useless
+  if (r !== "ok") await signalUnknownPasskey(wrap.credId);
+  return r;
 }
 
-/** Remove one passkey's wrap (unlocked tab only); the password wrap always stays. "failed" when locked or no such passkey. */
+/** Remove one passkey's wrap (unlocked tab only), then signal the credential as unused; the password wrap always stays. "failed" when locked or no such passkey. */
 export async function removePasskey(credId: string): Promise<"ok" | "failed"> {
   const r = await setWraps((v) => {
     const wraps = v.wraps.filter((w) => w.kind !== "passkey" || w.credId !== credId);
     return wraps.length < v.wraps.length ? wraps : null;
   });
-  return r === "ok" ? "ok" : "failed";
+  if (r !== "ok") return "failed";
+  await signalUnknownPasskey(credId);
+  return "ok";
 }
 
 /** Lock status for the UI: on = a vault is stored, unlocked = opened in this tab. */

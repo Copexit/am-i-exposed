@@ -227,17 +227,21 @@ export async function wrapDataKey(raw: Uint8Array, kek: CryptoKey, aad: string):
   }
 }
 
-export async function unwrapDataKey(w: { iv: string; wrapped: string }, kek: CryptoKey, aad: string): Promise<CryptoKey> {
+/** The 32 raw bytes of a wrap (caller zero-fills). WrongPasswordError on a bad tag; a malformed iv or wrap throws a plain Error. */
+export async function unwrapRawDataKey(w: { iv: string; wrapped: string }, kek: CryptoKey, aad: string): Promise<Uint8Array<ArrayBuffer>> {
   const iv = decodeB64(w.iv, 12);
   const ct = decodeB64(w.wrapped, 48);
-  let raw: Uint8Array<ArrayBuffer>;
   try {
-    raw = new Uint8Array(
+    return new Uint8Array(
       await globalThis.crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(aad) }, kek, ct),
     );
   } catch {
     throw new WrongPasswordError();
   }
+}
+
+export async function unwrapDataKey(w: { iv: string; wrapped: string }, kek: CryptoKey, aad: string): Promise<CryptoKey> {
+  const raw = await unwrapRawDataKey(w, kek, aad);
   try {
     return await importDataKey(raw);
   } finally {

@@ -3,7 +3,8 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import "fake-indexeddb/auto";
 import { bookmarkStore, mergeBookmarks, type Bookmark } from "@/hooks/useBookmarks";
 import { ZPUB } from "@/lib/wallet/__tests__/fake-chain";
-import { isStoredVault, parseVault, placeholderFor, VAULT_KEY, type VaultV2 } from "@/lib/backup/wallet-vault";
+import { DamagedVaultError, isStoredVault, parseVault, placeholderFor, unwrapPasswordWrap, VAULT_KEY, type VaultV2 } from "@/lib/backup/wallet-vault";
+import { signalUnknownPasskey } from "@/lib/crypto/passkey";
 import v1Fixture from "@/lib/backup/__tests__/v1-vault.json";
 import * as saved from "@/lib/wallet/saved-wallets";
 import { walletKey, type WalletSnapshot } from "@/lib/wallet/saved-wallets";
@@ -26,6 +27,9 @@ vi.mock("@/lib/wallet/saved-wallets", async (orig) => {
   return { ...m, sealClearSnapshots: vi.fn(m.sealClearSnapshots), openSealedSnapshots: vi.fn(m.openSealedSnapshots), forgetSealedSnapshots: vi.fn(m.forgetSealedSnapshots) };
 });
 
+// Runs while the stand-in passkey prompt is open (say Lock now)
+const prompt = vi.hoisted(() => ({ during: null as (() => void) | null }));
+
 // WebAuthn stand-in: each "passkey" is a fixed AES key, so the vault side is tested for real
 vi.mock("@/lib/crypto/passkey", async (orig) => {
   const m = await orig<typeof import("@/lib/crypto/passkey")>();
@@ -36,11 +40,13 @@ vi.mock("@/lib/crypto/passkey", async (orig) => {
     ...m,
     createPasskeyWrap: vi.fn(async (raw: Uint8Array, kid: string, label: string) => {
       const credId = `cred-${++n}`;
+      prompt.during?.();
       const kek = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
       keks.set(credId, kek);
       const w = await env.wrapDataKey(raw, kek, env.wrapAad(kid, "passkey"));
       return { kind: "passkey", credId, prfSalt: btoa("s".repeat(32)), label, createdAt: 1, ...w };
     }),
+    signalUnknownPasskey: vi.fn(async () => {}),
     // The user picks the last stored passkey
     unwrapWithPasskey: vi.fn(async (wraps: { credId: string; iv: string; wrapped: string }[], kid: string) => {
       const w = wraps.at(-1);
@@ -610,12 +616,65 @@ describe("wallet key lock", () => {
 
   describe("passkey wraps", () => {
     const stored = () => JSON.parse(localStorage.getItem(VAULT_KEY)!) as VaultV2;
+    beforeEach(() => {
+      prompt.during = null;
+      vi.mocked(signalUnknownPasskey).mockClear();
+    });
+
+    it("passkeys() lists the stored passkeys while locked", async () => {
+      await enableLock(PW);
+      expect(await addPasskey(PW, "Laptop")).toBe("ok");
+      lockNow();
+      expect(passkeys()).toMatchObject([{ label: "Laptop", createdAt: 1 }]);
+    });
+
+    it("remove signals the credential as unused", async () => {
+      await enableLock(PW);
+      expect(await addPasskey(PW, "A")).toBe("ok");
+      const [a] = passkeys();
+      expect(signalUnknownPasskey).not.toHaveBeenCalled();
+      expect(await removePasskey(a!.credId)).toBe("ok");
+      expect(signalUnknownPasskey).toHaveBeenCalledWith(a!.credId);
+    });
+
+    it("Lock now during the passkey prompt stores no wrap and signals the new credential", async () => {
+      await enableLock(PW);
+      const before = localStorage.getItem(VAULT_KEY);
+      prompt.during = lockNow;
+      expect(await addPasskey(PW, "A")).toBe("locked");
+      expect(localStorage.getItem(VAULT_KEY)).toBe(before);
+      expect(signalUnknownPasskey).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(signalUnknownPasskey).mock.calls[0]![0]).toMatch(/^cred-/);
+    });
+
+    it("unlock by passkey finishes a pending sealing pass", async () => {
+      bookmarkStore.set([wallet()]);
+      await enableLock(PW);
+      expect(await addPasskey(PW, "A")).toBe("ok");
+      lockNow();
+      storage.setItem("ami-wallet-lock-pass", "1");
+      vi.mocked(saved.sealClearSnapshots).mockClear();
+      await unlockWithPasskey();
+      expect(saved.sealClearSnapshots).toHaveBeenCalled();
+      expect(sealPassPending()).toBe(false);
+    });
+
+    it("unwrapPasswordWrap: a malformed wrap is DamagedVaultError, a wrong password WrongPasswordError", async () => {
+      await enableLock(PW);
+      const v = stored();
+      await expect(unwrapPasswordWrap(v, "wrong password")).rejects.toBeInstanceOf(WrongPasswordError);
+      const bad = { ...v, wraps: v.wraps.map((w) => ({ ...w, iv: btoa("short") })) };
+      await expect(unwrapPasswordWrap(bad, PW)).rejects.toBeInstanceOf(DamagedVaultError);
+      const { raw } = await unwrapPasswordWrap(v, PW);
+      expect(raw).toHaveLength(32);
+      raw.fill(0);
+    });
 
     it("add then unlock by passkey opens the same entries", async () => {
       bookmarkStore.set([wallet(), tx]);
       await enableLock(PW);
       expect(await addPasskey(PW, "Laptop")).toBe("ok");
-      expect(passkeys()).toEqual([{ credId: "cred-1", label: "Laptop", createdAt: 1 }]);
+      expect(passkeys()).toEqual([{ credId: expect.stringMatching(/^cred-/), label: "Laptop", createdAt: 1 }]);
       // The stored vault still passes the validator (reloaded as a fresh tab would)
       expect(isStoredVault(stored())).toBe(true);
       expect(parseVault(localStorage.getItem(VAULT_KEY)!)).not.toBeNull();

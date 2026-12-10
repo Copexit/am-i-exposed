@@ -112,12 +112,17 @@ export async function createPasskeyWrap(raw: Uint8Array, kid: string, label: str
     return { kind: "passkey", credId, prfSalt: toB64(prfSalt), label, createdAt: Date.now(), ...w };
   } catch (e) {
     // The new credential is useless without a wrap: let its password manager drop it.
-    try {
-      await pkc()?.signalUnknownCredential?.({ rpId: location.hostname, credentialId: credId });
-    } catch {
-      // best effort; the original error is what the caller needs
-    }
+    await signalUnknownPasskey(credId);
     throw e;
+  }
+}
+
+/** Best effort: tells the passkey's password manager the credential is no longer used here (where supported). Never throws. */
+export async function signalUnknownPasskey(credId: string): Promise<void> {
+  try {
+    await pkc()?.signalUnknownCredential?.({ rpId: location.hostname, credentialId: credId });
+  } catch {
+    // unsupported or refused: nothing more to do
   }
 }
 

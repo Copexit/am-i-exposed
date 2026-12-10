@@ -11,7 +11,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { storage } from "@/lib/platform";
 import {
   DEFAULT_ITERATIONS, MAX_ITERATIONS, MIN_ITERATIONS, WrongPasswordError, derivePasswordKey, isSealedEnvelope, newDataKey,
-  openJsonKeyed, openWithDek, sealWithDek, unwrapDataKey, wrapAad, wrapDataKey,
+  openJsonKeyed, openWithDek, sealWithDek, unwrapDataKey, unwrapRawDataKey, wrapAad, wrapDataKey,
   type DataKey, type SealedEnvelope,
 } from "@/lib/crypto/envelope";
 import { SIGNER_DEVICES, type SignerDevice } from "@/lib/payjoin/signer";
@@ -207,23 +207,13 @@ export async function openVault(v: StoredVault, password: string): Promise<{ vau
 
 /**
  * The vault's raw data key, decrypted from its password wrap, for rewrapping
- * (adding a passkey): the caller zero-fills it. Throws WrongPasswordError.
+ * (adding a passkey): the caller zero-fills it. Throws WrongPasswordError, or DamagedVaultError on a malformed wrap.
  */
 export async function unwrapPasswordWrap(v: VaultV2, password: string): Promise<{ raw: Uint8Array }> {
   const pw = v.wraps.find((w): w is PasswordWrap => w.kind === "password");
   if (!pw) throw new DamagedVaultError();
-  const kek = await derivePasswordKey(password, pw.salt, pw.iterations);
-  const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  try {
-    const raw = await globalThis.crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: bytes(pw.iv), additionalData: new TextEncoder().encode(wrapAad(v.kid, "password")) },
-      kek,
-      bytes(pw.wrapped),
-    );
-    return { raw: new Uint8Array(raw) };
-  } catch {
-    throw new WrongPasswordError();
-  }
+  const raw = await damagedUnlessWrongPassword(derivePasswordKey(password, pw.salt, pw.iterations).then((kek) => unwrapRawDataKey(pw, kek, wrapAad(v.kid, "password"))));
+  return { raw };
 }
 
 /** WrongPasswordError passes through; any other failure to open is a damaged vault. */
