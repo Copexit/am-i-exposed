@@ -6,9 +6,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, X } from "lucide-react";
 import { SheetPanel } from "@/components/native/SheetPanel";
 import { useModal } from "@/components/native/top-modal";
+import { useNetwork } from "@/context/NetworkContext";
 import { deviceById } from "@/lib/connect/devices";
 import { connectReducer, initialConnect } from "@/lib/connect/state";
 import type { WalletPayloadResult } from "@/lib/connect/payload";
+import { ConfirmStep } from "./ConfirmStep";
 import { DeviceGrid, deviceName } from "./DeviceGrid";
 import { ImportStep } from "./ImportStep";
 
@@ -18,13 +20,14 @@ export interface ConnectWalletSheetProps {
   /** From the hash: device to open at, or null for the grid */
   initialDevice: string | null;
   onClose: () => void;
-  /** Phase 1: a valid single-sig payload; page.tsx passes handleSubmit */
+  /** Phase 2: the confirmed single-sig payload; page.tsx passes handleSubmit */
   onPayload: (payload: string) => void;
 }
 
 /** Guided watch-only import: pick a device, follow its export steps, hand over the payload. */
 export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: ConnectWalletSheetProps): JSX.Element {
   const { t } = useTranslation();
+  const { network } = useNetwork();
   const [s, dispatch] = useReducer(connectReducer, initialDevice, (deviceId) => connectReducer(initialConnect, { type: "open", deviceId }));
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef<(() => void) | null>(null);
@@ -34,23 +37,25 @@ export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: Connec
   useModal(ref, true, close);
 
   const spec = s.step === 2 ? deviceById(s.deviceId) : null;
-  const title = !spec
+  const title = s.step === 3
+    ? t("connect.confirm.title", { defaultValue: "Check the wallet" })
+    : !spec
     ? t("connect.title", { defaultValue: "Connect a wallet" })
     : spec.id === "xpub"
       ? t("connect.pasteTitle", { defaultValue: "Paste an xpub or descriptor" })
       : t("connect.exportFrom", { name: deviceName(spec, t), defaultValue: "Export from {{name}}" });
 
-  const imported = (result: WalletPayloadResult) => {
-    if (result.kind !== "wallet") {
-      dispatch({ type: "imported", result });
-      return;
-    }
-    // Phase 1: a wallet ends the sheet (no confirm step yet), handed over once
-    if (handedOver.current) return;
+  const imported = (result: WalletPayloadResult) => dispatch({ type: "imported", result });
+
+  // Phase 2: confirming ends the sheet (no connection step yet), handed over once
+  const confirm = (fingerprint: string | null, accountPath: string | null) => {
+    if (handedOver.current || !s.payload) return;
     handedOver.current = true;
-    onPayload(result.payload);
+    dispatch({ type: "confirm", fingerprint, accountPath });
+    onPayload(s.payload);
     close();
   };
+  const canGoBack = s.step === 2 || s.step === 3;
 
   const iconBtn = "shrink-0 h-11 w-11 flex items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none";
 
@@ -70,12 +75,12 @@ export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: Connec
         header={
           <div className="px-5 sm:px-6 pt-1 sm:pt-4 pb-3">
             <div className="flex items-center gap-1 -mx-2">
-              {s.step === 2 && (
+              {canGoBack && (
                 <button type="button" onClick={() => dispatch({ type: "back" })} aria-label={t("connect.back", { defaultValue: "Back" })} className={iconBtn}>
                   <ArrowLeft size={20} aria-hidden="true" />
                 </button>
               )}
-              <span className={`flex-1 font-mono text-[11px] text-muted ${s.step === 2 ? "" : "pl-2"}`}>
+              <span className={`flex-1 font-mono text-[11px] text-muted ${canGoBack ? "" : "pl-2"}`}>
                 {t("connect.stepOf", { n: s.step, total: TOTAL_STEPS, defaultValue: "Step {{n}} of {{total}}" })}
               </span>
               <button type="button" onClick={close} aria-label={t("common.close", { defaultValue: "Close" })} className={iconBtn}>
@@ -83,7 +88,7 @@ export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: Connec
               </button>
             </div>
             <h2 id={titleId} className="text-[20px] font-semibold text-foreground text-balance">{title}</h2>
-            {!spec && (
+            {s.step === 1 && (
               <p className="mt-1 text-sm text-muted">{t("connect.subtitle", { defaultValue: "Watch-only: keys stay on the device." })}</p>
             )}
           </div>
@@ -99,7 +104,9 @@ export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: Connec
               exit={{ opacity: 0, x: -12 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
             >
-              {spec ? (
+              {s.step === 3 ? (
+                <ConfirmStep state={s} appNetwork={network} onConfirm={confirm} onBack={() => dispatch({ type: "back" })} />
+              ) : s.step > 3 ? null : spec ? (
                 <ImportStep
                   spec={spec}
                   method={s.method}

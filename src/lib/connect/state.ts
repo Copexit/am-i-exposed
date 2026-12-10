@@ -25,6 +25,8 @@ export type ConnectAction =
   | { type: "method"; via: ImportVia }
   | { type: "imported"; result: WalletPayloadResult }
   | { type: "fileError"; error: "file-too-large" | "file-unreadable" }
+  /** fingerprint null = skipped (watch only) */
+  | { type: "confirm"; fingerprint: string | null; accountPath: string | null }
   | { type: "back" };
 
 export const initialConnect: ConnectState = {
@@ -62,7 +64,10 @@ export function connectReducer(s: ConnectState, a: ConnectAction): ConnectState 
       return { ...s, error: a.result.kind };
     case "fileError":
       return { ...s, error: a.error };
+    case "confirm":
+      return s.step === 3 ? { ...s, step: 4, fingerprint: a.fingerprint, accountPath: a.accountPath } : s;
     case "back":
+      if (s.step === 3) return { ...s, step: 2, payload: null, parsed: null, network: null, error: null };
       return s.step === 2 ? { ...s, step: 1, payload: null, parsed: null, error: null } : s;
   }
 }

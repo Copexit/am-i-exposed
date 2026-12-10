@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { HDKey } from "@scure/bip32";
 import { describeImport } from "../confirm";
 import { toWalletPayload } from "../payload";
-import { descriptorChecksum, parseXpub } from "@/lib/bitcoin/descriptor";
+import { descriptorChecksum, deriveOneAddress, parseXpub } from "@/lib/bitcoin/descriptor";
 
 const ZPUB = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
 const seed = new Uint8Array(32).fill(7);
@@ -55,6 +55,6 @@ describe("describeImport", () => {
     const body = `wpkh([deadbeef/84h/0h/0h]${ZPUB}/1/*)`;
     const parsed = parseXpub(`${body}#${descriptorChecksum(body)}`);
     expect(parsed.singleChain).toBe(1);
-    expect(describeImport(parsed, "mainnet").firstAddress).not.toBe("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
+    expect(describeImport(parsed, "mainnet").firstAddress).toBe(deriveOneAddress(parsed, 1, 0).address);
   });
 });

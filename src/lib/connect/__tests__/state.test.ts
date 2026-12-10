@@ -57,4 +57,18 @@ describe("connectReducer", () => {
     expect(connectReducer(dirty, { type: "open", deviceId: null })).toEqual(initialConnect);
     expect(connectReducer(dirty, { type: "open", deviceId: dev.id })).toEqual(at2);
   });
+  it("confirm moves 3 -> 4 with fingerprint and path", () => {
+    const at3 = connectReducer(at2, { type: "imported", result: wallet });
+    expect(connectReducer(at3, { type: "confirm", fingerprint: "deadbeef", accountPath: "m/84'/0'/0'" })).toMatchObject({
+      step: 4, fingerprint: "deadbeef", accountPath: "m/84'/0'/0'", payload: "p",
+    });
+    expect(connectReducer(at3, { type: "confirm", fingerprint: null, accountPath: null })).toMatchObject({ step: 4, fingerprint: null, accountPath: null });
+  });
+  it("confirm outside step 3 is a no-op", () => {
+    expect(connectReducer(at2, { type: "confirm", fingerprint: "deadbeef", accountPath: null })).toBe(at2);
+  });
+  it("back from 3 returns to step 2 and clears the payload", () => {
+    const at3 = connectReducer(at2, { type: "imported", result: wallet });
+    expect(connectReducer(at3, { type: "back" })).toMatchObject({ step: 2, deviceId: dev.id, payload: null, parsed: null, network: null, error: null });
+  });
 });

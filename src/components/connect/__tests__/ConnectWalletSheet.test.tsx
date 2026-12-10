@@ -79,12 +79,18 @@ describe("ConnectWalletSheet", () => {
     expect(screen.getByRole("textbox")).toBeTruthy();
   });
 
-  it("pasting a zpub calls onPayload once with it", async () => {
+  it("pasting a zpub lands on the confirm step; Yes, continue calls onPayload once with it", async () => {
     const { onPayload, onClose } = open("xpub");
     expect(screen.getByRole("heading", { name: "Paste an xpub or descriptor" })).toBeTruthy();
     paste(ZPUB);
-    // A second Continue while the sheet closes: the hand-off guard keeps it to one onPayload
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { name: "Check the wallet" })).toBeTruthy();
+    expect(screen.getByText("Step 3 of 7")).toBeTruthy();
+    expect(onPayload).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("textbox", { name: "Master fingerprint" }), { target: { value: "deadbeef" } });
+    const yes = screen.getByRole("button", { name: "Yes, continue" });
+    fireEvent.click(yes);
+    // A second click while the sheet closes: the hand-off guard keeps it to one onPayload
+    fireEvent.click(yes);
     expect(onPayload).toHaveBeenCalledTimes(1);
     expect(onPayload).toHaveBeenCalledWith(ZPUB);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
@@ -110,7 +116,8 @@ describe("ConnectWalletSheet", () => {
     const { onPayload } = open("coldcard-mk4");
     const file = new File([JSON.stringify(coldcardJson().json)], "coldcard-export.json", { type: "application/json" });
     fireEvent.change(screen.getByTestId("connect-file"), { target: { files: [file] } });
-    await waitFor(() => expect(onPayload).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, continue" }));
+    expect(onPayload).toHaveBeenCalledTimes(1);
     expect(onPayload.mock.calls[0]![0]).toMatch(/^wpkh\(\[[0-9a-f]{8}\/84h\/0h\/0h\]xpub\w+\/<0;1>\/\*\)/);
   });
 
@@ -136,5 +143,17 @@ describe("ConnectWalletSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByText("Step 1 of 7")).toBeTruthy();
     expect(screen.getAllByTestId(/^connect-device-/)).toHaveLength(11);
+  });
+
+  it("back from step 3 returns to the export steps without handing over", async () => {
+    const { onPayload } = open("xpub");
+    paste(ZPUB);
+    fireEvent.click(await screen.findByRole("button", { name: "Different address: go back" }));
+    expect(await screen.findByText("Step 2 of 7")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Paste an xpub or descriptor" })).toBeTruthy();
+    paste(ZPUB);
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    expect(await screen.findByText("Step 2 of 7")).toBeTruthy();
+    expect(onPayload).not.toHaveBeenCalled();
   });
 });
