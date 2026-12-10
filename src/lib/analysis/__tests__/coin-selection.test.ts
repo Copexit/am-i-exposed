@@ -722,3 +722,31 @@ describe("adviseCoinSelection: outputs sized by script type", () => {
     expect(e.kind === "plan" && e.plan.fee).toBe(10 + 58 + 34 + 43);
   });
 });
+
+describe("adviseCoinSelection: an 11-coin wallet (Android report: the app hung after Suggest)", () => {
+  // 3 clusters, mixed values from dust-adjacent to whole coins, change and CoinJoin coins, labels.
+  const w = [
+    coin(1_250_000, { cluster: "a", group: "a", origin: "received", labelTags: ["kyc"] }),
+    coin(830_000, { cluster: "a", group: "a", origin: "change", txid: "pa" }),
+    coin(412_345, { cluster: "a", group: "a", origin: "change", txid: "pa" }),
+    coin(99_000, { cluster: "b", group: "b", origin: "received", labelTags: ["nokyc"] }),
+    coin(54_321, { cluster: "b", group: "b", origin: "change" }),
+    coin(20_000, { cluster: "b", group: "b", origin: "self" }),
+    coin(5_000_000, { cluster: "c", group: "c", origin: "mixed" }),
+    coin(5_000_000, { cluster: "c2", group: "c", origin: "mixed" }),
+    coin(2_317_004, { cluster: "c3", group: "c", origin: "coinjoin-change" }),
+    coin(7_777, { cluster: "b", group: "b", origin: "received" }),
+    coin(600, { origin: "unknown" }),
+  ];
+  it("answers every amount and fee rate in milliseconds, never stalling", () => {
+    const total = w.reduce((s, c) => s + c.utxo.value, 0);
+    for (const amount of [1_000, 30_000, 100_000, 600_000, 1_000_000, 4_999_000, 7_000_000, Math.floor(total * 0.95)]) {
+      for (const rate of [0.5, 1, 5, 25, 120]) {
+        const start = performance.now();
+        const a = adviseCoinSelection(w, amount, rate);
+        expect(performance.now() - start).toBeLessThan(PERF_BUDGET_MS / 30);
+        expect(a.kind).not.toBe("invalid");
+      }
+    }
+  });
+});
