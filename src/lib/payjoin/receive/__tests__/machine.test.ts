@@ -210,6 +210,27 @@ describe("receive machine", () => {
     expect(d.broadcast).toBe(false);
   });
 
+  it("checking: an unconfirmed sighting keeps the checks in charge", () => {
+    const seen = apply(held("checking"), { t: "seen-tx", txid: OTHER, kind: "plain", confirmed: false });
+    expect(seen.patch).toEqual({ watching: OTHER });
+    expect(seen.screen).toBe("working");
+    // dropped: nothing to fall back to before the checks
+    const d = apply(seen.lock, { t: "dropped" });
+    expect(d.patch).toEqual({});
+    expect(d.broadcast).toBe(false);
+    // check-failed still ends it, and nothing later broadcasts
+    const stopped = apply(held("checking"), { t: "stop" }).lock;
+    const seen2 = apply(stopped, { t: "seen-tx", txid: ORIG, kind: "fallback", confirmed: false }).lock;
+    const failed = apply(seen2, { t: "check-failed" });
+    expect(failed.patch).toEqual({ state: "ended", endKind: "check-failed" });
+    expect(failed.broadcast).toBe(false);
+    for (const t of ["dropped", "tick", "stop", "checked"] as const) {
+      expect(stepReceive(failed.lock, { t }, T0 + SESSION_SECS * 1000).broadcastOriginal).toBe(false);
+    }
+    // A confirmed payment is still an outcome
+    expect(apply(held("checking"), { t: "seen-tx", txid: OTHER, kind: "plain", confirmed: true }).lock.state).toBe("received-plain");
+  });
+
   it("seen-tx in contribute or sign: confirming", () => {
     for (const s of ["contribute", "sign"] as const) {
       const r = apply(held(s), { t: "seen-tx", txid: ORIG, kind: "fallback", confirmed: false });

@@ -129,7 +129,9 @@ function patchFor(lock: ReceiveLock, e: RxEvent, now: number): Partial<ReceiveLo
     case "broadcast-rejected":
       return s === "fallback" ? { state: "ended" } : {};
     case "seen-tx":
-      if (!e.confirmed) return { state: "confirming", watching: e.txid };
+      // In checking an unconfirmed sighting only notes the txid: the checks still decide
+      // (a later check-failed must stay effective, and a drop must not broadcast an unchecked Original)
+      if (!e.confirmed) return s === "checking" ? { watching: e.txid } : { state: "confirming", watching: e.txid };
       return { state: e.kind === "payjoin" ? "received-payjoin" : "received-plain", watching: e.txid, paidBy: e.txid };
     case "dropped":
       if (s !== "confirming") return {};
