@@ -72,6 +72,13 @@ describe("WalletLockSettings passkeys", () => {
     await waitFor(() => expect(removePasskey).toHaveBeenCalledWith("c1"));
   });
 
+  it("the passkey list hides while another form (Turn off) is open", () => {
+    keys = KEYS;
+    render(<WalletLockSettings />);
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(screen.queryByTestId("wallet-lock-passkeys")).toBeNull();
+  });
+
   it("while locked: the list without Remove, no Add a passkey", async () => {
     keys = KEYS;
     Object.assign(lock, { on: true, unlocked: false });

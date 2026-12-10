@@ -19,6 +19,12 @@ test("connect with a password and a passkey, reload, unlock with the passkey", a
   test.skip(added !== true, `This Chromium's virtual authenticator does not take hasPrf: ${String(added)}`);
 
   await page.goto("/");
+  // passkeyPossible() hides the checkbox where the browser reports no PRF: an environment gap, not a failure
+  const prf = await page.evaluate(async () => {
+    const pkc = PublicKeyCredential as unknown as { getClientCapabilities?: () => Promise<Record<string, boolean>> };
+    return (await pkc.getClientCapabilities?.())?.["extension:prf"];
+  });
+  test.skip(prf === false, "This Chromium reports extension:prf false in getClientCapabilities()");
   await page.getByRole("button", { name: "Connect a wallet" }).click();
   const sheet = page.getByRole("dialog");
   await sheet.getByTestId("connect-device-xpub").click();

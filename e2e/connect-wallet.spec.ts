@@ -12,6 +12,8 @@ test.beforeEach(async ({ page }, testInfo) => {
   await page.addInitScript((ack) => {
     if (ack) sessionStorage.setItem("xpub-privacy-ack", "1");
     localStorage.setItem("analysis-settings", JSON.stringify({ walletGapLimit: 2 }));
+    // No passkey offer here (connect-passkey.spec.ts covers it): a checked-by-default passkey would wait on a missing authenticator
+    if (window.PublicKeyCredential) Object.assign(PublicKeyCredential, { getClientCapabilities: async () => ({ "extension:prf": false }) });
   }, !WARNS.test(testInfo.title));
   await mockMempoolApi(page);
 });

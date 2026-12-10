@@ -50,7 +50,7 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<"wrong" | "damaged" | "failed" | "passkey" | "passkey-add" | "no-prf" | null>(null);
   const [canPasskey, setCanPasskey] = useState(false);
-  const [withPasskey, setWithPasskey] = useState(false);
+  const [withPasskey, setWithPasskey] = useState(true);
   const keys = usePasskeys();
   useEffect(() => { void passkeyPossible().then(setCanPasskey); }, []);
 
@@ -95,13 +95,14 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
     } catch (e) {
       setError(e instanceof PasskeyError ? "passkey" : e instanceof DamagedVaultError ? "damaged" : "failed");
       setBusy(false);
+      document.getElementById(`${id}-unlock-pw`)?.focus();
     }
   };
 
-  const passwordField = (label: string, value: string, set: (v: string) => void, extra: { autoComplete: string; invalid?: boolean }): ReactNode => (
+  const passwordField = (label: string, value: string, set: (v: string) => void, extra: { autoComplete: string; invalid?: boolean; id?: string }): ReactNode => (
     <label className="block space-y-1">
       <span className="text-[13px] text-muted">{label}</span>
-      <input type="password" value={value} autoComplete={extra.autoComplete} aria-invalid={extra.invalid || undefined}
+      <input id={extra.id} type="password" value={value} autoComplete={extra.autoComplete} aria-invalid={extra.invalid || undefined}
         onChange={(e) => { set(e.target.value); setError(null); }} className={`${inputClass} min-h-[44px]`} />
     </label>
   );
@@ -156,7 +157,7 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
                     </div>
                   )}
                   {lock.on && lock.unlocked && <p className="text-sm text-foreground">{t("connect.storage.underLock", { defaultValue: "Saved under your wallet lock." })}</p>}
-                  {askUnlock && passwordField(t("connect.storage.lockPassword", { defaultValue: "Wallet lock password" }), pw, setPw, { autoComplete: "current-password", invalid: error === "wrong" })}
+                  {askUnlock && passwordField(t("connect.storage.lockPassword", { defaultValue: "Wallet lock password" }), pw, setPw, { autoComplete: "current-password", invalid: error === "wrong", id: `${id}-unlock-pw` })}
                   {askUnlock && keys.length > 0 && (
                     <button type="button" onClick={() => void submitWithPasskey()} disabled={busy}
                       className="min-h-[44px] px-1 -mx-1 text-sm text-bitcoin hover:underline underline-offset-4 cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none rounded disabled:opacity-50">

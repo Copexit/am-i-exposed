@@ -153,11 +153,11 @@ describe("StorageStep (web)", () => {
     expect(screen.queryByRole("checkbox", { name: "Also unlock with a passkey" })).toBeNull();
   });
 
-  it("Also unlock with a passkey: the lock is turned on, then the passkey is added with the same password", async () => {
+  it("Also unlock with a passkey (checked by default): the lock is turned on, then the passkey is added with the same password", async () => {
     possible = true;
     const onSubmit = vi.fn();
     render(<StorageStep onSubmit={onSubmit} />);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Also unlock with a passkey" }));
+    expect((await screen.findByRole("checkbox", { name: "Also unlock with a passkey" }) as HTMLInputElement).checked).toBe(true);
     pw("Password", "correct horse");
     pw("Repeat the password", "correct horse");
     fireEvent.click(save());
@@ -171,7 +171,7 @@ describe("StorageStep (web)", () => {
     addPasskey.mockResolvedValueOnce("no-prf");
     const onSubmit = vi.fn();
     render(<StorageStep onSubmit={onSubmit} />);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Also unlock with a passkey" }));
+    await screen.findByRole("checkbox", { name: "Also unlock with a passkey" });
     pw("Password", "correct horse");
     pw("Repeat the password", "correct horse");
     fireEvent.click(save());
@@ -188,7 +188,7 @@ describe("StorageStep (web)", () => {
     render(<StorageStep onSubmit={onSubmit} />);
     fireEvent.click(screen.getByRole("button", { name: "Unlock with passkey" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Passkey unlock did not work. Use the password.");
-    expect(screen.getByLabelText("Wallet lock password")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText("Wallet lock password"));
     expect(onSubmit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Unlock with passkey" }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ kind: "remember", encrypt: true, name: "" }));

@@ -76,11 +76,11 @@ export function WalletLockSettings() {
   const formBox = "rounded-lg border border-card-border bg-surface-elevated p-3 space-y-2 text-xs";
   const actions = (submitLabel: string, disabled: boolean, danger = false) => (
     <div className="flex justify-end gap-3">
-      <button type="button" onClick={() => go("idle")} disabled={busy} className="text-muted hover:text-foreground cursor-pointer min-h-[32px] disabled:opacity-40">
+      <button type="button" onClick={() => go("idle")} disabled={busy} className="text-muted hover:text-foreground cursor-pointer min-h-[44px] disabled:opacity-40">
         {t("wallet.bookmark.cancel", { defaultValue: "Cancel" })}
       </button>
       <button type="submit" disabled={busy || disabled} data-testid="wallet-lock-submit"
-        className={`${danger ? "text-severity-critical" : "text-bitcoin hover:text-bitcoin-hover"} font-medium cursor-pointer min-h-[32px] disabled:opacity-40 disabled:cursor-not-allowed`}>
+        className={`${danger ? "text-severity-critical" : "text-bitcoin hover:text-bitcoin-hover"} font-medium cursor-pointer min-h-[44px] disabled:opacity-40 disabled:cursor-not-allowed`}>
         {busy ? t("backup.encrypting", { defaultValue: "Encrypting..." }) : submitLabel}
       </button>
     </div>
@@ -138,7 +138,7 @@ export function WalletLockSettings() {
 
       {noPrf && <p role="status" className="text-[11px] text-severity-medium" data-testid="wallet-lock-passkey-no-prf">{noPrfMessage(t)}</p>}
 
-      {!IS_NATIVE && on && keys.length > 0 && (
+      {!IS_NATIVE && on && keys.length > 0 && (mode === "idle" || mode === "passkey") && (
         <div className="space-y-1 text-xs">
           <p className="text-muted">{t("walletLock.passkeys", { defaultValue: "Passkeys" })}</p>
           <ul className="space-y-1" data-testid="wallet-lock-passkeys">
