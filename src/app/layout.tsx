@@ -26,7 +26,7 @@ export const viewport: Viewport = IS_NATIVE ? { width: "device-width", initialSc
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://am-i.exposed"),
-  title: "am-i.exposed - Bitcoin Privacy Scanner",
+  title: "am-i.exposed - Bitcoin Privacy Scanner and Watch-only Wallet",
   description:
     "Bitcoin privacy scanner and watch-only wallet. Paste an address, txid or xpub for a privacy score, or watch a wallet and build PSBTs for your hardware wallet. Client-side, no tracking.",
   keywords: [
@@ -44,7 +44,7 @@ export const metadata: Metadata = {
     canonical: "https://am-i.exposed/",
   },
   openGraph: {
-    title: "am-i.exposed - Bitcoin Privacy Scanner",
+    title: "am-i.exposed - Bitcoin Privacy Scanner and Watch-only Wallet",
     description:
       "Bitcoin privacy scanner and watch-only wallet. Paste an address, txid or xpub for a privacy score, or watch a wallet and build PSBTs for your hardware wallet. Client-side, no tracking.",
     url: "https://am-i.exposed/",
@@ -54,7 +54,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "am-i.exposed - Bitcoin Privacy Scanner",
+    title: "am-i.exposed - Bitcoin Privacy Scanner and Watch-only Wallet",
     description:
       "Bitcoin privacy scanner and watch-only wallet. Paste an address, txid or xpub for a privacy score, or watch a wallet and build PSBTs for your hardware wallet. Client-side, no tracking.",
   },
