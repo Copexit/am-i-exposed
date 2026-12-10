@@ -177,8 +177,9 @@ impl Origin {
     }
 }
 
-/// `https://host[:port]` with no path. `http://` only for localhost and only
-/// when `allow_http` (debug builds, for the local test stack).
+/// `https://host[:443]` with no path. `http://` (any port) only for localhost
+/// and only when `allow_http` (debug builds, for the local test stack). Host
+/// names are `[a-z0-9.-]` only, so nothing else can reach the CONNECT line.
 fn origin(url: &str, allow_http: bool) -> Result<Origin, String> {
     let invalid = || "invalid".to_string();
     let (tls, rest) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) {
@@ -195,7 +196,9 @@ fn origin(url: &str, allow_http: bool) -> Result<Origin, String> {
         None => (rest, if tls { 443 } else { 80 }),
     };
     let host = host.to_ascii_lowercase();
-    if host.is_empty() || port == 0 || (!tls && !(allow_http && (host == "localhost" || host == "127.0.0.1"))) {
+    let plain_host = !host.is_empty() && host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-');
+    let local = host == "localhost" || host == "127.0.0.1";
+    if !plain_host || port == 0 || (tls && port != 443) || (!tls && !(allow_http && local)) {
         return Err(invalid());
     }
     Ok(Origin { tls, host, port })
@@ -217,14 +220,21 @@ async fn tls(stream: Stream, host: &str) -> Result<Stream, String> {
     Ok(Box::new(s))
 }
 
+/// `read_head`'s error for a response that is not HTTP/1.x (I/O errors are
+/// returned as their reason).
+const MALFORMED: &str = "malformed response";
+
 /// An HTTP/1.x response head: its status and the lowercased head. Read byte
 /// by byte so nothing past it (the tunnel's first bytes) is consumed.
 async fn read_head(s: &mut Stream) -> Result<(u16, String), String> {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
+        if head.len() >= MAX_HEAD {
+            return Err(MALFORMED.into());
+        }
         let mut b = [0u8; 1];
-        if head.len() >= MAX_HEAD || s.read(&mut b).await.map_err(|e| e.to_string())? == 0 {
-            return Err("malformed response".into());
+        if s.read(&mut b).await.map_err(|e| e.to_string())? == 0 {
+            return Err("connection closed".into());
         }
         head.push(b[0]);
     }
@@ -233,7 +243,7 @@ async fn read_head(s: &mut Stream) -> Result<(u16, String), String> {
         .strip_prefix("http/1.")
         .and_then(|r| r.split(' ').nth(1))
         .and_then(|c| c.parse().ok())
-        .ok_or("malformed response")?;
+        .ok_or(MALFORMED)?;
     Ok((status, head))
 }
 
@@ -273,7 +283,9 @@ async fn tunnel_keys(relay: &str, directory: &str, proxy: Option<&str>, allow_ht
         d.host_header()
     );
     s.write_all(get.as_bytes()).await.map_err(|e| dir_err(e.to_string()))?;
-    let (status, head) = read_head(&mut s).await.map_err(|_| "invalid".to_string())?;
+    let (status, head) = read_head(&mut s)
+        .await
+        .map_err(|e| if e == MALFORMED { "invalid".to_string() } else { dir_err(e) })?;
     // No redirects: anything but 200 is the directory's answer, not keys
     if status != 200 {
         return Err(dir_err(status.to_string()));
@@ -376,8 +388,11 @@ mod tests {
                 s.write_all(&[5, 0]).await.unwrap();
                 let mut req = [0u8; 5];
                 s.read_exact(&mut req).await.unwrap();
+                assert_eq!(req[..4], [5, 1, 0, 3], "CONNECT to a domain name");
                 let mut target = vec![0u8; req[4] as usize + 2];
                 s.read_exact(&mut target).await.unwrap();
+                let (host, port) = target.split_at(req[4] as usize);
+                assert_eq!((host, port), (&b"localhost"[..], &9u16.to_be_bytes()[..]), "SOCKS target is the relay");
                 s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
             }
             let mut seen = head(&mut s).await;
@@ -455,6 +470,41 @@ mod tests {
         });
         let got = ohttp_keys(&format!("http://127.0.0.1:{port}"), DIR, None, true, Duration::from_millis(300)).await;
         assert_eq!(got, Err("timeout".into()));
+    }
+
+    #[tokio::test]
+    async fn ohttp_keys_directory_closing_before_its_answer_is_a_directory_error() {
+        let (port, _) = stub(false, CONNECTED, Vec::new()).await;
+        assert_eq!(keys(format!("http://127.0.0.1:{port}"), None).await, Err("directory:connection closed".into()));
+        let (port, _) = stub(false, CONNECTED, b"SSH-2.0-x\r\n\r\n".to_vec()).await;
+        assert_eq!(keys(format!("http://127.0.0.1:{port}"), None).await, Err("invalid".into()));
+    }
+
+    #[tokio::test]
+    async fn builtin_tor_off_is_a_relay_error_and_never_connects_directly() {
+        crate::tor::tor_stop();
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        let got = payjoin_ohttp_keys(relay, DIR.into(), Some(crate::tor::BUILTIN.into())).await;
+        assert!(got.as_ref().is_err_and(|e| e.starts_with("relay:")), "{got:?}");
+        // Nothing reached the relay address: no direct connection behind Tor's back
+        assert!(tokio::time::timeout(Duration::from_millis(200), l.accept()).await.is_err());
+    }
+
+    #[test]
+    fn hosts_are_plain_names_and_https_is_port_443_only() {
+        for bad in [
+            "https://pj.example.org\r\nX-Injected: 1",
+            "https://pj example.org",
+            "https://pj_example.org",
+            "https://pj.example.org%0d%0a",
+            "http://localhost\r\n:3501",
+        ] {
+            assert_eq!(origin(bad, true), Err("invalid".into()), "{bad:?}");
+        }
+        assert_eq!(origin("https://pj.example.org:443", false).map(|o| o.port), Ok(443));
+        assert_eq!(origin("https://pj.example.org:8443", false), Err("invalid".into()));
+        assert_eq!(origin("http://localhost:3501", true).map(|o| o.port), Ok(3501));
     }
 
     #[test]
