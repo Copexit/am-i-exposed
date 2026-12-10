@@ -40,7 +40,7 @@ import { buildErrorText, buildFromPlan, KeyOriginFields, useKeyOrigin } from "..
 import { useSignerName } from "./SignerQuestion";
 import { CheckStep, explainProposal, payScriptHex, savedWalletName, type Explained } from "./CheckStep";
 import { bookmarkStore } from "@/hooks/useBookmarks";
-import { resolvePlaceholder } from "@/hooks/walletVault";
+import { resolvePlaceholder, useWalletLock } from "@/hooks/walletVault";
 import { StopScreen } from "./StopScreen";
 import { Outcome } from "./Outcome";
 import { clock, GHOST, PRIMARY, SECONDARY, StepHeading, when } from "./ui";
@@ -133,9 +133,12 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
   const shown: Shown | "loading" = machineShown === "review" || machineShown === "sign1" || lock ? machineShown : "loading";
   /** Sign 2's signed copy while it is stored (act "signed"), and whether that failed */
   const [sign2Save, setSign2Save] = useState<{ hex: string; state: "saving" | "failed" } | null>(null);
+  // Read again on unlock: a locked wallet's name is on its vault entry
+  const { unlocked } = useWalletLock();
   const walletName = useMemo(
     () => (rec && !(key && p.infos) ? savedWalletName(rec, bookmarkStore.getSnapshot(), resolvePlaceholder) : null),
-    [rec, key, p.infos],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unlocked: the vault is module memory
+    [rec, key, p.infos, unlocked],
   );
 
   useFocusTrap(dialogRef, true);

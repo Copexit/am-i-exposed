@@ -1,18 +1,21 @@
 // @vitest-environment jsdom
+import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const m = vi.hoisted(() => ({ push: vi.fn(), pathname: "/" }));
 vi.mock("next/navigation", () => ({ usePathname: () => m.pathname, useRouter: () => ({ push: m.push }) }));
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => String(o?.defaultValue ?? k) }),
+  useTranslation: () => ({
+    t: (k: string, o: Record<string, unknown> = {}) => String(o.defaultValue ?? k).replace(/\{\{(\w+)\}\}/g, (_, n: string) => String(o[n])),
+  }),
 }));
 
 import { WalletsMenu } from "../WalletsMenu";
 import { bookmarkStore, type Bookmark } from "@/hooks/useBookmarks";
 import { payjoinHandoff } from "@/hooks/usePayjoinSessions";
-import { placeholderFor } from "@/lib/backup/wallet-vault";
 import { ZPUB } from "@/lib/wallet/__tests__/fake-chain";
+import { enableLock, lockNow, vaultStore } from "@/hooks/walletVault";
 
 const wallet = (over: Partial<Bookmark> = {}): Bookmark => ({
   input: ZPUB, type: "wallet", grade: "B", score: 70, savedAt: 1, scriptType: "p2wpkh", network: "mainnet", ...over,
@@ -21,6 +24,8 @@ const wallet = (over: Partial<Bookmark> = {}): Bookmark => ({
 beforeEach(() => {
   localStorage.clear();
   bookmarkStore.remove();
+  lockNow();
+  vaultStore.remove();
   m.push.mockReset();
   m.pathname = "/";
   window.history.replaceState(null, "", "/");
@@ -47,16 +52,48 @@ describe("WalletsMenu", () => {
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toHaveLength(3);
   });
 
-  it("an unnamed wallet shows Wallet; a locked one hides its name, script type and network", () => {
-    const ph = placeholderFor(ZPUB);
-    bookmarkStore.set([wallet(), wallet({ input: ph, locked: true, label: "Secret name", scriptType: "p2tr", network: "testnet4" })]);
+  it("an unnamed wallet shows Wallet", () => {
+    bookmarkStore.set([wallet()]);
     render(<WalletsMenu />);
     openMenu();
     expect(screen.getByRole("button", { name: /^Wallet\s*p2wpkh/ })).toBeTruthy();
-    const locked = screen.getByRole("button", { name: "Wallet (locked)" });
-    expect(locked.textContent).not.toContain("Secret name");
-    expect(locked.textContent).not.toContain("p2tr");
-    expect(locked.textContent).not.toContain("testnet4");
+  });
+
+  const lockTwo = async () => {
+    bookmarkStore.set([
+      wallet({ label: "Cold storage" }),
+      wallet({ input: `wpkh(${ZPUB}/<0;1>/*)`, label: "Spending", scriptType: "p2tr", network: "testnet4", savedAt: 2 }),
+    ]);
+    expect(await enableLock("correct horse")).toBe(true);
+    lockNow();
+  };
+
+  it("locked: one row with the count and Unlock, no names in the DOM", async () => {
+    await lockTwo();
+    render(<WalletsMenu />);
+    openMenu();
+    expect(screen.getByText("2 locked wallets")).toBeTruthy();
+    // Unlock and Connect a wallet are the only choices
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["", "Unlock", "Connect a wallet"]);
+    const html = document.body.innerHTML;
+    for (const s of ["Cold storage", "Spending", "p2wpkh", "p2tr", "mainnet", "testnet4"]) expect(html).not.toContain(s);
+  });
+
+  it("after unlock: per-wallet rows with names from the vault", async () => {
+    await lockTwo();
+    render(<WalletsMenu />);
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    // Cancel goes back to the count row, the menu stays open
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("2 locked wallets")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    fireEvent.change(screen.getByTestId("unlock-wallets-password"), { target: { value: "correct horse" } });
+    fireEvent.click(screen.getByTestId("unlock-wallets-submit"));
+    const cold = await screen.findByRole("button", { name: /Cold storage/ }, { timeout: 5000 });
+    expect(cold.textContent).toContain("p2wpkh · mainnet");
+    expect(screen.getByRole("button", { name: /Spending/ }).textContent).toContain("p2tr · testnet4");
+    await waitFor(() => expect(screen.queryByText("2 locked wallets")).toBeNull());
   });
 
   it("picking one hands its input to the scanner", () => {

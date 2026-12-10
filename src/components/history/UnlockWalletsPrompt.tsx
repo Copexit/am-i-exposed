@@ -56,11 +56,11 @@ export function UnlockWalletsPrompt({ onUnlocked, onCancel }: { onUnlocked: () =
         {error === "failed" && t("walletLock.failed", { defaultValue: "The wallet lock could not be updated. Browser storage may be full." })}
       </p>
       <div className="flex justify-end gap-3">
-        <button type="button" onClick={onCancel} disabled={busy} className="text-muted hover:text-foreground cursor-pointer min-h-[32px] disabled:opacity-40">
+        <button type="button" onClick={onCancel} disabled={busy} className="text-muted hover:text-foreground cursor-pointer min-h-[44px] px-1 disabled:opacity-40">
           {t("wallet.bookmark.cancel", { defaultValue: "Cancel" })}
         </button>
         <button type="submit" disabled={busy || !pw} data-testid="unlock-wallets-submit"
-          className="text-bitcoin hover:text-bitcoin-hover font-medium cursor-pointer min-h-[32px] disabled:opacity-40 disabled:cursor-not-allowed">
+          className="text-bitcoin hover:text-bitcoin-hover font-medium cursor-pointer min-h-[44px] px-1 disabled:opacity-40 disabled:cursor-not-allowed">
           {busy ? t("walletLock.unlocking", { defaultValue: "Unlocking..." }) : t("walletLock.unlock", { defaultValue: "Unlock" })}
         </button>
       </div>

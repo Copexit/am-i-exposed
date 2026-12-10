@@ -95,6 +95,12 @@ export const resolvePlaceholder = (ph: string): string | null => savedWalletKey(
 /** The vault entry behind a placeholder (key, name, fingerprint, ...), or null while locked or unknown. */
 export const vaultEntry = (ph: string): VaultEntry | null => current()?.entries[ph] ?? null;
 
+/** What the UI may show of a bookmark: a locked one's fields from its vault entry while unlocked, nothing while locked. */
+export function walletDisplay(b: Bookmark): { name: string | null; scriptType: string | null; network: string | null } {
+  const f = b.locked === true ? current()?.entries[b.input] : b;
+  return { name: f?.label || null, scriptType: f?.scriptType ?? null, network: f?.network ?? null };
+}
+
 /** The data key of the unlocked vault, or null while locked or before a v1 vault's migration is stored (never an unstored key). */
 export const snapshotDek = (): DataKey | null => {
   const u = current();

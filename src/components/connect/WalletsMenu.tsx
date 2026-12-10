@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { usePathname, useRouter } from "next/navigation";
-import { Plus, Wallet } from "lucide-react";
+import { Lock, Plus, Wallet } from "lucide-react";
 import { useBookmarks } from "@/hooks/useBookmarks";
+import { useWalletLock, walletDisplay } from "@/hooks/walletVault";
+import { UnlockWalletsPrompt } from "@/components/history/UnlockWalletsPrompt";
 import { payjoinHandoff } from "@/hooks/usePayjoinSessions";
 import { openConnect } from "@/lib/hash-nav";
 
@@ -20,10 +22,15 @@ export function WalletsMenu({ compact = false, onNavigate }: { compact?: boolean
   const router = useRouter();
   const pathname = usePathname() ?? "/";
   const { bookmarks } = useBookmarks();
+  const lock = useWalletLock();
   const [open, setOpen] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const wallets = bookmarks.filter((b) => b.type === "wallet");
+  const all = bookmarks.filter((b) => b.type === "wallet");
+  // While locked, locked wallets are one count row: nothing about each shows until unlocked
+  const hidden = lock.on && !lock.unlocked ? all.filter((b) => b.locked === true).length : 0;
+  const wallets = hidden ? all.filter((b) => b.locked !== true) : all;
   const label = t("connect.menu.label", { defaultValue: "Wallets" });
 
   useEffect(() => {
@@ -59,7 +66,7 @@ export function WalletsMenu({ compact = false, onNavigate }: { compact?: boolean
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => { setOpen((o) => !o); setUnlocking(false); }}
         aria-label={label}
         title={label}
         aria-expanded={open}
@@ -70,22 +77,33 @@ export function WalletsMenu({ compact = false, onNavigate }: { compact?: boolean
       </button>
       {open && (
         <ul className="absolute right-0 top-full mt-2 z-50 w-72 max-h-[70vh] overflow-y-auto rounded-xl border border-hairline-strong bg-surface-float shadow-(--shadow-pop) p-2 text-left">
-          {wallets.map((b) => (
-            <li key={b.input}>
-              <button type="button" onClick={() => pick(b.input)} className={`${ROW} flex flex-col justify-center`}>
-                {b.locked ? (
-                  // A locked wallet shows nothing about itself until unlocked
-                  <span className="block text-foreground">{t("connect.menu.locked", { defaultValue: "Wallet (locked)" })}</span>
-                ) : (
-                  <>
-                    <span className="block text-foreground truncate">{b.label || t("connect.menu.unnamed", { defaultValue: "Wallet" })}</span>
-                    <span className="block font-mono text-[11px] text-muted">{b.scriptType} · {b.network}</span>
-                  </>
-                )}
-              </button>
+          {hidden > 0 && (
+            <li>
+              {unlocking ? (
+                <UnlockWalletsPrompt onUnlocked={() => setUnlocking(false)} onCancel={() => setUnlocking(false)} />
+              ) : (
+                <div className="flex items-center gap-2 pl-3 min-h-[44px] text-[13px]">
+                  <Lock size={13} className="text-bitcoin shrink-0" aria-hidden="true" />
+                  <span className="flex-1 text-foreground">{t("connect.menu.lockedCount", { count: hidden, defaultValue: "{{count}} locked wallets" })}</span>
+                  <button type="button" onClick={() => setUnlocking(true)} className={`rounded-lg px-3 min-h-[44px] text-bitcoin hover:text-bitcoin-hover font-medium cursor-pointer ${FOCUS}`}>
+                    {t("walletLock.unlock", { defaultValue: "Unlock" })}
+                  </button>
+                </div>
+              )}
             </li>
-          ))}
-          <li className={wallets.length > 0 ? "mt-1 pt-1 border-t border-hairline" : undefined}>
+          )}
+          {wallets.map((b) => {
+            const d = walletDisplay(b);
+            return (
+              <li key={b.input}>
+                <button type="button" onClick={() => pick(b.input)} className={`${ROW} flex flex-col justify-center`}>
+                  <span className="block text-foreground truncate">{d.name || t("connect.menu.unnamed", { defaultValue: "Wallet" })}</span>
+                  {d.scriptType && d.network && <span className="block font-mono text-[11px] text-muted">{d.scriptType} · {d.network}</span>}
+                </button>
+              </li>
+            );
+          })}
+          <li className={wallets.length > 0 || hidden > 0 ? "mt-1 pt-1 border-t border-hairline" : undefined}>
             <button type="button" onClick={connect} className={`${ROW} flex items-center gap-2 text-foreground`}>
               <Plus size={14} aria-hidden="true" />
               {t("connect.cta", { defaultValue: "Connect a wallet" })}

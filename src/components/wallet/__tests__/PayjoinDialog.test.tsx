@@ -116,6 +116,7 @@ import { applyEvent, loadRecord, sessionView } from "@/lib/payjoin/runner";
 import { originalFeeRate } from "@/lib/payjoin/psbt";
 import * as sessionsMod from "@/hooks/usePayjoinSessions";
 import { bookmarkStore } from "@/hooks/useBookmarks";
+import { enableLock, lockNow } from "@/hooks/walletVault";
 
 // Full flows sign and verify real PSBTs: give async queries room under a loaded test run
 configure({ asyncUtilTimeout: 5000 });
@@ -729,6 +730,21 @@ describe("PayjoinDialog: review fixes", () => {
     open({ sessionId: id, ...bare });
     await receiveProposal(id);
     expect(await screen.findByText(/Open the wallet "Daily" to continue/)).toBeTruthy();
+  });
+
+  it("Payjoin check names a locked wallet from its vault entry", async () => {
+    open();
+    const id = await throughSign1();
+    cleanup();
+    bookmarkStore.set([{ input: QUERY, type: "wallet", grade: "B", score: 70, label: "Daily", savedAt: 1, scriptType: "p2wpkh", network: "signet" }]);
+    expect(await enableLock("correct horse")).toBe(true);
+    // The name, script type and network are on the vault entry only
+    expect(bookmarkStore.getSnapshot()[0]).not.toHaveProperty("label");
+    try {
+      open({ sessionId: id, ...bare });
+      await receiveProposal(id);
+      expect(await screen.findByText(/Open the wallet "Daily" to continue/)).toBeTruthy();
+    } finally { lockNow(); }
   });
 
   it("a resumed session shows loading and no step until its lock is known", async () => {

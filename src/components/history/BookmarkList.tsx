@@ -7,7 +7,7 @@ import { gradeColor, truncateId } from "@/lib/constants";
 import type { Bookmark } from "@/hooks/useBookmarks";
 import { RemoveWalletBookmarkPrompt } from "./RemoveWalletBookmarkPrompt";
 import { UnlockWalletsPrompt } from "./UnlockWalletsPrompt";
-import { resolveBookmarkInput } from "@/hooks/walletVault";
+import { resolveBookmarkInput, useWalletLock, walletDisplay } from "@/hooks/walletVault";
 
 interface BookmarkListProps {
   bookmarks: Bookmark[];
@@ -30,6 +30,8 @@ export const BookmarkList = memo(function BookmarkList({
   const [confirming, setConfirming] = useState<string | null>(null);
   /** A locked wallet waiting for the password before it opens */
   const [unlocking, setUnlocking] = useState<string | null>(null);
+  // Re-render on lock and unlock: a locked wallet's name, script type and network are on its vault entry
+  useWalletLock();
 
   // A locked wallet's placeholder is never scanned: its key comes from the vault, after the password if needed
   const open = (bm: Bookmark) => {
@@ -40,7 +42,9 @@ export const BookmarkList = memo(function BookmarkList({
 
   return (
     <div className="flex flex-wrap items-start gap-2">
-      {bookmarks.map((bm) => (
+      {bookmarks.map((bm) => {
+        const d = walletDisplay(bm);
+        return (
         <Fragment key={bm.input}>
         <div
           data-testid={bm.type === "wallet" ? "wallet-bookmark-item" : undefined}
@@ -58,11 +62,11 @@ export const BookmarkList = memo(function BookmarkList({
             <span className={`font-bold ${gradeColor(bm.grade)}`}>
               {bm.grade}
             </span>
-            {(bm.label || bm.locked) && <span className="text-foreground truncate max-w-32">{bm.label || t("walletLock.lockedWallet", { defaultValue: "Locked wallet" })}</span>}
+            {(d.name || bm.locked) && <span className="text-foreground truncate max-w-32">{d.name || t("walletLock.lockedWallet", { defaultValue: "Locked wallet" })}</span>}
             {bm.type === "wallet" ? (
               <>
                 {!bm.locked && <span className="font-mono text-muted group-hover:text-foreground transition-colors truncate">{maskWalletKey(bm.input)}</span>}
-                <span className="text-muted whitespace-nowrap">{bm.scriptType} · {bm.network}</span>
+                {d.scriptType && d.network && <span className="text-muted whitespace-nowrap">{d.scriptType} · {d.network}</span>}
               </>
             ) : !bm.label && (
               <span className="font-mono text-muted group-hover:text-foreground transition-colors truncate max-w-32">
@@ -102,7 +106,8 @@ export const BookmarkList = memo(function BookmarkList({
           </div>
         )}
         </Fragment>
-      ))}
+        );
+      })}
     </div>
   );
 });
