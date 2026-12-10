@@ -270,6 +270,16 @@ describe("useBookmarks", () => {
       expect(result.current.bookmarks.map((b) => b.type)).toEqual(["txid", "address", "wallet"]);
     });
 
+    it("keeps a wallet's master fingerprint across a re-save", async () => {
+      const m = await import("../useBookmarks");
+      const { result } = renderHook(() => m.useBookmarks());
+      expect(m.setBookmarkFingerprint(ZPUB, "a1b2c3d4")).toBe(false);
+      act(() => { result.current.addBookmark(wallet); });
+      expect(m.setBookmarkFingerprint(ZPUB, "a1b2c3d4")).toBe(true);
+      act(() => { result.current.addBookmark({ ...wallet, grade: "A" }); });
+      expect(m.bookmarkFingerprint(ZPUB)).toBe("a1b2c3d4");
+    });
+
     it("exports without wallets by default, with them only when asked", async () => {
       const { result } = renderHook(() => useBookmarks());
       act(() => {

@@ -25,6 +25,8 @@ export interface Bookmark {
   snapshotKey?: string;
   /** Wallet only: `input` is a placeholder, the key is sealed in the wallet lock's vault */
   locked?: boolean;
+  /** Wallet only: master fingerprint entered for a bare xpub (8 lowercase hex), for the PSBT signer */
+  fingerprint?: string;
 }
 
 /** A wallet entry must carry a key that parses (checksum included), or a lock placeholder. */
@@ -131,6 +133,19 @@ export function mergeGraphs(items: unknown[]): number | null {
   return savedGraphStore.set(merged) ? count : null;
 }
 
+/** The master fingerprint on the wallet bookmark of `input`; null when there is no bookmark or none stored. */
+export function bookmarkFingerprint(input: string): string | null {
+  const fp = store.getSnapshot().find((b) => b.type === "wallet" && matchesInput(b, input))?.fingerprint;
+  return typeof fp === "string" && /^[0-9a-f]{8}$/.test(fp) ? fp : null;
+}
+
+/** Keeps a master fingerprint on the wallet bookmark of `input`; false when there is no such bookmark. */
+export function setBookmarkFingerprint(input: string, fingerprint: string): boolean {
+  const existing = store.getSnapshot();
+  if (!existing.some((b) => b.type === "wallet" && matchesInput(b, input))) return false;
+  return store.set(existing.map((b) => (b.type === "wallet" && matchesInput(b, input) ? { ...b, fingerprint } : b)));
+}
+
 export function useBookmarks() {
   // Remove entries the parser drops (truncated PSBTs saved by older versions) from storage
   useEffect(() => store.persistParsed(), []);
@@ -151,7 +166,9 @@ export function useBookmarks() {
       const existing = store.getSnapshot();
       // Remove duplicate if exists
       const filtered = existing.filter((b) => b.input !== bookmark.input);
-      const updated = [{ ...bookmark, savedAt: Date.now() }, ...filtered];
+      // A re-save keeps the wallet's remembered master fingerprint
+      const fingerprint = bookmark.fingerprint ?? existing.find((b) => b.input === bookmark.input)?.fingerprint;
+      const updated = [{ ...bookmark, ...(fingerprint ? { fingerprint } : {}), savedAt: Date.now() }, ...filtered];
       store.set(updated);
     },
     [],

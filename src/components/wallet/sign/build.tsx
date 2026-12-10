@@ -3,13 +3,15 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createApiClient } from "@/lib/api/client";
+import { storage } from "@/lib/platform";
+import { bookmarkFingerprint, setBookmarkFingerprint } from "@/hooks/useBookmarks";
 import type { NetworkConfig } from "@/lib/bitcoin/networks";
 import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import type { CoinSelectionPlan } from "@/lib/analysis/coin-selection";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import {
   antiSnipingLockTime, buildPsbt, CHANGE_GAP, changeAddress, freshCoins, isFingerprint, nextChangeIndex, parsePath,
-  PsbtBuildError, reservedChange, StaleCoinsError, type WalletKey,
+  PsbtBuildError, reservedChange, StaleCoinsError, walletId, type WalletKey,
 } from "@/lib/wallet/psbt-builder";
 import type { Built } from "./SignStep";
 
@@ -68,19 +70,51 @@ export const ERR_EN: Record<PsbtBuildError["reason"], string> = {
   recipient: "The recipient is not a valid address for this network.",
 };
 
-/** Fingerprint and account path for the signer: asked when the import lacks them or the path was guessed. */
-export function useKeyOrigin(key: WalletKey | null) {
-  const [fingerprint, setFingerprint] = useState(key?.fingerprint ?? "");
+/**
+ * A bare xpub's master fingerprint, remembered per wallet: on its wallet bookmark when
+ * one exists, otherwise under `ami-fingerprint-<walletId>` (a hash of the key, never the
+ * xpub; the encrypted store in the apps, like `ami-signer-`).
+ */
+const fpStorageKey = (key: WalletKey) => `ami-fingerprint-${walletId(key)}`;
+
+export function rememberedFingerprint(key: WalletKey, query: string): string | null {
+  const fromBookmark = bookmarkFingerprint(query);
+  if (fromBookmark) return fromBookmark;
+  try {
+    const v = storage.getItem(fpStorageKey(key));
+    return v && isFingerprint(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberFingerprint(key: WalletKey, query: string, fingerprint: string): void {
+  if (setBookmarkFingerprint(query, fingerprint)) return;
+  try { storage.setItem(fpStorageKey(key), fingerprint); } catch { /* storage off or locked: asked again next time */ }
+}
+
+/**
+ * Fingerprint and account path for the signer: asked when the import lacks them or the path was guessed.
+ * `query` (the wallet as scanned) finds a fingerprint remembered for a bare xpub.
+ */
+export function useKeyOrigin(key: WalletKey | null, query?: string) {
+  const [remembered] = useState(() => (key && !key.fingerprint && query ? rememberedFingerprint(key, query) : null));
+  const knownFp = key?.fingerprint ?? remembered;
+  const [fingerprint, setFp] = useState(knownFp ?? "");
   const [accountPath, setAccountPath] = useState(key?.accountPath ?? "");
-  /** A fingerprint known from the import shows read-only until Edit */
+  /** A known fingerprint (import or remembered) shows read-only until Edit */
   const [editFp, setEditFp] = useState(false);
   const fpOk = isFingerprint(fingerprint);
+  const setFingerprint = (v: string) => {
+    setFp(v);
+    if (key && !key.fingerprint && query && isFingerprint(v)) rememberFingerprint(key, query, v.toLowerCase());
+  };
   const pathOk = (() => { const p = parsePath(accountPath); return key !== null && p !== null && p.length === key.hdKey.depth; })();
   /** The path field shows when the path was guessed, is missing, or does not fit the key */
   const [askPath] = useState(() => !!key && (!key.fingerprint || key.accountPathGuessed || !key.accountPath || !pathOk));
   return {
     fingerprint, setFingerprint, accountPath, setAccountPath, fpOk, pathOk, askPath,
-    askFp: !!key && (!key.fingerprint || editFp), knownFp: key?.fingerprint ?? null, editFingerprint: () => setEditFp(true),
+    askFp: !!key && (!knownFp || editFp), knownFp, editFingerprint: () => setEditFp(true),
     ok: fpOk && pathOk,
   };
 }

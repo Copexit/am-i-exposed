@@ -45,7 +45,7 @@ vi.mock("@/hooks/usePayjoinSessions", () => ({ usePayjoinSessions: () => ({ sess
 
 import { CreateTxDialog } from "../CreateTxDialog";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 const RECIPIENT = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
 const plan = {
@@ -180,6 +180,33 @@ describe("CreateTxDialog", () => {
     expect(input.value).toBe(FP);
     fireEvent.change(input, { target: { value: "" } });
     expect((screen.getByTestId("create-tx-build") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("remembers a bare xpub's fingerprint under a hash of the key, and prefills it read-only next time", async () => {
+    open(TPUB);
+    fireEvent.change(screen.getByTestId("create-tx-fingerprint"), { target: { value: FP.toUpperCase() } });
+    const keys = Object.keys(localStorage);
+    expect(keys).toEqual([expect.stringMatching(/^ami-fingerprint-[0-9a-f]{16}$/)]);
+    // Never the raw xpub, as key or value
+    expect(keys.some(k => k.includes(TPUB) || localStorage.getItem(k)!.includes(TPUB))).toBe(false);
+    expect(localStorage.getItem(keys[0]!)).toBe(FP);
+    cleanup();
+    open(TPUB);
+    expect(screen.queryByTestId("create-tx-fingerprint")).toBeNull();
+    expect(screen.getByTestId("create-tx-fingerprint-known").textContent).toBe(FP);
+    await waitFor(() => expect((screen.getByTestId("create-tx-build") as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("keeps the fingerprint on the wallet bookmark when one exists", async () => {
+    const bookmark = { input: TPUB, type: "wallet", grade: "B", score: 70, savedAt: 1, scriptType: "p2wpkh", network: "signet" };
+    localStorage.setItem("bookmarks", JSON.stringify([bookmark]));
+    open(TPUB);
+    fireEvent.change(screen.getByTestId("create-tx-fingerprint"), { target: { value: FP } });
+    expect(JSON.parse(localStorage.getItem("bookmarks")!)[0].fingerprint).toBe(FP);
+    expect(Object.keys(localStorage).some(k => k.startsWith("ami-fingerprint-"))).toBe(false);
+    cleanup();
+    open(TPUB);
+    expect(screen.getByTestId("create-tx-fingerprint-known").textContent).toBe(FP);
   });
 
   it("stops when a coin was spent since the scan", async () => {

@@ -121,7 +121,7 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
     if (!p.query || !p.scriptType) return null;
     try { return walletKey(p.query, p.scriptType); } catch { return null; }
   }, [p.query, p.scriptType]);
-  const origin = useKeyOrigin(key);
+  const origin = useKeyOrigin(key, p.query);
   /** Check -> Sign 2: the rebuilt proposal (memory only, never stored) and its numbers */
   const [rebuilt, setRebuilt] = useState<{ psbt: string; e: Explained } | null>(null);
 

@@ -39,7 +39,7 @@ export function CreateTxDialog({ plan, recipient, amount, query, scriptType, inf
   const { network, config } = useNetwork();
   const dialogRef = useRef<HTMLDivElement>(null);
   const key = useMemo(() => walletKey(query, scriptType), [query, scriptType]);
-  const origin = useKeyOrigin(key);
+  const origin = useKeyOrigin(key, query);
   /** The rate the fee actually pays: a changeless plan's leftover raises it above the rate asked for */
   const feeRate = effectiveFeeRate(plan);
   const [step, setStep] = useState<"review" | "sign">("review");

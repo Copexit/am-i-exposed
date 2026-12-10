@@ -248,6 +248,17 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+describe("PayjoinDialog: remembered fingerprint", () => {
+  it("prefills a bare xpub's remembered fingerprint read-only, as Create transaction does", async () => {
+    const { walletId, walletKey } = await import("@/lib/wallet/psbt-builder");
+    localStorage.setItem(`ami-fingerprint-${walletId(walletKey(TPUB, "p2wpkh"))}`, FP);
+    open({ query: TPUB });
+    await screen.findByTestId("pj-review");
+    expect(screen.queryByTestId("create-tx-fingerprint")).toBeNull();
+    expect(screen.getByTestId("create-tx-fingerprint-known").textContent).toBe(FP);
+  });
+});
+
 describe("PayjoinDialog: experimental", () => {
   it("shows the Experimental badge; signet has no warning or checkbox", async () => {
     open();
