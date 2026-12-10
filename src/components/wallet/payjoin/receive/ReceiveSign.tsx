@@ -75,7 +75,8 @@ async function prepare(input: ReceiveSignInput | null, lock: ReceiveLock, config
 
   // The index stored at start (past the scanned range too), else the scan's; neither (a session older than the field): no signing
   const stored = lock.addressIndex;
-  const storedOk = stored !== undefined && Number.isInteger(stored) && stored >= 0 && walletPayment(wallet.key, 0, stored).pay.address === lock.address;
+  // Non-hardened only (below 2^31): a hardened index cannot be derived from the xpub and would throw
+  const storedOk = stored !== undefined && Number.isInteger(stored) && stored >= 0 && stored < 0x80000000 && walletPayment(wallet.key, 0, stored).pay.address === lock.address;
   const outIndex = storedOk ? stored : wallet.infos.find((i) => i.derived.address === lock.address && !i.derived.isChange)?.derived.index;
   if (outIndex === undefined) return { status: "error", kind: "load" };
   const prevTxHex = new Map<string, string>();

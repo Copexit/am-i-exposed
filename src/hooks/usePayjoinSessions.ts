@@ -23,7 +23,7 @@ import type { ReceiveWalletData } from "@/lib/payjoin/receive/wallet-refresh";
 import { isReceiveOutcome, receiveScreenOf, TERMINAL, type RxScreen } from "@/lib/payjoin/receive/machine";
 import type { BroadcastOutcome } from "@/lib/api/broadcast";
 import type { ScanPayjoin } from "@/lib/analysis/detect-input";
-import { nativeProxy, PAYJOIN_USED_KEY, storage } from "@/lib/platform";
+import { nativeProxy, notifySignatureNeeded, PAYJOIN_USED_KEY, storage } from "@/lib/platform";
 
 // Inlined per module: the bundler folds the env check
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -63,6 +63,8 @@ export interface PayjoinSessionsValue {
   receiveSignInput(id: string): Promise<ReceiveSignInput | null>;
   /** The receive screen was shown: an outcome shown goes from the store (the view stays, closed). */
   markReceiveSeen(id: string): Promise<void>;
+  /** A receive record as stored (the outcome screen reads its amounts before markReceiveSeen removes it); null when gone. */
+  receiveRecord(id: string): Promise<ReceiveRecord | null>;
   /** Unused given-out addresses in a row from a fresh wallet refresh; null when the refresh failed. */
   receiveGap(walletId: string, network: BitcoinNetwork): Promise<{ run: number; warn: boolean } | null>;
 }
@@ -86,7 +88,7 @@ export interface ProviderDeps extends Omit<RunnerDeps, "engine" | "sleep">, Rece
   loadEngine: () => Promise<PayjoinEngine>;
   loadReceiveEngine: () => Promise<ReceiveEngine>;
   acquireLease: typeof acquireLease;
-  /** The OS notification "Payjoin: signature needed" (a no-op on the web). ponytail: unset until the platform helper exists (Task 18). */
+  /** The OS notification "Payjoin: signature needed" (a no-op on the web) */
   notifySignatureNeeded?: () => void | Promise<void>;
 }
 
@@ -171,6 +173,7 @@ async function defaultDeps(configFor: () => (n: BitcoinNetwork) => NetworkConfig
     fastest: (network) => api(network).getRecommendedFees().then((f) => (f.fastestFee > 0 ? f.fastestFee : null)),
     engineVersion: () => engineMod().then((m) => m.loadPayjoinEngine()).then((e) => e.version()),
     random: Math.random,
+    notifySignatureNeeded,
   };
 }
 
@@ -507,6 +510,10 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
       // The ceiling the coin was contributed at, not today's: a rate that fell since must not refuse a valid proposal
       return { toSign, original, wallet, maxFeeRate: feeCeiling(progress.maxFeeRate ?? null) };
     },
+    async receiveRecord(id: string): Promise<ReceiveRecord | null> {
+      const d = await getDeps();
+      return (await rxRunnerMod()).loadReceive(d.store, id);
+    },
     async markReceiveSeen(id: string): Promise<void> {
       const d = await getDeps();
       const { loadReceive } = await rxRunnerMod();
@@ -632,6 +639,7 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
   const submitSigned = useCallback((id: string, b64: string) => queue.call((c) => c.submitSigned(id, b64)), [queue]);
   const receiveSignInput = useCallback((id: string) => queue.call((c) => c.receiveSignInput(id)), [queue]);
   const markReceiveSeen = useCallback((id: string) => queue.call((c) => c.markReceiveSeen(id)), [queue]);
+  const receiveRecord = useCallback((id: string) => queue.call((c) => c.receiveRecord(id)), [queue]);
   const receiveGap = useCallback((walletId: string, network: BitcoinNetwork) => queue.call((c) => c.receiveGap(walletId, network)), [queue]);
 
   const value = useMemo<PayjoinSessionsValue>(() => {
@@ -641,9 +649,9 @@ export function PayjoinSessionsProvider({ children, deps }: { children?: ReactNo
     return {
       sessions, receives,
       openCount: sessions.filter((s) => !isClosed(s)).length + receives.filter((r) => !isReceiveClosed(r)).length,
-      status, corrupt, register, act, markSeen, discard, chainCheck, startReceive, stopReceive, submitSigned, receiveSignInput, markReceiveSeen, receiveGap,
+      status, corrupt, register, act, markSeen, discard, chainCheck, startReceive, stopReceive, submitSigned, receiveSignInput, markReceiveSeen, receiveRecord, receiveGap,
     };
-  }, [views, status, corrupt, register, act, markSeen, discard, chainCheck, startReceive, stopReceive, submitSigned, receiveSignInput, markReceiveSeen, receiveGap]);
+  }, [views, status, corrupt, register, act, markSeen, discard, chainCheck, startReceive, stopReceive, submitSigned, receiveSignInput, markReceiveSeen, receiveRecord, receiveGap]);
 
   return createElement(Ctx.Provider, { value }, children);
 }
@@ -652,7 +660,7 @@ const EMPTY: PayjoinSessionsValue = {
   sessions: [], receives: [], openCount: 0, status: "ok", corrupt: [],
   register: () => {}, act: async () => null, markSeen: async () => {}, discard: async () => {}, chainCheck: async () => "error",
   startReceive: () => Promise.reject(new Error("payjoin-provider-missing")), stopReceive: async () => {}, submitSigned: async () => {}, receiveSignInput: async () => null,
-  markReceiveSeen: async () => {}, receiveGap: async () => null,
+  markReceiveSeen: async () => {}, receiveRecord: async () => null, receiveGap: async () => null,
 };
 
 export function usePayjoinSessions(): PayjoinSessionsValue {

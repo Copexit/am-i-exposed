@@ -59,20 +59,22 @@ export interface ReceiveScreenProps {
   onLabel?: (address: string, label: string) => void;
   /** A receive session's address (opened from the Payjoin pill): shown instead of a new one */
   address?: string;
+  /** The amount the screen opens with (a session's requested amount when opened for it) */
+  initialAmount?: number;
   /** The Payjoin option (Connect wallet leaves it out); `hidePlain(true)` while it shows its own request in place of the plain QR */
   /** `addressIndex`: the new address's external index (absent for a session's fixed address) */
   payjoinSlot?: (p: { address: string; addressIndex?: number; amount?: number; label?: string; hidePlain: (hidden: boolean) => void }) => ReactNode;
 }
 
 /** The shared minimal Receive screen: a fresh external address, its QR and payment request, an optional amount and local label. */
-export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, onLabel, address: fixed, payjoinSlot }: ReceiveScreenProps) {
+export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, onLabel, address: fixed, initialAmount, payjoinSlot }: ReceiveScreenProps) {
   const { t } = useTranslation();
   const id = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [address, setAddress] = useState<string | null>(null);
   const [addressIndex, setAddressIndex] = useState<number | undefined>(undefined);
   const [failed, setFailed] = useState<"records" | "network" | null>(null);
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState(initialAmount !== undefined ? String(initialAmount) : "");
   const [label, setLabel] = useState("");
   const [copied, setCopied] = useState(false);
   const [plainHidden, setPlainHidden] = useState(false);

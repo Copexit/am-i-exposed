@@ -256,8 +256,8 @@ describe("ReceiveSign", () => {
     const exported = (screen.getByLabelText("PSBT (base64)") as HTMLTextAreaElement).value;
     expect(raw(exported).outputs[0]!.bip32Derivation![0]![1].path.slice(-2)).toEqual([0, SESSION_INDEX]);
     cleanup();
-    // A stored index that does not derive to the address (or is not a whole index) is ignored: the scan's is used
-    for (const bad of [SESSION_INDEX + 1, -1, 2.5]) {
+    // A stored index that does not derive to the address (or is not a whole non-hardened index, as a corrupt record may hold) is ignored: the scan's is used
+    for (const bad of [SESSION_INDEX + 1, -1, 2.5, 0x80000000, 2 ** 40]) {
       await show(scenario(), { lock: { addressIndex: bad } });
       await ready();
       const out = raw((screen.getByLabelText("PSBT (base64)") as HTMLTextAreaElement).value).outputs[0]!;

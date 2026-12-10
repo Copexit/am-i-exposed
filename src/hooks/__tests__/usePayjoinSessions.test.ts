@@ -27,6 +27,14 @@ vi.mock("@/lib/payjoin/receive/runner", async (orig) => {
   return { ...m, runReceive: (id: string, deps: ReceiveDeps, signal: AbortSignal) => (rx.fake ?? m.runReceive)(id, deps, signal) };
 });
 
+/** The platform's OS notification helper, as the provider's default */
+const plat = vi.hoisted(() => ({ notify: null as null | (() => Promise<void>) }));
+vi.mock("@/lib/platform", async (orig) => {
+  const m = await orig<typeof import("@/lib/platform")>();
+  plat.notify = vi.fn(async () => {});
+  return { ...m, notifySignatureNeeded: () => plat.notify!() };
+});
+
 const T0 = Date.now();
 function session(id = "s1"): { lock: PayjoinLock; progress: PayjoinProgress } {
   return {
@@ -403,6 +411,23 @@ describe("usePayjoinSessions", () => {
       await waitFor(() => expect(result.current.receives.map((r) => r.screen)).toEqual(["sign", "sign"]));
       expect(notifySignatureNeeded).toHaveBeenCalledTimes(1);
       off();
+    });
+
+    it("without an override, entering sign calls the platform's notifySignatureNeeded (a no-op on the web)", async () => {
+      rx.fake = async (id, d, signal) => {
+        const { loadReceive } = await import("@/lib/payjoin/receive/runner");
+        const r = (await loadReceive(d.store, id))!;
+        d.onChange?.({ ...r, lock: { ...r.lock, state: "sign", updatedAt: r.lock.updatedAt + 1 } });
+        await untilAborted(signal);
+      };
+      await payjoinStore().createReceive(receiveRec("r12", { state: "contribute" }));
+      vi.mocked(plat.notify!).mockClear();
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps()) });
+      await waitFor(() => expect(result.current.receives[0]?.screen).toBe("sign"));
+      expect(plat.notify).toHaveBeenCalledTimes(1);
+      // The outcome screen's read of the stored record (amounts before it is marked seen)
+      expect((await result.current.receiveRecord("r12"))?.lock.id).toBe("r12");
+      expect(await result.current.receiveRecord("nope")).toBeNull();
     });
 
     it("keeps the record with the highest updatedAt when changes cross", async () => {

@@ -95,6 +95,18 @@ describe("wallet watch, native (Tauri mocked)", () => {
     expect(sendNotification).toHaveBeenCalledWith({ title: "Privacy alert", body: "A saved wallet spent CoinJoin change" });
   });
 
+  it("\"Payjoin: signature needed\": generic text only, and only with permission", async () => {
+    granted = false;
+    await p.notifySignatureNeeded();
+    expect(sendNotification).not.toHaveBeenCalled();
+    granted = true;
+    await p.notifySignatureNeeded();
+    expect(sendNotification).toHaveBeenCalledWith({
+      title: "Payjoin: signature needed",
+      body: "Open am-i.exposed to sign the payment arriving. The signature window is 15 minutes.",
+    });
+  });
+
   it("creates the tray once, updates its status, removes it", async () => {
     const spec = { status: "Watching 1 wallet", open: "Open", quit: "Quit", onOpen: () => {} };
     await p.setWatchTray(spec);

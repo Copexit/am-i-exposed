@@ -773,6 +773,21 @@ export async function notifyNative(title: string, body: string): Promise<void> {
   }
 }
 
+/**
+ * Apps: "Payjoin: signature needed" (a receive entered its signature step while its
+ * screen was not up). Generic text only, as it shows on lock screens. A no-op on the web.
+ */
+export async function notifySignatureNeeded(): Promise<void> {
+  if (!IS_NATIVE) return;
+  const { default: i18n } = await import("i18next");
+  // Before i18next is ready, t() gives undefined: the English text then
+  const t = (k: string, d: string) => (i18n.t(k, { defaultValue: d }) as string | undefined) || d;
+  await notifyNative(
+    t("wallet.payjoin.receive.notifyTitle", "Payjoin: signature needed"),
+    t("wallet.payjoin.receive.notifyBody", "Open am-i.exposed to sign the payment arriving. The signature window is 15 minutes."),
+  );
+}
+
 /** Show, unminimize and focus the main window (tray "Open"). */
 export async function revealNativeWindow(): Promise<void> {
   if (!IS_NATIVE) return;

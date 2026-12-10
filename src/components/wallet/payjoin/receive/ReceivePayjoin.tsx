@@ -10,7 +10,7 @@ import { MAX_OPEN_RECEIVE } from "@/lib/payjoin/receive/address";
 import { getReceiveConsent, setReceiveConsent } from "@/lib/payjoin/receive/consent";
 import { TERMINAL } from "@/lib/payjoin/receive/machine";
 import { getSigner, setSigner, signerSupport, type SignerDevice } from "@/lib/payjoin/signer";
-import { PAYJOIN_USED_KEY, storage } from "@/lib/platform";
+import { PAYJOIN_USED_KEY, requestNotificationPermission, storage } from "@/lib/platform";
 import { copyToClipboard } from "@/lib/clipboard";
 import { SignerQuestion } from "../SignerQuestion";
 import { when } from "../ui";
@@ -18,6 +18,8 @@ import { ReceiveConsent } from "./ReceiveConsent";
 
 // The sign screen (and its PSBT code) loads only when a signature is needed
 const ReceiveSign = lazy(() => import("./ReceiveSign").then((m) => ({ default: m.ReceiveSign })));
+// Status and outcome (they read the record's PSBT for the amounts): only once a payment is arriving
+const ReceiveOutcome = lazy(() => import("./ReceiveOutcome").then((m) => ({ default: m.ReceiveOutcome })));
 
 // Inlined per module: the bundler folds the env check (the website gets receiving in Phase 3)
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -63,7 +65,9 @@ function PayjoinOption({ walletId, network, address, addressIndex, amount, hideP
 
   // Starting ends once the session shows (a record removed later must not bring "Connecting..." back)
   if (step === "starting" && session) setStep("off");
-  useEffect(() => { hidePlain(active); }, [active, hidePlain]);
+  // Once the sender's payment came (an Original or a transaction paying the address), the outcome takes the plain QR's place too
+  const paid = session !== undefined && (session.lock.originalTx !== undefined || session.lock.paidBy !== undefined);
+  useEffect(() => { hidePlain(active || paid); }, [active, paid, hidePlain]);
   // The session's screen is up: no OS notification for it
   useEffect(() => (live && sessionId ? showingReceive(sessionId) : undefined), [live, sessionId]);
   useEffect(() => {
@@ -91,6 +95,8 @@ function PayjoinOption({ walletId, network, address, addressIndex, amount, hideP
     try {
       await startReceive({ walletId, network, address, ...(addressIndex !== undefined ? { addressIndex } : {}), ...(amount !== undefined ? { amount } : {}) });
       setStep("off");
+      // "Payjoin: signature needed" reaches the user only with the permission (asked once, when a request starts)
+      void requestNotificationPermission();
     } catch (e) {
       setStep("off");
       const m = e instanceof Error ? e.message : "";
@@ -174,6 +180,13 @@ function PayjoinOption({ walletId, network, address, addressIndex, amount, hideP
         />
       )}
 
+      {/* The switch is off for good here: the request got its address, a new one needs a new address */}
+      {session && !live && (
+        <p data-testid="pj-receive-new-address" className="text-[13px] text-muted leading-relaxed">
+          {t("wallet.payjoin.receive.newAddressHint", { defaultValue: "A new Payjoin request needs a new address. Close Receive and open it again." })}
+        </p>
+      )}
+
       {notice && <p role="alert" data-testid="pj-receive-notice" className="text-[13px] text-severity-high leading-relaxed">{notice}</p>}
 
       {active && (!session || session.screen === "connecting") && (
@@ -182,7 +195,9 @@ function PayjoinOption({ walletId, network, address, addressIndex, amount, hideP
         </p>
       )}
       {sessionId !== undefined && signFor === sessionId && <Suspense fallback={null}><ReceiveSign id={sessionId} /></Suspense>}
-      {running && running.screen !== "connecting" && running.screen !== "sign" && (
+      {/* Past the request (payment arriving, waiting, or an outcome): its status or outcome, never the request's QR again */}
+      {session && session.lock.state !== "open" && session.screen !== "sign" && <Suspense fallback={null}><ReceiveOutcome id={session.lock.id} /></Suspense>}
+      {running && running.screen === "open" && (
         <div className="space-y-3">
           <div className="flex justify-center">
             <QRCodeSVG value={running.lock.uri} size={240} level="M" marginSize={2} bgColor="#ffffff" fgColor="#000000" className="w-[min(240px,70vw)] h-auto rounded-lg"
@@ -198,15 +213,13 @@ function PayjoinOption({ walletId, network, address, addressIndex, amount, hideP
           <p className="text-[13px] text-foreground">
             {t("wallet.payjoin.receive.validUntil", { time: when(running.lock.expiresAt, i18n.language), defaultValue: "Payjoin on. Valid until {{time}}." })}
           </p>
-          {running.screen === "open" && (
-            <p className="text-[13px] text-muted leading-relaxed">
-              {t("wallet.payjoin.receive.waiting", { defaultValue: "Waiting for the sender. Keep am-i.exposed open while they pay." })}
-            </p>
-          )}
+          <p className="text-[13px] text-muted leading-relaxed">
+            {t("wallet.payjoin.receive.waiting", { defaultValue: "Waiting for the sender. Keep am-i.exposed open while they pay." })}
+          </p>
         </div>
       )}
-      {/* The sign screen has its own way out (Receive without Payjoin) */}
-      {live && running.screen !== "sign" && (
+      {/* The sign screen has its own way out (Receive without Payjoin); a stopped session has nothing left to stop */}
+      {live && running.screen !== "sign" && running.lock.endKind !== "stopped" && (
         <div className="flex justify-end">
           <button type="button" data-testid="pj-receive-stop" onClick={toggle}
             className="min-h-[44px] px-4 rounded-lg border border-card-border text-[13px] text-foreground hover:border-severity-high/50 hover:text-severity-high transition-colors cursor-pointer">

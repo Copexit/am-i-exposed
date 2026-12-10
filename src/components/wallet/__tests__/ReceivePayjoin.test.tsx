@@ -38,8 +38,12 @@ vi.mock("@/hooks/usePayjoinSessions", async () => {
   const { useSyncExternalStore } = await import("react");
   const subscribe = (l: () => void) => { pj.listeners.add(l); return () => { pj.listeners.delete(l); }; };
   return {
-    usePayjoinSessions: () => ({ receives: useSyncExternalStore(subscribe, () => pj.receives), startReceive: pj.start, stopReceive: pj.stop, receiveGap: pj.gap }),
+    usePayjoinSessions: () => ({
+      receives: useSyncExternalStore(subscribe, () => pj.receives), startReceive: pj.start, stopReceive: pj.stop, receiveGap: pj.gap,
+      receiveRecord: async () => null, markReceiveSeen: async () => {},
+    }),
     showingReceive: (id: string) => { pj.shown.push(id); return () => {}; },
+    isReceiveClosed: () => false,
   };
 });
 // receiveWalletRefresh's backend: phase 1 and the coin check, counted
@@ -280,6 +284,34 @@ describe("Receive screen with the Payjoin slot", () => {
     await setReceives([view(lock({ openedAt: T0, state: "ended", endKind: "unreachable" }))]);
     await waitFor(() => expect(screen.getAllByTestId("qr").map((q) => q.getAttribute("data-value"))).toEqual([`bitcoin:${ADDR}`]));
     expect((screen.getByTestId("receive-amount") as HTMLInputElement).readOnly).toBe(false);
+  });
+
+  it("a session that was paid: the outcome replaces the plain QR, and the switch says why it is off (a new address)", async () => {
+    const ORIG = "02000000000000000000";
+    pj.receives = [view(lock({ openedAt: T0, state: "received-plain", originalTx: ORIG, sent: "original", reservedOutpoint: `${"c".repeat(64)}:0`, paidBy: "e".repeat(64) }))];
+    expect(await screenWith(ADDR)).toBe(ADDR);
+    await waitFor(() => expect(screen.getByText("Received without Payjoin.")).toBeTruthy());
+    expect(screen.queryAllByTestId("qr")).toEqual([]);
+    expect((screen.getByTestId("pj-receive-switch") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("pj-receive-new-address").textContent).toBe("A new Payjoin request needs a new address. Close Receive and open it again.");
+    cleanup();
+    // The sender ignored pj (no Original): paid all the same, no plain QR inviting a second payment
+    pj.receives = [view(lock({ openedAt: T0, state: "received-plain", paidBy: "e".repeat(64) }))];
+    await screenWith(ADDR);
+    await waitFor(() => expect(screen.getByText("The sender sent a normal payment, without Payjoin.")).toBeTruthy());
+    expect(screen.queryAllByTestId("qr")).toEqual([]);
+  });
+
+  it("after an automatic stop (a refused proposal moves to fallback): no session QR, no \"Payjoin on\", no Stop; the status line instead", async () => {
+    pj.receives = [view(lock({ openedAt: T0, state: "fallback", originalTx: "0200", sent: "original", reservedOutpoint: `${"c".repeat(64)}:0`, endKind: "stopped" }))];
+    expect(await screenWith(ADDR)).toBe(ADDR);
+    await waitFor(() => expect(screen.getByTestId("pj-receive-status").textContent).toBe("Broadcasting the sender's normal payment..."));
+    expect(screen.queryAllByTestId("qr")).toEqual([]);
+    expect(screen.queryByText(/Payjoin on\./)).toBeNull();
+    expect(screen.queryByTestId("pj-receive-stop")).toBeNull();
+    await setReceives([view(lock({ openedAt: T0, state: "confirming", originalTx: "0200", sent: "original", reservedOutpoint: `${"c".repeat(64)}:0`, endKind: "stopped", watching: "e".repeat(64) }))]);
+    expect(screen.getByTestId("pj-receive-status").textContent).toBe("Payment seen. Waiting for 1 confirmation.");
+    expect(screen.queryAllByTestId("qr")).toEqual([]);
   });
 
   it("a new address starts its session with its external index (the signer derives it even past the scanned range)", async () => {

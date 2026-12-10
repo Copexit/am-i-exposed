@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 
@@ -13,8 +13,9 @@ vi.mock("react-i18next", async () => {
   return { useTranslation: () => ({ t, i18n: { language: "en" } }) };
 });
 vi.mock("@/hooks/useChainTip", () => ({ useChainTip: () => 900_000 }));
-const pj = vi.hoisted(() => ({ sessions: [] as unknown[] }));
-vi.mock("@/hooks/usePayjoinSessions", () => ({ usePayjoinSessions: () => ({ sessions: pj.sessions }) }));
+const pj = vi.hoisted(() => ({ sessions: [] as unknown[], receives: [] as unknown[], stop: vi.fn(async (_id: string) => {}), confirm: vi.fn(async (_m: string, _t: string) => true) }));
+vi.mock("@/hooks/usePayjoinSessions", () => ({ usePayjoinSessions: () => ({ sessions: pj.sessions, receives: pj.receives, stopReceive: pj.stop }) }));
+vi.mock("@/lib/platform", async (orig) => ({ ...(await orig<typeof import("@/lib/platform")>()), confirmDialog: pj.confirm }));
 
 import { WalletUtxoList } from "../WalletUtxoList";
 import { useCoinControl } from "../useCoinControl";
@@ -209,5 +210,35 @@ describe("WalletUtxoList: coins in a Payjoin payment", () => {
     pj.sessions = [lockOf([`${TXID("a")}:0`], "paid-payjoin")];
     render(<WalletUtxoList addressInfos={coins} onScan={() => {}} />);
     expect(screen.queryByText("In a Payjoin payment")).toBeNull();
+  });
+});
+
+describe("WalletUtxoList: the coin a Payjoin receive reserved", () => {
+  const coins = [info("bc1qreceiveaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "0/12", [{ txid: TXID("a"), value: 50_000, height: 899_000 }, { txid: TXID("b"), value: 20_000, height: 899_000 }])];
+  const rx = (over: Record<string, unknown> = {}) => ({
+    lock: { role: "receive", id: "r1", network: "mainnet", walletId: "w1", address: "bc1qx", directory: "", uri: "", mailboxHash: "", state: "sign", reservedOutpoint: `${TXID("a")}:0`, createdAt: 1, expiresAt: 2, updatedAt: 1, ...over },
+    screen: "sign",
+  });
+  afterEach(() => { pj.receives = []; pj.stop.mockClear(); pj.confirm.mockReset().mockResolvedValue(true); });
+  const row = (amount: string) => screen.getAllByTestId("utxo-row").find(r => r.textContent!.includes(amount))!;
+
+  it("shows \"In Payjoin\" on the reserved coin; Stop asks first, then stops the session", async () => {
+    pj.receives = [rx()];
+    render(<WalletUtxoList addressInfos={coins} onScan={() => {}} />);
+    expect(within(row("50,000")).getByTestId("utxo-in-payjoin").textContent).toContain("In Payjoin");
+    expect(within(row("20,000")).queryByTestId("utxo-in-payjoin")).toBeNull();
+    pj.confirm.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByTestId("utxo-payjoin-stop"));
+    await waitFor(() => expect(pj.confirm).toHaveBeenCalledTimes(1));
+    expect(pj.confirm.mock.calls[0]![0]).toBe("Stop this Payjoin? The sender's normal payment is broadcast now and this coin is free again.");
+    expect(pj.stop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("utxo-payjoin-stop"));
+    await waitFor(() => expect(pj.stop).toHaveBeenCalledWith("r1"));
+  });
+
+  it("no chip once the coin is released (an outcome, or Stop after the Original went out)", () => {
+    pj.receives = [rx({ state: "received-plain" }), rx({ id: "r2", state: "fallback", sent: "original", endKind: "stopped", reservedOutpoint: `${TXID("b")}:0` })];
+    render(<WalletUtxoList addressInfos={coins} onScan={() => {}} />);
+    expect(screen.queryByTestId("utxo-in-payjoin")).toBeNull();
   });
 });

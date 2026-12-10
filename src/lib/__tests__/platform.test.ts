@@ -1,5 +1,8 @@
-import { describe, it, expect } from "vitest";
-import { detectOs, isExternalHref, nextZoom, normalizeSocksProxy, parseBackendChoice, routeFetch } from "../platform";
+import { describe, it, expect, vi } from "vitest";
+import { detectOs, isExternalHref, nextZoom, normalizeSocksProxy, notifySignatureNeeded, parseBackendChoice, routeFetch } from "../platform";
+
+const plugin = vi.hoisted(() => ({ loaded: false }));
+vi.mock("@tauri-apps/plugin-notification", () => { plugin.loaded = true; return {}; });
 
 const TAURI = "tauri://localhost";
 const none = new Set<string>();
@@ -100,5 +103,12 @@ describe("nativeOverrides", () => {
     expect(
       nativeOverrides({ "a.b": "in your browser", "a.b_native": "on this device", "c_other_native": "x", plain: "y" }),
     ).toEqual({ "a.b": "on this device", c_other: "x" });
+  });
+});
+
+describe("notifySignatureNeeded", () => {
+  it("does nothing on the web: the notification plugin is never loaded", async () => {
+    await expect(notifySignatureNeeded()).resolves.toBeUndefined();
+    expect(plugin.loaded).toBe(false);
   });
 });

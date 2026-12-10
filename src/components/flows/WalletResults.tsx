@@ -34,6 +34,7 @@ import { receiveWalletRefresh } from "@/lib/payjoin/receive/wallet-refresh";
 
 const ReceiveScreen = lazy(() => import("@/components/wallet/receive/ReceiveScreen").then(m => ({ default: m.ReceiveScreen })));
 const ReceivePayjoin = lazy(() => import("@/components/wallet/payjoin/receive/ReceivePayjoin").then(m => ({ default: m.ReceivePayjoin })));
+const ReceiveBanners = lazy(() => import("@/components/wallet/payjoin/receive/ReceiveOutcome").then(m => ({ default: m.ReceiveBanners })));
 
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -109,7 +110,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   /** Single-sig wallets only (the same check as "Create transaction"): a multisig or unparsable input has no Receive */
   const receiveKey = useMemo(() => { try { return walletKey(spend.query, spend.scriptType); } catch { return null; } }, [spend]);
   /** The Receive screen: a new address, or a receive session's (opened from the Payjoin pill) */
-  const [receiving, setReceiving] = useState<false | { address?: string }>(false);
+  const [receiving, setReceiving] = useState<false | { address?: string; amount?: number }>(false);
   const receiveId = receiveKey ? walletId(receiveKey) : null;
   // Receive sessions of this wallet refresh through the view while it is loaded (fresh coins, key, frozen coins)
   const viewData = useRef({ infos: addressInfos, labels: labelRecords });
@@ -129,7 +130,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   const [handled, setHandled] = useState<string | null>(null);
   if (requested && handled !== requested.lock.id) {
     setHandled(requested.lock.id);
-    setReceiving({ address: requested.lock.address });
+    setReceiving({ address: requested.lock.address, amount: requested.lock.amount });
   } else if (!openRequest && handled !== null) {
     setHandled(null);
   }
@@ -194,12 +195,18 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
       {receiving && receiveKey && receiveId && (
         <Suspense fallback={null}>
           <ReceiveScreen key={receiving.address ?? "new"} walletId={receiveId} network={network} walletKey={receiveKey} infos={addressInfos}
-            address={receiving.address} onLabel={labelAddress} onClose={() => setReceiving(false)}
+            address={receiving.address} initialAmount={receiving.amount} onLabel={labelAddress} onClose={() => setReceiving(false)}
             payjoinSlot={IS_NATIVE ? ({ address, addressIndex, amount, hidePlain }) => (
               <Suspense fallback={null}>
                 <ReceivePayjoin walletId={receiveId} network={network} address={address} addressIndex={addressIndex} amount={amount} hidePlain={hidePlain} />
               </Suspense>
             ) : undefined} />
+        </Suspense>
+      )}
+      {/* One banner per receive session of this wallet (Open shows its Receive screen) */}
+      {IS_NATIVE && receiveId && receives.some(r => r.lock.walletId === receiveId) && (
+        <Suspense fallback={null}>
+          <ReceiveBanners walletId={receiveId} network={network} onOpen={l => setReceiving({ address: l.address, amount: l.amount })} />
         </Suspense>
       )}
       {IS_NATIVE && saved && snapshotKey && query && (

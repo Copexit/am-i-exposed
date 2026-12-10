@@ -74,14 +74,14 @@ describe("WalletResults audit scope", () => {
     expect(await pjs.registered[0]![1]("mainnet")).toBeNull();
   });
 
-  it("the pill's receiveOpenRequest for a session of this wallet opens its Receive screen with the session's address", async () => {
+  it("the pill's receiveOpenRequest for a session of this wallet opens its Receive screen with the session's address and amount", async () => {
     const account = HDKey.fromMasterSeed(new Uint8Array(32).fill(3)).derive("m/84'/1'/0'");
     const tpub = new HDKey({ versions: { public: 0x043587cf, private: 0x04358394 }, publicKey: account.publicKey!, chainCode: account.chainCode! }).publicExtendedKey;
     const key = walletKey(tpub, "p2wpkh");
     const address = walletPayment(key, 0, 9).pay.address!;
     pjs.receives = [
       { lock: { id: "other", walletId: "someone-else", network: "signet", address: walletPayment(key, 0, 8).pay.address! } },
-      { lock: { id: "r9", walletId: walletId(key), network: "signet", address } },
+      { lock: { id: "r9", walletId: walletId(key), network: "signet", address, amount: 120_000 } },
     ];
     const descriptor = { xpub: tpub, scriptType: "p2wpkh", network: "testnet", receiveAddresses: [], changeAddresses: [] };
     const result = new Proxy({ grade: "A", findings: [] } as Record<string, unknown>, { get: (o, k) => (k in o ? o[k as string] : 0) });
@@ -96,6 +96,7 @@ describe("WalletResults audit scope", () => {
     expect(receiveOpenRequest.get()).toBe("other");
     act(() => receiveOpenRequest.set("r9"));
     expect((await screen.findByTestId("receive-address")).textContent).toBe(address);
+    expect((screen.getByTestId("receive-amount") as HTMLInputElement).value).toBe("120000");
     expect(receiveOpenRequest.get()).toBeNull();
     pjs.receives = [];
   });
