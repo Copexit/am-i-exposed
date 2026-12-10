@@ -279,6 +279,7 @@ describe("PayjoinDialog: experimental", () => {
     expect(screen.getByTestId("pj-experimental").textContent).toBe("Experimental");
     expect(screen.queryByTestId("pj-confirm-experimental")).toBeNull();
     expect(screen.queryByTestId("pj-experimental-warning")).toBeNull();
+    expect(screen.getByTestId("spending-warning-low")).toBeTruthy();
   });
 
   it("mainnet: warns and keeps Create PSBT disabled until the box is ticked (unticked on every open)", async () => {

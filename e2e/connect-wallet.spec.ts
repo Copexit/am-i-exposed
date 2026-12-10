@@ -258,3 +258,64 @@ test("the URL never holds the xpub", async ({ page }) => {
   await expect(page.getByTestId("session-wallet-gone")).toBeVisible();
   expectCleanUrl(page);
 });
+
+test.describe("at 390 px", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  /** Descriptor pasted, remembered under a new wallet lock; ends on the Sync step or the results */
+  async function saveLocked(page: Page, sheet: Locator) {
+    await expect(sheet.getByRole("heading", { name: "Who sees this wallet" })).toBeVisible();
+    await sheet.getByRole("button", { name: /^Continue( anyway)?$/ }).click();
+    await expect(sheet.getByRole("heading", { name: "Keep this wallet?" })).toBeVisible();
+    await sheet.getByPlaceholder("My Coldcard").fill("Savings");
+    await sheet.getByLabel("Password", { exact: true }).fill("correct horse");
+    await sheet.getByLabel("Repeat the password").fill("correct horse");
+    await sheet.getByRole("button", { name: "Save and sync" }).click();
+  }
+
+  test("the sheet closes into the wallet bar after sync", async ({ page }) => {
+    await mockWallet(page);
+    const sheet = await pasteDescriptor(page);
+    await saveLocked(page, sheet);
+    await expect(page.getByTestId("wallet-results")).toBeVisible({ timeout: 30_000 });
+    await expect(sheet).toBeHidden();
+    const bar = page.getByTestId("wallet-bar");
+    await expect(bar).toBeVisible();
+    await expect(bar).toContainText(/240\D?000 sats/);
+    // The sync group sits below the sticky bar on a phone, and each part renders once
+    await expect(page.getByTestId("wallet-bookmark")).toHaveCount(1, { timeout: 15_000 });
+    await expect(page.getByTestId("saved-scan-status")).toHaveCount(1, { timeout: 15_000 });
+    await expect(bar.getByTestId("wallet-bar-sync")).toHaveCount(0);
+  });
+
+  test("no horizontal scroll with the bar", async ({ page }) => {
+    await mockWallet(page);
+    const sheet = await pasteDescriptor(page);
+    await saveLocked(page, sheet);
+    await expect(page.getByTestId("wallet-bar")).toBeVisible({ timeout: 30_000 });
+    await expect(sheet).toBeHidden();
+    await expect(page.getByTestId("saved-scan-status")).toHaveCount(1, { timeout: 15_000 });
+    const { sw, iw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+    expect(sw, `scrollWidth ${sw} > innerWidth ${iw}`).toBeLessThanOrEqual(iw);
+  });
+
+  test("Cancel during sync writes nothing", async ({ page }) => {
+    await mockWallet(page);
+    // Registered after the mock, so it runs first: address lookups wait until the test releases them
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    await page.route("**/api/address/**", async (route) => {
+      await gate;
+      await route.fallback().catch(() => {});
+    });
+    const sheet = await pasteDescriptor(page);
+    await saveLocked(page, sheet);
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+    await expect(sheet.getByRole("heading", { name: "Keep this wallet?" })).toBeVisible();
+    release();
+    const raw = await page.evaluate(() => localStorage.getItem("bookmarks"));
+    expect(raw ?? "").not.toContain("Savings");
+    expect(raw ?? "").not.toContain(XPUB);
+    await expect(page.getByTestId("wallet-bar")).toHaveCount(0);
+  });
+});
