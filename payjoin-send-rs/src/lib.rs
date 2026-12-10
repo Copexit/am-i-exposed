@@ -282,29 +282,10 @@ impl Engine {
             .ctxs
             .remove(req_id)
             .ok_or(EngineError::UnknownRequest)?;
-        // Only the directory's gateway can end a session, and only through a
-        // response that passes OHTTP decapsulation. Anything the relay or the
-        // network can produce on its own is transient.
-        if status != 200 {
-            return Ok(Processed::transient(
-                format!("relay answered HTTP {status}"),
-                false,
-            ));
-        }
-        let Ok(body) = B64.decode(body_b64) else {
-            return Ok(Processed::transient(
-                "malformed response body".into(),
-                false,
-            ));
+        let body = match gateway_body(status, body_b64) {
+            Ok(body) => body,
+            Err((error, suspect)) => return Ok(Processed::transient(error, suspect)),
         };
-        // A 200 that is not the size of an OHTTP response did not come from
-        // the gateway (the library counts it as a decapsulation failure).
-        if body.len() != ENCAPSULATED_MESSAGE_BYTES {
-            return Ok(Processed::transient(
-                format!("unexpected response size {}", body.len()),
-                true,
-            ));
-        }
         let persister = InMemoryPersister::default();
         match (&live.state, is_post) {
             (State::Posting(s), true) => {
@@ -509,6 +490,24 @@ fn strip_identifying_fields(psbt: &mut Psbt) {
         output.proprietary.clear();
         output.unknown.clear();
     }
+}
+
+/// Only the directory's gateway can end a session, and only through a
+/// response that passes OHTTP decapsulation. Anything the relay or the
+/// network can produce on its own is transient: `Err((error, relay_suspect))`.
+pub(crate) fn gateway_body(status: u16, body_b64: &str) -> Result<Vec<u8>, (String, bool)> {
+    if status != 200 {
+        return Err((format!("relay answered HTTP {status}"), false));
+    }
+    let body = B64
+        .decode(body_b64)
+        .map_err(|_| ("malformed response body".to_string(), false))?;
+    // A 200 that is not the size of an OHTTP response did not come from
+    // the gateway (the library counts it as a decapsulation failure).
+    if body.len() != ENCAPSULATED_MESSAGE_BYTES {
+        return Err((format!("unexpected response size {}", body.len()), true));
+    }
+    Ok(body)
 }
 
 fn create_error(e: CreateRequestError) -> EngineError {
