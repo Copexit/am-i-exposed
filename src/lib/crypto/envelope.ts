@@ -195,10 +195,18 @@ function importDataKey(raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
 /** 32 random bytes and their non-extractable key. The caller zero-fills raw once it is wrapped. */
 export async function newDataKey(): Promise<{ raw: Uint8Array; key: CryptoKey }> {
   const raw = globalThis.crypto.getRandomValues(new Uint8Array(32));
-  return { raw, key: await importDataKey(raw) };
+  try {
+    return { raw, key: await importDataKey(raw) };
+  } catch (e) {
+    raw.fill(0);
+    throw e;
+  }
 }
 
-export function derivePasswordKey(password: string, saltB64: string, iterations: number): Promise<CryptoKey> {
+export async function derivePasswordKey(password: string, saltB64: string, iterations: number): Promise<CryptoKey> {
+  if (!Number.isInteger(iterations) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS) {
+    throw new Error("Invalid iteration count");
+  }
   return deriveKey(password, decodeB64(saltB64, 16), iterations);
 }
 
@@ -250,12 +258,15 @@ export function isDekSealed(x: unknown): x is DekSealed {
   );
 }
 
+/** AAD of a sealed record: authenticates its kid and gzip flag. */
+const dekAad = (kid: string, gzip: boolean) => new TextEncoder().encode(`ami-dek-v1|${kid}|${gzip ? 1 : 0}`);
+
 export async function sealWithDek(text: string, dek: DataKey): Promise<DekSealed> {
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   let data: Uint8Array<ArrayBuffer> = new TextEncoder().encode(text);
   const gzip = typeof CompressionStream !== "undefined";
   if (gzip) data = await pipe(data, new CompressionStream("gzip"));
-  const ct = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: "AES-GCM", iv }, dek.key, data));
+  const ct = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: dekAad(dek.kid, gzip) }, dek.key, data));
   return { format: "am-i-exposed-dek", v: 1, kid: dek.kid, iv: toB64(iv), gzip, ct: toB64(ct) };
 }
 
@@ -266,7 +277,7 @@ export async function openWithDek(s: DekSealed, dek: DataKey): Promise<string> {
   const ct = decodeB64(s.ct);
   let plain: Uint8Array<ArrayBuffer>;
   try {
-    plain = new Uint8Array(await globalThis.crypto.subtle.decrypt({ name: "AES-GCM", iv }, dek.key, ct));
+    plain = new Uint8Array(await globalThis.crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: dekAad(s.kid, s.gzip) }, dek.key, ct));
   } catch {
     throw new WrongPasswordError();
   }

@@ -87,9 +87,11 @@ describe("data key", () => {
 
   async function wrapped(kid = "k1") {
     const { raw, key } = await newDataKey();
-    const w = await wrapDataKey(raw, await kek(), wrapAad(kid, "password"));
-    raw.fill(0);
-    return { w, key };
+    try {
+      return { w: await wrapDataKey(raw, await kek(), wrapAad(kid, "password")), key };
+    } finally {
+      raw.fill(0);
+    }
   }
 
   it("wrap/unwrap round trip opens what sealWithDek sealed", async () => {
@@ -149,5 +151,48 @@ describe("data key", () => {
     const env = await sealJson(1, "pw", OPTS);
     expect(isDekSealed(env)).toBe(false);
     expect(isDekSealed(null)).toBe(false);
+  });
+
+  it("derivePasswordKey bounds the iteration count", async () => {
+    for (const n of [99999, 10_000_001, 100000.5, NaN]) {
+      await expect(derivePasswordKey("pw", SALT, n)).rejects.toThrow(/iteration/i);
+    }
+  });
+
+  it("a sealed record with a rewritten kid or flipped gzip fails under the right key", async () => {
+    const { key } = await newDataKey();
+    const sealed = await sealWithDek("x", { key, kid: "k1" });
+    await expect(openWithDek({ ...sealed, kid: "k2" }, { key, kid: "k2" })).rejects.toBeInstanceOf(WrongPasswordError);
+    await expect(openWithDek({ ...sealed, gzip: !sealed.gzip }, { key, kid: "k1" })).rejects.toBeInstanceOf(WrongPasswordError);
+  });
+
+  it("malformed lengths throw a plain Error, not WrongPasswordError", async () => {
+    const { w, key } = await wrapped();
+    const k = await kek();
+    const aad = wrapAad("k1", "password");
+    const b64 = (n: number) => btoa("a".repeat(n));
+    const sealed = await sealWithDek("x", { key, kid: "k1" });
+    for (const run of [
+      () => unwrapDataKey({ ...w, iv: b64(11) }, k, aad),
+      () => unwrapDataKey({ ...w, wrapped: b64(47) }, k, aad),
+      () => wrapDataKey(new Uint8Array(31), k, aad),
+      () => openWithDek({ ...sealed, iv: b64(11) }, { key, kid: "k1" }),
+    ]) {
+      const err = await run().then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(WrongPasswordError);
+    }
+  });
+
+  it("wrapDataKey leaves the caller's raw unmodified", async () => {
+    const { raw } = await newDataKey();
+    try {
+      const before = Array.from(raw);
+      await wrapDataKey(raw, await kek(), wrapAad("k1", "password"));
+      expect(Array.from(raw)).toEqual(before);
+      expect(before.some((b) => b !== 0)).toBe(true);
+    } finally {
+      raw.fill(0);
+    }
   });
 });
