@@ -4,7 +4,7 @@ import type { HttpReq, ParsedUri, Processed, ResumeState, SendOptions } from "./
 /** One call of the engine's JSON API: web worker or Tauri command, same reply strings. */
 export type JsonCall = (fn: string, args: unknown[]) => Promise<string>;
 
-async function run<T>(call: JsonCall, fn: string, args: unknown[]): Promise<T> {
+export async function run<T>(call: JsonCall, fn: string, args: unknown[]): Promise<T> {
   let raw: string;
   try {
     raw = await call(fn, args);
