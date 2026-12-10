@@ -156,6 +156,36 @@ async function pasteDescriptor(page: Page): Promise<Locator> {
   return sheet;
 }
 
+/** Every record of an IndexedDB database; a missing database reads as empty */
+function readDbOf(page: Page, name: string) {
+  return page.evaluate(
+  (db) => new Promise<{ stores: Record<string, unknown[]> }>((resolve, reject) => {
+    const req = indexedDB.open(db);
+    // A missing database must not be created by the read
+    let missing = false;
+    req.onupgradeneeded = () => { missing = true; req.transaction!.abort(); };
+    req.onerror = () => (missing ? resolve({ stores: {} }) : reject(req.error));
+    req.onsuccess = () => {
+      const d = req.result;
+      const names = Array.from(d.objectStoreNames);
+      if (names.length === 0) { d.close(); resolve({ stores: {} }); return; }
+      const tx = d.transaction(names, "readonly");
+      const stores: Record<string, unknown[]> = {};
+      let left = names.length;
+      for (const n of names) {
+        const all = tx.objectStore(n).getAll();
+        all.onsuccess = () => {
+          stores[n] = all.result;
+          if (--left === 0) { d.close(); resolve({ stores }); }
+        };
+      }
+      tx.onerror = () => reject(tx.error);
+    };
+  }),
+  name,
+);
+}
+
 /** The URL (hash included) holds neither the key nor the descriptor */
 function expectCleanUrl(page: Page) {
   const url = decodeURIComponent(page.url());
@@ -195,32 +225,7 @@ test("after a locked save, IndexedDB holds no address string", async ({ page }) 
   await expect(page).toHaveURL(/#xpub=wallet-locked:[0-9a-f]{16}$/);
 
   // Every record of both databases, read as text; the save runs after the results show
-  const readDb = (name: string) => page.evaluate(
-    (db) => new Promise<{ stores: Record<string, unknown[]> }>((resolve, reject) => {
-      const req = indexedDB.open(db);
-      // A missing database must not be created by the read
-      let missing = false;
-      req.onupgradeneeded = () => { missing = true; req.transaction!.abort(); };
-      req.onerror = () => (missing ? resolve({ stores: {} }) : reject(req.error));
-      req.onsuccess = () => {
-        const d = req.result;
-        const names = Array.from(d.objectStoreNames);
-        if (names.length === 0) { d.close(); resolve({ stores: {} }); return; }
-        const tx = d.transaction(names, "readonly");
-        const stores: Record<string, unknown[]> = {};
-        let left = names.length;
-        for (const n of names) {
-          const all = tx.objectStore(n).getAll();
-          all.onsuccess = () => {
-            stores[n] = all.result;
-            if (--left === 0) { d.close(); resolve({ stores }); }
-          };
-        }
-        tx.onerror = () => reject(tx.error);
-      };
-    }),
-    name,
-  );
+  const readDb = (name: string) => readDbOf(page, name);
   await expect.poll(async () => (await readDb("aie-wallets")).stores.data?.length ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
 
   const wallets = await readDb("aie-wallets");
@@ -259,29 +264,29 @@ test("the URL never holds the xpub", async ({ page }) => {
   expectCleanUrl(page);
 });
 
+/** Descriptor pasted, remembered under a new wallet lock; ends on the Sync step or the results */
+async function saveLocked(sheet: Locator) {
+  await expect(sheet.getByRole("heading", { name: "Who sees this wallet" })).toBeVisible();
+  await sheet.getByRole("button", { name: /^Continue( anyway)?$/ }).click();
+  await expect(sheet.getByRole("heading", { name: "Keep this wallet?" })).toBeVisible();
+  await sheet.getByPlaceholder("My Coldcard").fill("Savings");
+  await sheet.getByLabel("Password", { exact: true }).fill("correct horse");
+  await sheet.getByLabel("Repeat the password").fill("correct horse");
+  await sheet.getByRole("button", { name: "Save and sync" }).click();
+}
+
 test.describe("at 390 px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
-
-  /** Descriptor pasted, remembered under a new wallet lock; ends on the Sync step or the results */
-  async function saveLocked(page: Page, sheet: Locator) {
-    await expect(sheet.getByRole("heading", { name: "Who sees this wallet" })).toBeVisible();
-    await sheet.getByRole("button", { name: /^Continue( anyway)?$/ }).click();
-    await expect(sheet.getByRole("heading", { name: "Keep this wallet?" })).toBeVisible();
-    await sheet.getByPlaceholder("My Coldcard").fill("Savings");
-    await sheet.getByLabel("Password", { exact: true }).fill("correct horse");
-    await sheet.getByLabel("Repeat the password").fill("correct horse");
-    await sheet.getByRole("button", { name: "Save and sync" }).click();
-  }
 
   test("the sheet closes into the wallet bar after sync", async ({ page }) => {
     await mockWallet(page);
     const sheet = await pasteDescriptor(page);
-    await saveLocked(page, sheet);
+    await saveLocked(sheet);
     await expect(page.getByTestId("wallet-results")).toBeVisible({ timeout: 30_000 });
     await expect(sheet).toBeHidden();
     const bar = page.getByTestId("wallet-bar");
     await expect(bar).toBeVisible();
-    await expect(bar).toContainText(/240\D?000 sats/);
+    await expect(bar).toContainText("240,000 sats");
     // The sync group sits below the sticky bar on a phone, and each part renders once
     await expect(page.getByTestId("wallet-bookmark")).toHaveCount(1, { timeout: 15_000 });
     await expect(page.getByTestId("saved-scan-status")).toHaveCount(1, { timeout: 15_000 });
@@ -291,7 +296,7 @@ test.describe("at 390 px", () => {
   test("no horizontal scroll with the bar", async ({ page }) => {
     await mockWallet(page);
     const sheet = await pasteDescriptor(page);
-    await saveLocked(page, sheet);
+    await saveLocked(sheet);
     await expect(page.getByTestId("wallet-bar")).toBeVisible({ timeout: 30_000 });
     await expect(sheet).toBeHidden();
     await expect(page.getByTestId("saved-scan-status")).toHaveCount(1, { timeout: 15_000 });
@@ -309,13 +314,17 @@ test.describe("at 390 px", () => {
       await route.fallback().catch(() => {});
     });
     const sheet = await pasteDescriptor(page);
-    await saveLocked(page, sheet);
+    await saveLocked(sheet);
     await sheet.getByRole("button", { name: "Cancel" }).click();
     await expect(sheet.getByRole("heading", { name: "Keep this wallet?" })).toBeVisible();
     release();
-    const raw = await page.evaluate(() => localStorage.getItem("bookmarks"));
-    expect(raw ?? "").not.toContain("Savings");
-    expect(raw ?? "").not.toContain(XPUB);
+    // A locked bookmark keeps only a placeholder, so the checks are on structure, polled for a late write
+    await expect.poll(async () => {
+      const raw = await page.evaluate(() => localStorage.getItem("bookmarks"));
+      const wallets = ((raw ? JSON.parse(raw) : []) as { type?: string }[]).filter((b) => b.type === "wallet").length;
+      const rows = (await readDbOf(page, "aie-wallets")).stores.data?.length ?? 0;
+      return { wallets, placeholder: (raw ?? "").includes("wallet-locked:"), rows };
+    }, { timeout: 5_000 }).toEqual({ wallets: 0, placeholder: false, rows: 0 });
     await expect(page.getByTestId("wallet-bar")).toHaveCount(0);
   });
 });
