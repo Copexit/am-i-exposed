@@ -100,4 +100,35 @@ describe("useHashRouting", () => {
     expect(callbacks.analyze).not.toHaveBeenCalled();
     expect(callbacks.walletAnalyze).not.toHaveBeenCalled();
   });
+
+  it("a non-#connect hash change closes the sheet", () => {
+    window.history.replaceState(null, "", "/");
+    net.apiReady = true;
+    const callbacks = makeCallbacks();
+    renderHook(() => useHashRouting(callbacks));
+    vi.clearAllMocks();
+    act(() => { setHash(`addr=bc1qexample`); });
+    expect(callbacks.setConnect).toHaveBeenCalledWith(null);
+  });
+
+  it("Back from the sheet to the hash it was opened over closes it without re-analyzing", () => {
+    window.history.replaceState(null, "", `/#tx=${TXID}`);
+    net.apiReady = true;
+    const callbacks = makeCallbacks();
+    renderHook(() => useHashRouting(callbacks));
+    act(() => { setHash("connect"); });
+    act(() => { setHash("connect=coldcard-q"); });
+    vi.clearAllMocks();
+    // Browser Back lands on the result again
+    act(() => { setHash(`tx=${TXID}`); });
+    expect(callbacks.setConnect).toHaveBeenCalledWith(null);
+    expect(callbacks.analyze).not.toHaveBeenCalled();
+    expect(callbacks.walletReset).not.toHaveBeenCalled();
+    expect(callbacks.reset).not.toHaveBeenCalled();
+
+    // Once closed, a later change to another hash and back analyzes as usual
+    act(() => { setHash(`tx=${"b".repeat(64)}`); });
+    act(() => { setHash(`tx=${TXID}`); });
+    expect(callbacks.analyze).toHaveBeenLastCalledWith(TXID);
+  });
 });

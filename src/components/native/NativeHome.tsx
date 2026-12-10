@@ -13,6 +13,7 @@ import { SupportCard } from "./SupportCard";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
 const CONNECT_CARD_KEY = "ami-connect-card-dismissed";
+const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bitcoin";
 
 /**
  * Scan screen of the native apps. The website's landing (hero, Analyst Lens,
@@ -51,7 +52,7 @@ export function NativeHome({
             type="button"
             onClick={() => { localStorage.setItem(CONNECT_CARD_KEY, "1"); setConnectDismissed(true); }}
             aria-label={t("connect.card.dismiss", { defaultValue: "Dismiss" })}
-            className="absolute top-1.5 right-1.5 grid place-items-center size-11 rounded-lg text-muted hover:text-foreground hover:bg-surface-inset cursor-pointer"
+            className={`absolute top-1.5 right-1.5 grid place-items-center size-11 rounded-lg text-muted hover:text-foreground hover:bg-surface-inset cursor-pointer ${FOCUS}`}
           >
             <X size={16} aria-hidden="true" />
           </button>
@@ -69,7 +70,7 @@ export function NativeHome({
               <button
                 type="button"
                 onClick={() => openConnect()}
-                className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg border border-hairline-strong text-sm text-foreground hover:bg-surface-inset cursor-pointer"
+                className={`inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg border border-hairline-strong text-sm text-foreground hover:bg-surface-inset cursor-pointer ${FOCUS}`}
               >
                 <Wallet size={16} aria-hidden="true" />
                 {t("connect.cta", { defaultValue: "Connect a wallet" })}

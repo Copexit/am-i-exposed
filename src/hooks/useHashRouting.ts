@@ -65,6 +65,8 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
   const initialHashProcessedRef = useRef(false);
   /** Skip the next hashchange handler (set when startXpubScan changes the hash programmatically). */
   const skipNextHashChangeRef = useRef(false);
+  /** The hash the open connect sheet returns to (the first one when #connect is nested), null when closed */
+  const connectReturnRef = useRef<string | null>(null);
 
   // Detect if initial URL has a hash so we can suppress the landing flash.
   // useSyncExternalStore reads the hash synchronously on the client (preventing
@@ -87,6 +89,7 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
       // Skip when hash was changed programmatically by startXpubScan
       if (skipNextHashChangeRef.current) {
         skipNextHashChangeRef.current = false;
+        connectReturnRef.current = null;
         setPendingHashDismissed(true);
         return;
       }
@@ -95,10 +98,16 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
       const params = new URLSearchParams(hash);
       // The connect sheet opens over whatever is shown: no reset, no scan
       if (params.has("connect")) {
-        setConnectRef.current({ deviceId: params.get("connect") || null, returnHash: e?.oldURL ? new URL(e.oldURL).hash.slice(1) : "" });
+        const returnHash = e?.oldURL ? new URL(e.oldURL).hash.slice(1) : "";
+        connectReturnRef.current ??= returnHash;
+        setConnectRef.current({ deviceId: params.get("connect") || null, returnHash });
         return;
       }
       setConnectRef.current(null);
+      // Back from the sheet to what it was opened over: still shown, nothing to reset or scan again
+      const returned = connectReturnRef.current === hash;
+      connectReturnRef.current = null;
+      if (returned) return;
       if (!hash) {
         setPendingHashDismissed(true);
         resetRef.current();
