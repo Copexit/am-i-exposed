@@ -124,7 +124,8 @@ describe("SignStep Device (USB) tab", () => {
     await screen.findByTestId("usb-fingerprint");
     fireEvent.click(screen.getByTestId("usb-sign"));
     await screen.findByTestId("psbt-match");
-    expect(invoke).toHaveBeenCalledWith("hw_sign_psbt", { id: LEDGER.id, psbtBase64: base64.encode(PSBT), network: "signet" });
+    expect(invoke).toHaveBeenCalledWith("hw_sign_psbt", { id: LEDGER.id, psbtBase64: base64.encode(PSBT), network: "signet", fingerprint: "aabbccdd" });
+    expect(invoke).toHaveBeenCalledWith("hw_fingerprint", { id: LEDGER.id, network: "signet" });
     expect(matchSigned).toHaveBeenCalledWith(built.draft, "c2lnbmVk", "signet");
     expect(onExported).toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("psbt-continue"));
@@ -177,6 +178,27 @@ describe("SignStep Device (USB) tab", () => {
     expect(screen.queryByTestId("usb-pairing")).toBeNull();
   });
 
+  it("a device swapped since the check is refused by the signer with mismatch", async () => {
+    device("aabbccdd", [LEDGER], () => { throw "mismatch"; });
+    const SignStep = await load(true);
+    render(<SignStep {...base} />);
+    await screen.findByTestId("usb-fingerprint");
+    fireEvent.click(screen.getByTestId("usb-sign"));
+    expect((await screen.findByTestId("usb-error")).textContent).toContain("different wallet than the one checked");
+  });
+
+  it("busy on refresh keeps the device list", async () => {
+    device("aabbccdd");
+    const SignStep = await load(true);
+    render(<SignStep {...base} />);
+    await screen.findByTestId("usb-fingerprint");
+    invoke.mockImplementation(async (cmd: string) => { if (cmd === "hw_list") throw "busy"; throw new Error(cmd); });
+    fireEvent.click(screen.getByTestId("usb-refresh"));
+    expect((await screen.findByTestId("usb-error")).textContent).toContain("unplug and reconnect");
+    expect(screen.getAllByTestId("usb-device")).toHaveLength(1);
+    expect(screen.queryByTestId("usb-none")).toBeNull();
+  });
+
   it("an unknown error is a transport error", async () => {
     invoke.mockRejectedValue("something else");
     const SignStep = await load(true);
@@ -200,5 +222,19 @@ describe("SignStep Device (USB) tab", () => {
     expect(screen.getByTestId("usb-blocked")).toBeTruthy();
     expect((screen.getByTestId("usb-sign") as HTMLButtonElement).disabled).toBe(true);
     await waitFor(() => expect(invoke).not.toHaveBeenCalledWith("hw_sign_psbt", expect.anything()));
+  });
+});
+
+describe("sameXpub", () => {
+  it("compares key and chain code, whatever the version bytes", async () => {
+    const { HDKey } = await import("@scure/bip32");
+    const { sameXpub } = await import("@/lib/hw");
+    const k = HDKey.fromMasterSeed(new Uint8Array(32).fill(7)).derive("m/84'/0'/0'");
+    const zpub = HDKey.fromExtendedKey(k.publicExtendedKey).publicExtendedKey;
+    expect(sameXpub(zpub, k)).toBe(true);
+    const tpub = new HDKey({ publicKey: k.publicKey!, chainCode: k.chainCode!, versions: { private: 0x04358394, public: 0x043587cf } }).publicExtendedKey;
+    expect(sameXpub(tpub, k)).toBe(true);
+    expect(sameXpub(HDKey.fromMasterSeed(new Uint8Array(32).fill(8)).publicExtendedKey, k)).toBe(false);
+    expect(sameXpub("garbage", k)).toBe(false);
   });
 });

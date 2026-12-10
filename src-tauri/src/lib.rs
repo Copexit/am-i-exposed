@@ -140,7 +140,6 @@ pub fn run() {
             hw::hw_fingerprint,
             hw::hw_xpub,
             hw::hw_sign_psbt,
-            hw::hw_display_address,
             watch::launched_hidden
         ]);
     #[cfg(target_os = "android")]

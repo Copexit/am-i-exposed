@@ -16,12 +16,13 @@ export const UDEV_URL = "https://github.com/bitcoin-core/HWI/tree/master/hwilib/
 export const HW_ERR_EN: Record<HwCode, string> = {
   "not-found": "The device is no longer connected. Plug it in and refresh.",
   locked: "The device is locked or not ready. Unlock it, open its Bitcoin app if it has one, then try again.",
-  busy: "The device is busy with another request. Wait for it to finish, then try again.",
+  busy: "The device is busy with another request. Wait for it to finish or unplug and reconnect it, then try again.",
   rejected: "Signing was cancelled on the device, or the device found nothing of its own to sign.",
   unsupported: "This device cannot do this here.",
   transport: "The device could not be reached. Reconnect it and close other wallet apps that may hold it.",
   "wrong-network": "The device is set up for another network. Open the app or settings for this network on it.",
   "account-path": "This device cannot sign for this wallet's account path.",
+  mismatch: "The connected device holds a different wallet than the one checked. Nothing was signed.",
   invalid: "The request was malformed and was not sent to the device.",
 };
 
@@ -57,15 +58,19 @@ export function UsbPanel({ psbt, network, payjoin, onSending, onSigned }: {
 
   const readFp = useCallback(async (dev: string) => {
     setId(dev); setFp(null); setError(null); setPairing(null); setBusy("fp");
-    try { setFp(await hwFingerprint(dev)); } catch (e) { setError(codeOf(e)); } finally { setBusy(null); }
-  }, []);
+    try { setFp(await hwFingerprint(dev, network)); } catch (e) { setError(codeOf(e)); } finally { setBusy(null); }
+  }, [network]);
 
   const onList = useCallback((list: HwDevice[]) => {
     setDevices(list); setBusy(null);
     const first = list[0];
     if (list.length === 1 && first) void readFp(first.id); else setId(null);
   }, [readFp]);
-  const onListError = useCallback((e: unknown) => { setError(codeOf(e)); setDevices([]); setBusy(null); }, []);
+  const onListError = useCallback((e: unknown) => { const code = codeOf(e);
+    setError(code); setBusy(null);
+    // Busy: the list shown is still right
+    setDevices(d => (code === "busy" && d ? d : []));
+  }, []);
 
   useEffect(() => { hwList().then(onList, onListError); }, [onList, onListError]);
   const refresh = () => { setBusy("list"); setError(null); setFp(null); hwList().then(onList, onListError); };
@@ -75,10 +80,10 @@ export function UsbPanel({ psbt, network, payjoin, onSending, onSigned }: {
   const mismatch = fp !== null && expected.length > 0 && !expected.includes(fp);
 
   async function sign() {
-    if (!device) return;
+    if (!device || !fp) return;
     setBusy("sign"); setError(null); setPairing(null);
     onSending();
-    try { onSigned(await hwSignPsbt(device.id, toBase64(psbt), network)); } catch (e) { setError(codeOf(e)); } finally { setBusy(null); }
+    try { onSigned(await hwSignPsbt(device.id, toBase64(psbt), network, fp)); } catch (e) { setError(codeOf(e)); } finally { setBusy(null); }
   }
 
   return (

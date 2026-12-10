@@ -1,5 +1,5 @@
-//! USB hardware wallets (desktop only): list, master fingerprint, xpub, PSBT signing and
-//! on-device address display, through bhwi (sans-IO device interpreters) and its native
+//! USB hardware wallets (desktop only): list, master fingerprint, xpub and PSBT signing,
+//! through bhwi (sans-IO device interpreters) and its native
 //! HID/serial transport. Each call opens the device, runs one operation and closes it;
 //! one operation at a time (a tokio Mutex). bhwi's futures are not Send, so each runs on
 //! a blocking thread with its own current-thread runtime, never on the main thread.
@@ -7,9 +7,12 @@
 //! Errors are stable codes the frontend translates: "not-found", "locked", "busy",
 //! "rejected" (cancelled on the device), "unsupported", "transport", "wrong-network",
 //! "account-path" (a Ledger cannot infer a wallet policy for the PSBT's account path),
+//! "mismatch" (the device to sign holds another wallet than the one checked),
 //! and "invalid" (a malformed argument, caught before any device is contacted).
 //! A BitBox02 pairs on every opening: its pairing code is emitted as the
 //! "hw-pairing-code" event so the user can compare it with the device screen.
+//! Emulators and TCP endpoints are never opened. A device operation that takes longer than
+//! DEVICE_TIMEOUT (a confirmation left pending) ends with "transport".
 //! On Android and iOS every command answers "unsupported".
 
 use serde::Serialize;
@@ -35,12 +38,17 @@ pub struct Hw(tokio::sync::Mutex<()>);
 mod imp {
     use super::Device;
     use base64::Engine;
-    use bhwi::bitcoin::{address::AddressType, bip32::DerivationPath, psbt::Psbt, Network};
-    use bhwi_async::{device::DeviceManager, DisplayAddress, ErrorKind};
+    use bhwi::bitcoin::{bip32::{DerivationPath, Fingerprint}, psbt::Psbt, Network};
+    use bhwi_async::{device::DeviceManager, ErrorKind};
+    use bhwi_async_transport::DeviceType;
     use bhwi_async_transport::{classify_error, DeviceSelector, NativeSource};
     use bhwi_async_transport::PairingCodePrompt;
     use std::str::FromStr;
     use std::sync::{Arc, OnceLock};
+    use std::time::Duration;
+
+    /// Long enough to read and confirm a large transaction on the device
+    const DEVICE_TIMEOUT: Duration = Duration::from_secs(300);
 
     static PAIRING: OnceLock<PairingCodePrompt> = OnceLock::new();
 
@@ -81,14 +89,25 @@ mod imp {
         Psbt::deserialize(&bytes).map_err(|_| "invalid")
     }
 
-    pub fn script_type(name: &str) -> Res<AddressType> {
-        match name {
-            "p2pkh" => Ok(AddressType::P2pkh),
-            "p2sh-p2wpkh" => Ok(AddressType::P2sh),
-            "p2wpkh" => Ok(AddressType::P2wpkh),
-            "p2tr" => Ok(AddressType::P2tr),
-            _ => Err("invalid"),
+    /// A USB/serial discovery path from hw_list: never an emulator's TCP endpoint
+    pub fn device_id(id: &str) -> Res<&str> {
+        if id.is_empty() || id.starts_with("tcp:") || id.parse::<std::net::SocketAddr>().is_ok() {
+            return Err("invalid");
         }
+        Ok(id)
+    }
+
+    /// 8 hex characters
+    pub fn fingerprint_arg(text: &str) -> Res<Fingerprint> {
+        if text.len() != 8 {
+            return Err("invalid");
+        }
+        Fingerprint::from_str(text).map_err(|_| "invalid")
+    }
+
+    /// The Ledger app must match the network: "Bitcoin" on mainnet, "Bitcoin Test" otherwise.
+    pub fn ledger_app_fits(app: Option<&str>, net: Network) -> bool {
+        app == Some(if net == Network::Bitcoin { "Bitcoin" } else { "Bitcoin Test" })
     }
 
     pub fn code(kind: ErrorKind) -> &'static str {
@@ -126,7 +145,7 @@ mod imp {
     {
         tauri::async_runtime::spawn_blocking(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|_| "transport")?;
-            rt.block_on(f())
+            rt.block_on(async { tokio::time::timeout(DEVICE_TIMEOUT, f()).await.unwrap_or(Err("transport")) })
         })
         .await
         .map_err(|_| "transport")?
@@ -146,22 +165,35 @@ mod imp {
         let found = manager(None, Network::Bitcoin).list().await.map_err(|e| fail(&e))?;
         Ok(found
             .into_iter()
-            .filter(|c| !c.is_emulated)
             .map(|c| Device { id: c.path, kind: c.device_type.as_str().to_owned(), model: c.model, label: c.name, needs_unlock: false })
             .collect())
     }
 
-    /// Opens the device at `id` and runs its unlock handshake for `net`.
+    /// Opens the device at `id` (never an emulator), runs its unlock handshake for `net`,
+    /// and checks that a Ledger runs the Bitcoin app of that network.
     async fn open(id: &str, net: Network) -> Res<bhwi_async::device::Device> {
+        let id = device_id(id)?;
         let m = manager(Some(id), net);
-        let candidate = m.list().await.map_err(|e| fail(&e))?.into_iter().find(|c| c.path == id).ok_or("not-found")?;
+        let candidate = m
+            .list()
+            .await
+            .map_err(|e| fail(&e))?
+            .into_iter()
+            .find(|c| c.path == id && !c.is_emulated)
+            .ok_or("not-found")?;
         let mut d = m.open(&candidate).await.map_err(|e| fail(&e))?;
         d.device().unlock(net).await.map_err(|e| fail(&e))?;
+        if d.device_type() == DeviceType::Ledger {
+            let info = d.info().await.map_err(|e| fail(&e))?;
+            if !ledger_app_fits(info.firmware.as_deref(), net) {
+                return Err("wrong-network");
+            }
+        }
         Ok(d)
     }
 
-    pub async fn fingerprint(id: String) -> Res<String> {
-        let mut d = open(&id, Network::Bitcoin).await?;
+    pub async fn fingerprint(id: String, net: Network) -> Res<String> {
+        let mut d = open(&id, net).await?;
         let fp = d.fingerprint().await.map_err(|e| fail(&e))?;
         Ok(fp.to_string().to_lowercase())
     }
@@ -172,8 +204,12 @@ mod imp {
         Ok(x.to_string())
     }
 
-    pub async fn sign(id: String, psbt: Psbt, net: Network) -> Res<String> {
+    pub async fn sign(id: String, psbt: Psbt, net: Network, expected: Fingerprint) -> Res<String> {
         let mut d = open(&id, net).await?;
+        // The device checked in the UI could have been swapped since
+        if d.fingerprint().await.map_err(|e| fail(&e))? != expected {
+            return Err("mismatch");
+        }
         // One sign_tx per wallet policy on a Ledger; a plain sign_tx elsewhere
         let signed = bhwi_async::signing::sign_psbt(&mut d, psbt, net).await.map_err(|e| sign_fail(&e))?;
         if !signed.signed {
@@ -183,11 +219,6 @@ mod imp {
         Ok(base64::engine::general_purpose::STANDARD.encode(signed.psbt.serialize()))
     }
 
-    pub async fn display(id: String, p: DerivationPath, t: AddressType, net: Network) -> Res<String> {
-        let mut d = open(&id, net).await?;
-        let req = DisplayAddress::ByPath { path: p, display: true, address_format: Some(t) };
-        d.device().display_address(req, None).await.map_err(|e| fail(&e))
-    }
 }
 
 #[cfg(desktop)]
@@ -202,24 +233,23 @@ mod cmd {
         let _one = hw.0.try_lock().map_err(|_| "busy")?;
         imp::run(imp::list).await
     }
-    pub async fn fingerprint(hw: &Hw, id: String) -> Res<String> {
+    pub async fn fingerprint(hw: &Hw, id: String, network: String) -> Res<String> {
+        let net = imp::network(&network)?;
+        imp::device_id(&id)?;
         let _one = hw.0.try_lock().map_err(|_| "busy")?;
-        imp::run(move || imp::fingerprint(id)).await
+        imp::run(move || imp::fingerprint(id, net)).await
     }
     pub async fn xpub(hw: &Hw, id: String, path: String, network: String) -> Res<String> {
         let (p, net) = (imp::path(&path)?, imp::network(&network)?);
+        imp::device_id(&id)?;
         let _one = hw.0.try_lock().map_err(|_| "busy")?;
         imp::run(move || imp::xpub(id, p, net)).await
     }
-    pub async fn sign(hw: &Hw, id: String, psbt: String, network: String) -> Res<String> {
-        let (psbt, net) = (imp::psbt(&psbt)?, imp::network(&network)?);
+    pub async fn sign(hw: &Hw, id: String, psbt: String, network: String, fingerprint: String) -> Res<String> {
+        let (psbt, net, fp) = (imp::psbt(&psbt)?, imp::network(&network)?, imp::fingerprint_arg(&fingerprint)?);
+        imp::device_id(&id)?;
         let _one = hw.0.try_lock().map_err(|_| "busy")?;
-        imp::run(move || imp::sign(id, psbt, net)).await
-    }
-    pub async fn display(hw: &Hw, id: String, path: String, script_type: String, network: String) -> Res<String> {
-        let (p, t, net) = (imp::path(&path)?, imp::script_type(&script_type)?, imp::network(&network)?);
-        let _one = hw.0.try_lock().map_err(|_| "busy")?;
-        imp::run(move || imp::display(id, p, t, net)).await
+        imp::run(move || imp::sign(id, psbt, net, fp)).await
     }
 }
 
@@ -228,10 +258,9 @@ mod cmd {
     use super::{Device, Hw};
     type Res<T> = Result<T, &'static str>;
     pub async fn list(_: &Hw) -> Res<Vec<Device>> { Err("unsupported") }
-    pub async fn fingerprint(_: &Hw, _: String) -> Res<String> { Err("unsupported") }
+    pub async fn fingerprint(_: &Hw, _: String, _: String) -> Res<String> { Err("unsupported") }
     pub async fn xpub(_: &Hw, _: String, _: String, _: String) -> Res<String> { Err("unsupported") }
-    pub async fn sign(_: &Hw, _: String, _: String, _: String) -> Res<String> { Err("unsupported") }
-    pub async fn display(_: &Hw, _: String, _: String, _: String, _: String) -> Res<String> { Err("unsupported") }
+    pub async fn sign(_: &Hw, _: String, _: String, _: String, _: String) -> Res<String> { Err("unsupported") }
 }
 
 #[tauri::command]
@@ -240,8 +269,8 @@ pub async fn hw_list(hw: State<'_, Hw>) -> Result<Vec<Device>, &'static str> {
 }
 
 #[tauri::command]
-pub async fn hw_fingerprint(hw: State<'_, Hw>, id: String) -> Result<String, &'static str> {
-    cmd::fingerprint(&hw, id).await
+pub async fn hw_fingerprint(hw: State<'_, Hw>, id: String, network: String) -> Result<String, &'static str> {
+    cmd::fingerprint(&hw, id, network).await
 }
 
 #[tauri::command]
@@ -250,21 +279,17 @@ pub async fn hw_xpub(hw: State<'_, Hw>, id: String, path: String, network: Strin
 }
 
 #[tauri::command]
-pub async fn hw_sign_psbt(hw: State<'_, Hw>, id: String, psbt_base64: String, network: String) -> Result<String, &'static str> {
-    cmd::sign(&hw, id, psbt_base64, network).await
-}
-
-/// For later receive-address checks; no UI uses it yet.
-#[tauri::command]
-pub async fn hw_display_address(
+/// `fingerprint`: the master fingerprint the UI read and checked; another one refuses with "mismatch".
+pub async fn hw_sign_psbt(
     hw: State<'_, Hw>,
     id: String,
-    path: String,
-    script_type: String,
+    psbt_base64: String,
     network: String,
+    fingerprint: String,
 ) -> Result<String, &'static str> {
-    cmd::display(&hw, id, path, script_type, network).await
+    cmd::sign(&hw, id, psbt_base64, network, fingerprint).await
 }
+
 
 #[cfg(all(test, desktop))]
 mod tests {
@@ -301,12 +326,33 @@ mod tests {
     }
 
     #[test]
-    fn script_types() {
-        assert!(script_type("p2wpkh").is_ok());
-        assert!(script_type("p2tr").is_ok());
-        assert!(script_type("p2sh-p2wpkh").is_ok());
-        assert!(script_type("p2pkh").is_ok());
-        assert_eq!(script_type("p2wsh").err(), Some("invalid"));
+    fn emulator_and_tcp_ids_are_refused() {
+        assert_eq!(device_id("tcp:127.0.0.1:1"), Err("invalid"));
+        assert_eq!(device_id("127.0.0.1:30121"), Err("invalid"));
+        assert_eq!(device_id("[::1]:9000"), Err("invalid"));
+        assert_eq!(device_id(""), Err("invalid"));
+        assert_eq!(device_id("hid:2c97:0001:abc"), Ok("hid:2c97:0001:abc"));
+        assert_eq!(device_id("/dev/ttyACM0"), Ok("/dev/ttyACM0"));
+    }
+
+    #[test]
+    fn the_ledger_app_must_fit_the_network() {
+        use bhwi::bitcoin::Network::*;
+        assert!(ledger_app_fits(Some("Bitcoin"), Bitcoin));
+        assert!(!ledger_app_fits(Some("Bitcoin Test"), Bitcoin));
+        assert!(ledger_app_fits(Some("Bitcoin Test"), Testnet4));
+        assert!(ledger_app_fits(Some("Bitcoin Test"), Signet));
+        assert!(!ledger_app_fits(Some("Bitcoin"), Signet));
+        assert!(!ledger_app_fits(Some("Ethereum"), Bitcoin));
+        assert!(!ledger_app_fits(None, Bitcoin));
+    }
+
+    #[test]
+    fn expected_fingerprints_are_8_hex() {
+        assert_eq!(fingerprint_arg("aabbccdd").unwrap().to_string(), "aabbccdd");
+        assert_eq!(fingerprint_arg("aabbcc"), Err("invalid"));
+        assert_eq!(fingerprint_arg("zzzzzzzz"), Err("invalid"));
+        assert_eq!(fingerprint_arg(""), Err("invalid"));
     }
 
     #[test]

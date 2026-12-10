@@ -14,7 +14,7 @@ import {
   PsbtBuildError, reservedChange, StaleCoinsError, type WalletKey,
 } from "@/lib/wallet/psbt-builder";
 import type { Built } from "./SignStep";
-import { HwError, hwFingerprint, hwList } from "@/lib/hw";
+import { HwError, hwFingerprint, hwList, hwXpub, sameXpub } from "@/lib/hw";
 import { hwErrorText } from "./UsbPanel";
 
 // Inlined per module, not imported: Turbopack folds the env checks here
@@ -110,6 +110,7 @@ export function useKeyOrigin(key: WalletKey | null, query?: string) {
     fingerprint, setFingerprint: setFp, accountPath, setAccountPath, fpOk, pathOk, askPath,
     askFp: !!key && (!knownFp || editFp), knownFp, editFingerprint: () => setEditFp(true),
     ok: fpOk && pathOk,
+    key,
     /** After a PSBT was built with it: a typed fingerprint of a bare xpub is remembered for the wallet */
     remember: () => { if (key && !key.fingerprint && query && fpOk) rememberFingerprint(query, fingerprint.trim().toLowerCase()); },
   };
@@ -130,7 +131,7 @@ export function KeyOriginFields({ o }: { o: ReturnType<typeof useKeyOrigin> }) {
           <input id="create-tx-fingerprint" value={o.fingerprint} onChange={e => o.setFingerprint(e.target.value.trim())} maxLength={8} spellCheck={false} autoComplete="off" placeholder="a1b2c3d4" data-testid="create-tx-fingerprint"
             aria-required="true" aria-invalid={fpBad} aria-describedby="create-tx-fingerprint-hint"
             className={`w-full h-10 bg-surface-inset border rounded-lg px-3 font-mono text-sm text-foreground focus:border-bitcoin/50 focus-visible:outline-none ${fpBad ? "border-severity-critical" : "border-card-border"}`} />
-          {IS_NATIVE && !IS_MOBILE_APP && <ReadFromDevice onFingerprint={o.setFingerprint} />}
+          {IS_NATIVE && !IS_MOBILE_APP && <ReadFromDevice onFingerprint={o.setFingerprint} walletKey={o.key} accountPath={o.pathOk ? o.accountPath : null} />}
           {/* Says why Create stays disabled; empty is a hint, a wrong value an error */}
           <span id="create-tx-fingerprint-hint" className={`block text-[12px] ${fpBad ? "text-severity-critical" : "text-muted"}`}>
             {!o.fpOk && t("wallet.psbt.err.no-fingerprint", { defaultValue: ERR_EN["no-fingerprint"] })}
@@ -161,8 +162,11 @@ export function KeyOriginFields({ o }: { o: ReturnType<typeof useKeyOrigin> }) {
   );
 }
 
-/** Desktop app: fills the master fingerprint from the one connected USB hardware wallet. */
-function ReadFromDevice({ onFingerprint }: { onFingerprint: (fp: string) => void }) {
+/**
+ * Desktop app: fills the master fingerprint from the one connected USB hardware wallet.
+ * With a known account path, the device's xpub there must be the wallet's, or nothing is filled.
+ */
+export function ReadFromDevice({ onFingerprint, walletKey, accountPath }: { onFingerprint: (fp: string) => void; walletKey: WalletKey | null; accountPath: string | null }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -171,7 +175,13 @@ function ReadFromDevice({ onFingerprint }: { onFingerprint: (fp: string) => void
     try {
       const list = await hwList();
       const only = list.length === 1 ? list[0] : undefined;
-      if (only) onFingerprint(await hwFingerprint(only.id));
+      if (only && walletKey) {
+        const network = walletKey.network === "mainnet" ? "mainnet" : "testnet4";
+        const fp = await hwFingerprint(only.id, network);
+        if (accountPath && !sameXpub(await hwXpub(only.id, accountPath, network), walletKey.hdKey)) {
+          setError(t("wallet.psbt.usb.otherWallet", { defaultValue: "This device holds a different wallet." }));
+        } else onFingerprint(fp);
+      } else if (only) setError(hwErrorText("unsupported", t));
       else setError(list.length === 0
         ? t("wallet.psbt.usb.none", { defaultValue: "No hardware wallet found." })
         : t("wallet.psbt.usb.onlyOne", { defaultValue: "Several devices are connected. Leave only the one that signs for this wallet." }));
