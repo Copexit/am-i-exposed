@@ -75,10 +75,10 @@ export function resolveBookmarkInput(b: Bookmark): string | null {
  */
 const sessionWallets = new Map<string, string>();
 
-/** Remembers `input` for this tab and returns the placeholder to put in the URL. */
+/** Remembers `input` for this tab and returns the placeholder to put in the URL. A locked bookmark's key stays in the vault only (Lock now must hold). */
 export function rememberSessionWallet(input: string): string {
   const ph = placeholderFor(input);
-  sessionWallets.set(ph, input);
+  if (!bookmarkStore.getSnapshot().some((b) => b.locked === true && b.input === ph)) sessionWallets.set(ph, input);
   return ph;
 }
 

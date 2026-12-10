@@ -170,7 +170,7 @@ describe("useHashRouting", () => {
   });
 
   describe("placeholder hash", () => {
-    const SAFE = /^(xpub=wallet-locked:[0-9a-f]{16}|connect.*|tx=.*|addr=.*|)$/;
+    const SAFE = /^(xpub=wallet-locked:[0-9a-f]{16}(&session=1)?|connect.*|tx=.*|addr=.*|)$/;
     const fresh = () => { localStorage.clear(); bookmarkStore.remove(); vaultStore.remove(); lockNow(); net.apiReady = true; run.setHash?.mockClear(); };
     const written = () => run.setHash!.mock.calls.map((c) => String(c[0]));
 
@@ -217,6 +217,29 @@ describe("useHashRouting", () => {
       expect(window.location.hash).toBe(`#xpub=${placeholderFor(ZPUB)}&session=1`);
       expect(callbacks.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: false });
     });
+
+    it("a raw link's other params stay byte for byte; only the xpub value is replaced", () => {
+      fresh();
+      const rest = "rank=least-change&coins=ab%3A0,cd%3A1&absorb=500&to=bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu";
+      window.history.replaceState(null, "", `/#xpub=${ZPUB}&${rest}`);
+      renderHook(() => useHashRouting({ ...makeCallbacks(), isThirdPartyApi: false }));
+      expect(window.location.hash).toBe(`#xpub=${placeholderFor(ZPUB)}&${rest}`);
+    });
+
+    it("return to a running scan after Lock now does not put a locked bookmark's key back in this tab's memory", async () => {
+      fresh();
+      bookmarkStore.set([{ input: ZPUB, type: "wallet", grade: "C", score: 50, savedAt: 1, scriptType: "p2wpkh", network: "mainnet" }]);
+      expect(await enableLock("correct horse battery")).toBe(true);
+      lockNow();
+      window.history.replaceState(null, "", "/");
+      run.query = ZPUB;
+      const callbacks = makeCallbacks();
+      renderHook(() => useHashRouting(callbacks));
+      expect(window.location.hash).toBe(`#xpub=${placeholderFor(ZPUB)}`);
+      // The placeholder does not resolve without the password
+      expect(callbacks.setPendingLocked).toHaveBeenCalledWith(placeholderFor(ZPUB));
+      vaultStore.remove(); lockNow();
+    }, 30_000);
 
     it("an unknown placeholder with no vault shows the session notice, not the password prompt", () => {
       fresh();

@@ -4457,7 +4457,7 @@
   "connect.device.coldcard-mk4.addressHint": "<mono>Address Explorer</mono> an der Coldcard öffnen und die erste Adresse vergleichen.",
   "connect.title": "Wallet verbinden",
   "connect.cta": "Wallet verbinden",
-  "connect.sessionGone": "Diese Wallet wurde nur für jene Sitzung geöffnet. Zum Anzeigen erneut verbinden.",
+  "connect.sessionGone": "Der Schlüssel dieser Wallet wird auf diesem Gerät nicht aufbewahrt. Zum Anzeigen erneut verbinden.",
   "connect.card.body": "Behalte Guthaben und Privatsphäre einer Hardware-Wallet auf diesem Gerät im Blick.",
   "connect.menu.label": "Wallets",
   "connect.menu.unnamed": "Wallet",

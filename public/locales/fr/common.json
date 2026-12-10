@@ -4463,7 +4463,7 @@
   "connect.device.coldcard-mk4.addressHint": "Ouvrez <mono>Address Explorer</mono> sur la Coldcard et comparez la première adresse.",
   "connect.title": "Connecter un portefeuille",
   "connect.cta": "Connecter un portefeuille",
-  "connect.sessionGone": "Ce portefeuille n'a été ouvert que pour cette session. Connectez-le à nouveau pour le voir.",
+  "connect.sessionGone": "La clé de ce portefeuille n'est pas conservée sur cet appareil. Connectez-le à nouveau pour le voir.",
   "connect.card.body": "Suivez le solde et la confidentialité d'un portefeuille matériel depuis cet appareil.",
   "connect.menu.label": "Portefeuilles",
   "connect.menu.unnamed": "Portefeuille",

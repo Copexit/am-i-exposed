@@ -100,7 +100,7 @@ export function useScanner() {
   }, [askXpub]);
   /** A locked wallet's placeholder (bookmark or `#xpub=` hash) waiting for the wallet lock's password */
   const [pendingLocked, setPendingLocked] = useState<string | null>(null);
-  /** A `#xpub=` placeholder of a wallet opened only for an earlier session: nothing left to scan */
+  /** A `#xpub=` placeholder whose key this device does not keep: nothing to scan */
   const [sessionWalletGone, setSessionWalletGone] = useState(false);
   const [connect, setConnectState] = useState<ConnectState | null>(null);
   // Read by closeConnect, so a second close from a stale closure sees the sheet already closed
@@ -247,7 +247,7 @@ export function useScanner() {
     const key = pendingLocked && resolvePlaceholder(pendingLocked);
     setPendingLocked(null);
     if (key) handleSubmit(key);
-    // Unlocked, and still no wallet behind it: it was opened only for an earlier session
+    // Unlocked, and still no wallet behind it: its key is not kept on this device
     else if (pendingLocked) setSessionWalletGone(true);
   }, [pendingLocked, handleSubmit]);
 

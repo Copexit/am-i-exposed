@@ -46,11 +46,21 @@ test("a scanned wallet reopens at once from its saved scan, then refreshes to up
   await page.goto(`/#xpub=${ZPUB}`);
   await expect(stat(page, "Total balance")).toHaveText("39,852,779 sats", { timeout: 20_000 });
   await expect(page.getByTestId("saved-scan-status")).toHaveText("Saved on this device");
+  // The URL holds the placeholder, never the key
+  expect(page.url()).toMatch(/#xpub=wallet-locked:[0-9a-f]{16}$/);
 
+  // Not bookmarked: a reload has no key behind the placeholder, so the notice shows and nothing is scanned
+  await page.reload();
+  const gone = page.getByTestId("session-wallet-gone");
+  await expect(gone).toContainText("This wallet's key is not kept on this device. Connect it again to see it.");
+  await expect(gone.getByRole("button", { name: "Connect a wallet" })).toBeVisible();
+  await expect(page.getByText("Total balance", { exact: true })).toHaveCount(0);
+
+  // Opening the link again reopens the saved scan
   const release = await holdRefresh(page);
   const historyFetches: string[] = [];
   page.on("request", (req) => { if (/\/api\/address\/[^/]+\/txs/.test(req.url())) historyFetches.push(req.url()); });
-  await page.reload();
+  await page.goto(`/#xpub=${ZPUB}`);
 
   const status = page.getByTestId("saved-scan-status");
   await expect(status).toContainText("Saved scan ");

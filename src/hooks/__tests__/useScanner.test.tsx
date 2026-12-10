@@ -272,7 +272,7 @@ describe("useScanner.startWalletScan", () => {
 });
 
 describe("useScanner placeholder hash", () => {
-  const SAFE = /^(xpub=wallet-locked:[0-9a-f]{16}|connect.*|tx=.*|addr=.*|)$/;
+  const SAFE = /^(xpub=wallet-locked:[0-9a-f]{16}(&session=1)?|connect.*|tx=.*|addr=.*|)$/;
 
   it("no setHash call ever contains the xpub (paste scan, bookmark open)", () => {
     m.bookmarks = [{ input: XPUB, type: "wallet" }];
@@ -282,6 +282,8 @@ describe("useScanner placeholder hash", () => {
     act(() => { result.current.handleSubmit(XPUB); });
     act(() => { result.current.handleSubmit(placeholderFor(XPUB)); });
     act(() => { result.current.startWalletScan(ZPUB, CONNECT); });
+    act(() => { result.current.startWalletScan(XPUB, { persist: false, acknowledged: true, source: "connect" }); });
+    expect(m.setHash).toHaveBeenLastCalledWith(`xpub=${placeholderFor(XPUB)}&session=1`);
     expect(m.setHash.mock.calls.length).toBeGreaterThanOrEqual(2);
     for (const [h] of m.setHash.mock.calls as [string][]) {
       expect(h).toMatch(SAFE);

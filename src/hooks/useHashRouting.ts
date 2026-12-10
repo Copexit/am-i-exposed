@@ -38,7 +38,7 @@ interface HashRoutingCallbacks {
   setPendingXpub: (xpub: string | null, persist?: boolean) => void;
   /** A locked wallet's placeholder in the hash, waiting for the wallet lock's password */
   setPendingLocked: (placeholder: string | null) => void;
-  /** A placeholder no vault, bookmark or this tab knows: the wallet was opened only for an earlier session */
+  /** A placeholder no vault, bookmark or this tab knows: its key is not kept on this device */
   setSessionWalletGone: (gone: boolean) => void;
   /** `#connect[=<deviceId>]` opens the connect sheet; any other hash change closes it. `returnHash` is the hash before it ("" on a fresh load). */
   setConnect: (c: { deviceId: string | null; returnHash: string } | null) => void;
@@ -162,7 +162,9 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
         } else {
           // A raw key never stays in the URL (history, session restore, a shared link): its placeholder replaces it
           skipNextHashChangeRef.current = true;
-          setHash(walletHash(xpub, params.has("session") || walletScanPersists(xpub) === false), { replace: true });
+          // Only the xpub value changes: the rest of the hash (rank, coins, absorb, to, session) stays byte for byte
+          const ph = walletHash(xpub, !params.has("session") && walletScanPersists(xpub) === false);
+          setHash(hash.split("&").map((p) => (p.startsWith("xpub=") ? ph : p)).join("&"), { replace: true });
         }
         // Already running or shown (back from another page): reattach, no restart, no second warning
         if (activeWalletQuery() === xpub) {
