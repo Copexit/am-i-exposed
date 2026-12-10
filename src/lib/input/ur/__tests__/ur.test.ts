@@ -38,6 +38,39 @@ describe("UrDecoder", () => {
     expect(d.receive(enc.nextPart())).toMatchObject({ received: 2, total: enc.fragmentsLength });
   });
 
+  it("mixed parts (seqNum > seqLen) count fragments recovered after reduction, never raw parts", () => {
+    const enc = encoderFor(new CryptoPSBT(Buffer.from(psbtBytes)).toUR());
+    const n = enc.fragmentsLength;
+    for (let i = 0; i < n; i++) enc.nextPart(); // skip every simple part
+    const d = new UrDecoder();
+    let prev = 0;
+    let fed = 0;
+    let sawProgress = false;
+    for (let i = 0; i < n * 10; i++) {
+      const r = d.receive(enc.nextPart());
+      fed++;
+      if (r.kind === "done") break;
+      expect(r).toMatchObject({ kind: "progress", total: n });
+      if (r.kind !== "progress") break;
+      expect(r.received).toBeGreaterThanOrEqual(prev);
+      expect(r.received).toBeLessThanOrEqual(Math.min(fed, n - 1));
+      expect(r.percent).toBe(Math.round((r.received / n) * 100));
+      prev = r.received;
+      sawProgress = true;
+    }
+    expect(sawProgress).toBe(true);
+    expect(fed).toBeLessThan(n * 10); // it completed
+  });
+
+  it("received starts over for a new UR", () => {
+    const a = encoderFor(new CryptoPSBT(Buffer.from(psbtBytes)).toUR());
+    const b = encoderFor(new CryptoPSBT(Buffer.from(buildPsbt({ sign: true }).toPSBT())).toUR(), 40);
+    const d = new UrDecoder();
+    d.receive(a.nextPart());
+    expect(d.receive(a.nextPart())).toMatchObject({ received: 2, total: a.fragmentsLength });
+    expect(d.receive(b.nextPart())).toMatchObject({ received: 1, total: b.fragmentsLength });
+  });
+
   it("resets when a different sequence starts (Review Focus 5)", () => {
     const a = encoderFor(new CryptoPSBT(Buffer.from(psbtBytes)).toUR());
     const other = buildPsbt({ sign: true }).toPSBT();

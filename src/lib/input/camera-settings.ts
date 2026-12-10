@@ -60,6 +60,9 @@ export function loadCamera(): RememberedCamera | null {
   return null;
 }
 export const saveCamera = (c: Camera) => write(CAMERA_KEY, JSON.stringify({ id: c.deviceId, label: c.label }));
+export function forgetCamera(): void {
+  try { localStorage.removeItem(CAMERA_KEY); } catch { /* blocked */ }
+}
 
 /**
  * The device to open for a remembered camera: by id, then by label. Before camera permission
@@ -77,4 +80,8 @@ export function loadMirror(): boolean | null {
   const v = read(MIRROR_KEY);
   return v === "1" ? true : v === "0" ? false : null;
 }
-export const saveMirror = (on: boolean) => write(MIRROR_KEY, on ? "1" : "0");
+/** null: back to automatic. */
+export function saveMirror(on: boolean | null): void {
+  if (on !== null) return write(MIRROR_KEY, on ? "1" : "0");
+  try { localStorage.removeItem(MIRROR_KEY); } catch { /* blocked */ }
+}

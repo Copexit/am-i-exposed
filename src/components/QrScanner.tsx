@@ -10,7 +10,7 @@ import { QrAssembler, type AssemblerState } from "@/lib/input/qr-assembler";
 import { hasFinePointerOnly, shouldMirrorPreview } from "@/lib/input/camera-mirror";
 import { createFrameDecoder, decodeImageFile, fitWithin } from "@/lib/input/qr-decode";
 import {
-  RESOLUTIONS, loadCamera, loadMirror, loadResolution, nearestResolution, pickCamera, resolutionById,
+  RESOLUTIONS, forgetCamera, loadCamera, loadMirror, loadResolution, nearestResolution, pickCamera, resolutionById,
   resolutionOptions, saveCamera, saveMirror, saveResolution, type Resolution, type ResolutionId,
 } from "@/lib/input/camera-settings";
 import { cancelQrNative, scanQrNative } from "@/lib/platform";
@@ -19,7 +19,12 @@ const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEX
 
 const FRAME_MS = 120;
 
-type Message = "denied" | "noCamera" | "decoderFailed" | "photoNoCode";
+type Message = "denied" | "noCamera" | "busy" | "decoderFailed" | "photoNoCode";
+
+const errName = (e: unknown): string => (typeof e === "object" && e !== null && "name" in e ? String(e.name) : "");
+/** The camera is held by another app or the native scanner is still releasing it. */
+const BUSY = ["NotReadableError", "AbortError", "TrackStartError"];
+const BUSY_RETRY_MS = 300;
 type Cam = { deviceId: string; label: string };
 /** Image-capture extensions (Chrome, Android): not in lib.dom yet. */
 type Caps = MediaTrackCapabilities & { zoom?: { min?: number; max?: number; step?: number }; torch?: boolean };
@@ -38,7 +43,10 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
   const assembler = useRef(new QrAssembler());
   const stopRef = useRef<() => void>(() => {});
   const doneRef = useRef(false);
-  const liveRef = useRef(false); // camera loop running
+  const activeRef = useRef(false); // camera effect running (starting or live)
+  const nativeRelease = useRef<Promise<void>>(Promise.resolve()); // native scanner letting go of the camera
+  const noResize = useRef(false); // createImageBitmap resize options rejected once: plain frames from then on
+  const zoomQueue = useRef<{ busy: boolean; next?: number }>({ busy: false });
   const pausedRef = useRef(false); // stopped because the page was hidden
   const trackRef = useRef<MediaStreamTrack | null>(null);
   const wantDevice = useRef<string | undefined>(undefined); // undefined = the default (rear) camera
@@ -94,13 +102,14 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
   }, []);
 
   useFocusTrap(dialogRef, true);
-  useEffect(() => { dialogRef.current?.focus(); }, []);
+  // Again after the native scanner hands over to this dialog
+  useEffect(() => { if (!nativeScan) dialogRef.current?.focus(); }, [nativeScan]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     // Hidden page: release the camera but keep the modal (the photo picker hides the page on
     // Android). Visible again: restart the camera if it was paused; assembled parts are kept.
     const pause = () => {
-      if (!liveRef.current) return;
+      if (!activeRef.current) return;
       stopRef.current();
       pausedRef.current = true;
     };
@@ -149,7 +158,8 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
     return () => {
       live = false;
       end();
-      void cancelQrNative();
+      // The webview camera waits for this: opening it while the native scanner holds it fails
+      nativeRelease.current = cancelQrNative().catch(() => {});
     };
   }, [nativeScan, handle, close]);
 
@@ -162,9 +172,10 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
     let decoder: Awaited<ReturnType<typeof createFrameDecoder>> | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
     let busy = false;
+    activeRef.current = true;
     const stop = () => {
       stopped = true;
-      liveRef.current = false;
+      activeRef.current = false;
       clearInterval(timer);
       trackRef.current = null;
       stream?.getTracks().forEach((tr) => tr.stop());
@@ -180,33 +191,53 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
 
     void (async () => {
       if (typeof createImageBitmap !== "function") { fail(); return; }
+      await nativeRelease.current;
+      if (stopped) return;
       if (!cameraResolved.current) {
-        cameraResolved.current = true;
         const remembered = loadCamera();
         if (remembered) {
           const list = (await navigator.mediaDevices.enumerateDevices?.().catch(() => undefined)) ?? [];
           wantDevice.current = pickCamera(list.filter((d) => d.kind === "videoinput"), remembered);
-          if (stopped) return;
         }
+        cameraResolved.current = true; // only once wantDevice is set: a concurrent run redoes the lookup
+        if (stopped) return;
       }
       const wanted = wantDevice.current;
       const res = resolutionById(resolution);
-      const size = { width: { ideal: res.width }, height: { ideal: res.height } };
+      const base: MediaTrackConstraints = wanted
+        ? { deviceId: { exact: wanted }, width: { ideal: res.width }, height: { ideal: res.height } }
+        : { facingMode: "environment", width: { ideal: res.width }, height: { ideal: res.height } };
+      const gum = (video: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ video });
+      // zoom: true asks for the pan-tilt-zoom permission; browsers that reject it get the plain request
+      const withZoom: MediaTrackConstraints & { zoom?: boolean } = { ...base, zoom: true };
+      const attempt = () => gum(withZoom).catch((e: unknown) => {
+        if (e instanceof TypeError || errName(e) === "OverconstrainedError") return gum(base);
+        throw e;
+      });
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: wanted ? { deviceId: { exact: wanted }, ...size } : { facingMode: "environment", ...size },
-        });
+        try {
+          stream = await attempt();
+        } catch (e) {
+          if (!BUSY.includes(errName(e))) throw e;
+          await new Promise((r) => setTimeout(r, BUSY_RETRY_MS)); // released a moment later, often
+          if (stopped) return;
+          stream = await attempt();
+        }
       } catch (err) {
         if (stopped) return;
-        const denied = err instanceof DOMException && err.name === "NotAllowedError";
-        // A remembered or chosen camera that fails (unplugged, busy): the default camera instead
-        if (wanted && !denied) { wantDevice.current = undefined; setRun((n) => n + 1); return; }
+        const name = errName(err);
+        // A remembered or chosen camera that fails (unplugged, busy): forget it, the default camera instead
+        if (wanted && name !== "NotAllowedError") {
+          forgetCamera();
+          wantDevice.current = undefined;
+          setRun((n) => n + 1);
+          return;
+        }
         setCameraOff(true);
-        setMessage(denied ? "denied" : "noCamera");
+        setMessage(name === "NotAllowedError" ? "denied" : BUSY.includes(name) ? "busy" : "noCamera");
         return;
       }
       if (stopped) { stream.getTracks().forEach((tr) => tr.stop()); return; }
-      liveRef.current = true;
       const track = stream.getVideoTracks()[0];
       trackRef.current = track ?? null;
       const settings: MediaTrackSettings & { zoom?: number } = track?.getSettings() ?? {};
@@ -241,8 +272,16 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
         busy = true;
         try {
           // A worker decoder copies the frame on the main thread: downscale large (4K) frames first
-          const fit = dec.maxSide ? fitWithin(v.videoWidth, v.videoHeight, dec.maxSide) : null;
-          const bitmap = await (fit ? createImageBitmap(v, { resizeWidth: fit.width, resizeHeight: fit.height }) : createImageBitmap(v));
+          const fit = dec.maxSide && !noResize.current ? fitWithin(v.videoWidth, v.videoHeight, dec.maxSide) : null;
+          let bitmap: ImageBitmap | null = null;
+          if (fit) {
+            try {
+              bitmap = await createImageBitmap(v, { resizeWidth: fit.width, resizeHeight: fit.height, resizeQuality: "high" });
+            } catch {
+              noResize.current = true; // no resize support: full frames, heavier but they decode
+            }
+          }
+          bitmap ??= await createImageBitmap(v);
           const text = await dec.decode(bitmap).finally(() => bitmap.close());
           if (stopped) return;
           if (text === null) {
@@ -281,6 +320,7 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
     lastText.current = null;
     bucket.current = -1;
     setAnnounced(null);
+    setReads(0);
     setProgress({ kind: "idle" });
     setMessage(null);
     if (!cameraOff) setRun((n) => n + 1);
@@ -291,6 +331,9 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
     if (!cam) return;
     saveCamera(cam);
     wantDevice.current = id;
+    // A mirror override was for the previous camera: back to automatic
+    saveMirror(null);
+    setManualMirror(null);
     setRun((n) => n + 1);
   };
 
@@ -305,9 +348,26 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
   };
 
   const extra = (set: Extra) => trackRef.current?.applyConstraints({ advanced: [set] }).catch(() => {});
+  /** One zoom applyConstraints in flight; a slider drag applies the latest value when it settles. */
   const setZoomValue = (value: number) => {
     setZoom((z) => z && { ...z, value });
-    void extra({ zoom: value });
+    const q = zoomQueue.current;
+    q.next = value;
+    if (q.busy) return;
+    q.busy = true;
+    void (async () => {
+      while (q.next !== undefined) {
+        const v = q.next;
+        q.next = undefined;
+        await extra({ zoom: v });
+      }
+      q.busy = false;
+    })();
+  };
+
+  const retryCamera = () => {
+    setMessage(null);
+    setCameraOff(false);
   };
   const toggleTorch = () => {
     const on = !torch;
@@ -321,6 +381,7 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
   const messageText: Record<Message, string> = {
     denied: t("qr.denied", { defaultValue: "Camera access was blocked. Allow it in the browser settings, or take a photo of the QR." }),
     noCamera: t("qr.noCamera", { defaultValue: "No camera found. Take a photo of the QR, or paste it." }),
+    busy: t("qr.busy", { defaultValue: "Camera busy: another app may be using it." }),
     decoderFailed: t("qr.decoderFailed", { defaultValue: "QR decoder unavailable: take a photo or paste instead." }),
     photoNoCode: t("qr.photoNoCode", { defaultValue: "No QR code found in that photo." }),
   };
@@ -431,7 +492,7 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
               {devices.length > 1 && (
                 <>
                   <label htmlFor="qr-camera" className="sr-only">{t("qr.camera", { defaultValue: "Camera" })}</label>
-                  <select id="qr-camera" className={`${selectCls} flex-1 basis-40`} value={current ?? ""} onChange={(e) => chooseCamera(e.target.value)}>
+                  <select id="qr-camera" className={`${selectCls} flex-1 basis-40`} value={devices.some((d) => d.deviceId === current) ? current : devices[0]?.deviceId} onChange={(e) => chooseCamera(e.target.value)}>
                     {devices.map((d, i) => (
                       <option key={d.deviceId || i} value={d.deviceId}>{d.label || t("qr.cameraN", { n: i + 1, defaultValue: "Camera {{n}}" })}</option>
                     ))}
@@ -489,6 +550,12 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
               <button type="button" onClick={scanAgain} className={actionBtn}>
                 <RefreshCw size={16} aria-hidden="true" />
                 {t("qr.scanAgain", { defaultValue: "Scan again" })}
+              </button>
+            )}
+            {cameraOff && secure && message !== "decoderFailed" && (
+              <button type="button" onClick={retryCamera} className={actionBtn}>
+                <RefreshCw size={16} aria-hidden="true" />
+                {t("qr.retryCamera", { defaultValue: "Try camera again" })}
               </button>
             )}
             {cameraOff && (

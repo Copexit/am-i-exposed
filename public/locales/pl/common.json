@@ -3039,6 +3039,8 @@
   "qr.mirror": "Lustrzany podgląd",
   "qr.torch": "Latarka",
   "qr.zoom": "Powiększenie",
+  "qr.busy": "Kamera zajęta: może używać jej inna aplikacja.",
+  "qr.retryCamera": "Spróbuj ponownie użyć kamery",
   "video.error": "Nie udało się wczytać wideo.",
   "video.openFile": "Otwórz plik wideo",
   "common.tutorial": "Samouczek",

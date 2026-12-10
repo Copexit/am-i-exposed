@@ -2891,6 +2891,8 @@
   "qr.mirror": "Aperçu en miroir",
   "qr.torch": "Lampe torche",
   "qr.zoom": "Zoom",
+  "qr.busy": "Caméra occupée : une autre app l'utilise peut-être.",
+  "qr.retryCamera": "Réessayer la caméra",
   "video.error": "La vidéo n'a pas pu être chargée.",
   "video.openFile": "Ouvrir le fichier vidéo",
   "common.tutorial": "Tutoriel",

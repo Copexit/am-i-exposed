@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   RESOLUTIONS, resolutionOptions, loadResolution, saveResolution, nearestResolution,
-  loadCamera, saveCamera, pickCamera, loadMirror, saveMirror, CAMERA_KEY,
+  loadCamera, saveCamera, pickCamera, loadMirror, saveMirror, forgetCamera, CAMERA_KEY,
 } from "../camera-settings";
 
 const ids = (o: { id: string }[]) => o.map((r) => r.id);
@@ -55,6 +55,9 @@ describe("remembered camera", () => {
     expect(loadCamera()).toBeNull();
     saveCamera(cam("abc", "Back camera"));
     expect(loadCamera()).toEqual({ id: "abc", label: "Back camera" });
+    forgetCamera();
+    expect(loadCamera()).toBeNull();
+    saveCamera(cam("abc", "Back camera"));
     localStorage.setItem(CAMERA_KEY, "{bad");
     expect(loadCamera()).toBeNull();
     localStorage.setItem(CAMERA_KEY, JSON.stringify({ id: 3 }));
@@ -80,5 +83,7 @@ describe("remembered mirror", () => {
     expect(loadMirror()).toBe(true);
     saveMirror(false);
     expect(loadMirror()).toBe(false);
+    saveMirror(null);
+    expect(loadMirror()).toBeNull();
   });
 });

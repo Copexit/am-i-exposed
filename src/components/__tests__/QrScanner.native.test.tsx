@@ -6,7 +6,8 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string, opts?: Record<string, unknown>) => String(opts?.defaultValue ?? key) }),
 }));
 const scanQrNative = vi.fn(() => new Promise<never>(() => {}));
-const cancelQrNative = vi.fn(async () => {});
+let releaseCamera: () => void = () => {};
+const cancelQrNative = vi.fn(() => new Promise<void>((r) => { releaseCamera = r; }));
 vi.mock("@/lib/platform", () => ({ scanQrNative, cancelQrNative }));
 vi.mock("@/lib/input/qr-decode", async (orig) => ({
   ...(await orig<typeof import("@/lib/input/qr-decode")>()),
@@ -32,7 +33,12 @@ describe("QrScanner in the Android app", () => {
     expect(scanQrNative).toHaveBeenCalled();
     expect(getUserMedia).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Use in-app camera (animated QR)" }));
-    expect(cancelQrNative).toHaveBeenCalled();
+    await waitFor(() => expect(cancelQrNative).toHaveBeenCalled());
+    expect(document.activeElement).toBe(screen.getByRole("dialog")); // focus moves to the webview dialog
+    // The webview camera waits until the native scanner has released it
+    await new Promise((r) => setTimeout(r, 50));
+    expect(getUserMedia).not.toHaveBeenCalled();
+    releaseCamera();
     await waitFor(() => expect(getUserMedia).toHaveBeenCalled());
     expect(screen.getByLabelText("Resolution")).toBeTruthy();
   });

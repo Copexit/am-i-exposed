@@ -2889,6 +2889,8 @@
   "qr.mirror": "Vorschau spiegeln",
   "qr.torch": "Taschenlampe",
   "qr.zoom": "Zoom",
+  "qr.busy": "Kamera belegt: Eine andere App verwendet sie möglicherweise.",
+  "qr.retryCamera": "Kamera erneut versuchen",
   "video.error": "Das Video konnte nicht geladen werden.",
   "video.openFile": "Videodatei öffnen",
   "common.tutorial": "Tutorial",

@@ -31,7 +31,7 @@ function fakeStream(facingMode?: string, deviceId = "cam-1", extra: { settings?:
   };
   return { stop, applyConstraints, stream: { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream };
 }
-const HD = { width: { ideal: 1280 }, height: { ideal: 720 } };
+const HD = { width: { ideal: 1280 }, height: { ideal: 720 }, zoom: true };
 
 function setCamera(getUserMedia: (c: MediaStreamConstraints) => Promise<MediaStream>, secure = true) {
   Object.defineProperty(window, "isSecureContext", { value: secure, configurable: true });
@@ -52,6 +52,7 @@ beforeEach(() => {
   HTMLMediaElement.prototype.play = vi.fn(async () => undefined);
   Object.defineProperty(HTMLMediaElement.prototype, "readyState", { get: () => 4, configurable: true });
   Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", { get: () => 640, configurable: true });
+  Object.defineProperty(HTMLVideoElement.prototype, "videoHeight", { get: () => 480, configurable: true });
 });
 
 function setVisibility(state: "hidden" | "visible") {
@@ -233,7 +234,7 @@ describe("QrScanner", () => {
       localStorage.setItem("ami-qr-resolution", "4k");
       const gum = setCamera(async () => fakeStream("environment", "cam-1", { caps: { width: { max: 1920 }, height: { max: 1080 } } }).stream);
       render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
-      await waitFor(() => expect(gum).toHaveBeenCalledWith({ video: { facingMode: "environment", width: { ideal: 3840 }, height: { ideal: 2160 } } }));
+      await waitFor(() => expect(gum).toHaveBeenCalledWith({ video: { facingMode: "environment", width: { ideal: 3840 }, height: { ideal: 2160 }, zoom: true } }));
       await waitFor(() => expect(optionIds()).toEqual(["480p", "720p", "1080p"]));
       expect(select().value).toBe("1080p");
     });
@@ -246,7 +247,7 @@ describe("QrScanner", () => {
       expect(await screen.findByText("1 of 3 parts")).toBeTruthy();
       fireEvent.change(select(), { target: { value: "1080p" } });
       expect(localStorage.getItem("ami-qr-resolution")).toBe("1080p");
-      await waitFor(() => expect(gum).toHaveBeenLastCalledWith({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } } }));
+      await waitFor(() => expect(gum).toHaveBeenLastCalledWith({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 }, zoom: true } }));
       expect(stop).toHaveBeenCalled();
       expect(screen.getByText("1 of 3 parts")).toBeTruthy();
     });
@@ -258,8 +259,22 @@ describe("QrScanner", () => {
       setCamera(async () => fakeStream().stream);
       render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
       await waitFor(() => expect(decoder.decode).toHaveBeenCalled());
-      expect(createImageBitmap).toHaveBeenCalledWith(expect.anything(), { resizeWidth: 1280, resizeHeight: 720 });
-      Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", { get: () => 640, configurable: true });
+      expect(createImageBitmap).toHaveBeenCalledWith(expect.anything(), { resizeWidth: 1280, resizeHeight: 720, resizeQuality: "high" });
+    });
+
+    it("a rejected resize falls back to full frames, and is not tried again", async () => {
+      decoder.maxSide = 1280;
+      Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", { get: () => 3840, configurable: true });
+      Object.defineProperty(HTMLVideoElement.prototype, "videoHeight", { get: () => 2160, configurable: true });
+      const cib = vi.fn(async (...args: unknown[]) => {
+        if (args.length > 1) throw new DOMException("x", "InvalidStateError");
+        return { close: vi.fn() };
+      });
+      vi.stubGlobal("createImageBitmap", cib);
+      setCamera(async () => fakeStream().stream);
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      await waitFor(() => expect(decoder.decode.mock.calls.length).toBeGreaterThanOrEqual(3));
+      expect(cib.mock.calls.filter((c) => c.length > 1)).toHaveLength(1);
     });
   });
 
@@ -297,9 +312,10 @@ describe("QrScanner", () => {
       });
       (navigator.mediaDevices.enumerateDevices as ReturnType<typeof vi.fn>).mockResolvedValue(twoCams);
       render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
-      await waitFor(() => expect(gum).toHaveBeenLastCalledWith({ video: { facingMode: "environment", ...HD } }));
+      await waitFor(() => expect(gum).toHaveBeenLastCalledWith({ video: { facingMode: "environment", ...HD } }), { timeout: 3000 });
       await waitFor(() => expect(decoder.decode).toHaveBeenCalled());
       expect(screen.queryByText(/No camera found/)).toBeNull();
+      expect(localStorage.getItem("ami-qr-camera")).toBeNull(); // forgotten, not retried next time
     });
   });
 
@@ -376,6 +392,129 @@ describe("QrScanner", () => {
       decoder.decode.mockResolvedValueOnce(enc.nextPart());
       render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
       expect(await screen.findByText(`1 of ${enc.fragmentsLength} parts`)).toBeTruthy();
+    });
+  });
+
+  describe("camera start", () => {
+    it("retries once after a busy camera, then shows the busy message and a retry button", async () => {
+      let calls = 0;
+      let held = true;
+      setCamera(async () => {
+        calls++;
+        if (held) throw new DOMException("x", "NotReadableError");
+        return fakeStream().stream;
+      });
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      expect(await screen.findByText("Camera busy: another app may be using it.")).toBeTruthy();
+      expect(calls).toBe(2);
+      held = false;
+      fireEvent.click(screen.getByRole("button", { name: "Try camera again" }));
+      await waitFor(() => expect(decoder.decode).toHaveBeenCalled());
+      expect(screen.queryByText(/Camera busy/)).toBeNull();
+    });
+
+    it("a camera released within the retry delay starts normally", async () => {
+      let calls = 0;
+      setCamera(async () => { if (++calls === 1) throw new DOMException("x", "AbortError"); return fakeStream().stream; });
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      await waitFor(() => expect(decoder.decode).toHaveBeenCalled());
+      expect(calls).toBe(2);
+    });
+
+    it("retries without zoom when the browser rejects the PTZ constraint", async () => {
+      const gum = setCamera(async (c) => {
+        if ((c.video as { zoom?: boolean }).zoom) throw new TypeError("bad constraint");
+        return fakeStream().stream;
+      });
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      await waitFor(() => expect(decoder.decode).toHaveBeenCalled());
+      expect(gum).toHaveBeenLastCalledWith({ video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } });
+    });
+
+    it("a stream that arrives after unmount or a resolution change is stopped", async () => {
+      const pending: ((s: MediaStream) => void)[] = [];
+      setCamera(() => new Promise<MediaStream>((r) => pending.push(r)));
+      const first = fakeStream();
+      const { unmount } = render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      await waitFor(() => expect(pending).toHaveLength(1));
+      fireEvent.change(screen.getByLabelText("Resolution"), { target: { value: "480p" } });
+      await waitFor(() => expect(pending).toHaveLength(2));
+      pending[0]!(first.stream);
+      await waitFor(() => expect(first.stop).toHaveBeenCalled());
+      const second = fakeStream();
+      unmount();
+      pending[1]!(second.stream);
+      await waitFor(() => expect(second.stop).toHaveBeenCalled());
+    });
+
+    it("a page hidden while the camera is still starting restarts it when visible", async () => {
+      const pending: ((s: MediaStream) => void)[] = [];
+      const gum = setCamera(() => new Promise<MediaStream>((r) => pending.push(r)));
+      const f = fakeStream();
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      await waitFor(() => expect(pending).toHaveLength(1));
+      setVisibility("hidden");
+      pending[0]!(f.stream);
+      await waitFor(() => expect(f.stop).toHaveBeenCalled());
+      setVisibility("visible");
+      await waitFor(() => expect(gum).toHaveBeenCalledTimes(2));
+    });
+
+    it("in StrictMode the remembered camera is still opened (no lookup skipped)", async () => {
+      const { StrictMode } = await import("react");
+      localStorage.setItem("ami-qr-camera", JSON.stringify({ id: "old-id", label: "Back" }));
+      const gum = setCamera(async () => fakeStream().stream);
+      (navigator.mediaDevices.enumerateDevices as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { kind: "videoinput", deviceId: "cam-1", label: "Front" },
+        { kind: "videoinput", deviceId: "cam-2", label: "Back" },
+      ]);
+      render(<StrictMode><QrScanner onResult={vi.fn()} onClose={vi.fn()} /></StrictMode>);
+      await waitFor(() => expect(gum).toHaveBeenCalledWith({ video: { deviceId: { exact: "cam-2" }, ...HD } }));
+      expect(gum).not.toHaveBeenCalledWith({ video: { facingMode: "environment", ...HD } });
+    });
+  });
+
+  describe("review fixes", () => {
+    it("a camera change resets the mirror override to automatic", async () => {
+      localStorage.setItem("ami-qr-mirror", "1");
+      setCamera(async (c) => fakeStream("environment", (c.video as MediaTrackConstraints).deviceId ? "cam-2" : "cam-1").stream);
+      (navigator.mediaDevices.enumerateDevices as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { kind: "videoinput", deviceId: "cam-1", label: "A" },
+        { kind: "videoinput", deviceId: "cam-2", label: "B" },
+      ]);
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      const btn = await screen.findByRole("button", { name: "Mirror preview" });
+      expect(btn.getAttribute("aria-pressed")).toBe("true");
+      fireEvent.change(await screen.findByLabelText("Camera"), { target: { value: "cam-2" } });
+      expect(btn.getAttribute("aria-pressed")).toBe("false");
+      expect(localStorage.getItem("ami-qr-mirror")).toBeNull();
+    });
+
+    it("zoom changes are coalesced: one applyConstraints in flight, then the latest value", async () => {
+      const f = fakeStream("environment", "cam-1", { caps: { zoom: { min: 1, max: 5, step: 0.5 } } });
+      let release: () => void = () => {};
+      f.applyConstraints.mockImplementationOnce(() => new Promise<undefined>((r) => { release = () => r(undefined); }));
+      setCamera(async () => f.stream);
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      const slider = await screen.findByLabelText("Zoom");
+      fireEvent.change(slider, { target: { value: "2" } });
+      fireEvent.change(slider, { target: { value: "3" } });
+      fireEvent.change(slider, { target: { value: "4" } });
+      expect(f.applyConstraints).toHaveBeenCalledTimes(1);
+      release();
+      await waitFor(() => expect(f.applyConstraints).toHaveBeenCalledTimes(2));
+      expect(f.applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ zoom: 4 }] });
+    });
+
+    it("Scan again brings the hint back", async () => {
+      const { UREncoder } = await import("@ngraveio/bc-ur");
+      const { CryptoPSBT } = await import("@keystonehq/bc-ur-registry");
+      const bad = new UREncoder(new CryptoPSBT(Buffer.alloc(20, 1)).toUR(), 10_000).nextPart().replace("crypto-psbt", "crypto-bogus");
+      setCamera(async () => fakeStream().stream);
+      decoder.decode.mockResolvedValueOnce(bad);
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Scan again" }));
+      expect(await screen.findByText("Point the camera at a QR code")).toBeTruthy();
     });
   });
 });

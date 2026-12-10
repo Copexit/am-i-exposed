@@ -2889,6 +2889,8 @@
   "qr.mirror": "Mirror preview",
   "qr.torch": "Torch",
   "qr.zoom": "Zoom",
+  "qr.busy": "Camera busy: another app may be using it.",
+  "qr.retryCamera": "Try camera again",
   "video.error": "The video could not be loaded.",
   "video.openFile": "Open the video file",
   "common.tutorial": "Tutorial",
