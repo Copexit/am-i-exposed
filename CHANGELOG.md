@@ -10,6 +10,7 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 ### Added
 
 - **Payjoin view.** Open a Bull Bitcoin explorer link or a `#tx=..&pj=..` link to switch between the clear view and what everyone else sees. The ownership claim stays in the link's `#` part: it is never sent anywhere, never stored and never changes the score.
+- **Payjoin sending.** Paste a payment link with a Payjoin (BIP77 v2) request into Create transaction in a loaded wallet: the recipient adds one of their own coins through an encrypted relay, and the payment no longer reads as one person spending their coins together. Two signatures (the original, then the Payjoin version, checked against the original before it is shown). If the recipient does not answer, the original can be sent normally. The session survives reload and restart and never contains the xpub, derivations or labels. Trezor and BitBox02 cannot sign Payjoin transactions and are blocked. The relay can be set in Advanced settings. On the website, the desktop apps and Android.
 
 ## [0.45.0] - 2026-12-09
 

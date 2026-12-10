@@ -96,6 +96,7 @@ BIP77 v2 sending engine in Rust (`payjoin-send-rs/`, pinned rust-payjoin rev), c
 - **Worker**: `public/workers/payjoin.worker.js` - plain JS, `{ id, fn, args }` -> `{ id, result | error }`; a Rust trap (panic=abort) drops the instance and replies `error: "trap: ..."`
 - **Tests**: `cd payjoin-send-rs && PAYJOIN_MAILROOM_BIN=<path> cargo test --locked` (mailroom: `cargo install --git https://github.com/payjoin/rust-payjoin --rev <pinned rev> payjoin-mailroom --locked`; CI fails if it is missing)
 - Loaded lazily, only when a v2 `pj` URI is entered or a session is open
+- **E2E**: `bash scripts/payjoin-test-stack.sh` (local mailroom + relay + receiver bot), `NEXT_PUBLIC_PAYJOIN_TEST=1 pnpm build` into `out-payjoin`, then `PAYJOIN_E2E=1 pnpm exec playwright test e2e/payjoin-send.spec.ts e2e/bundle-split.spec.ts`. `NEXT_PUBLIC_PAYJOIN_TEST=1` makes the only relay `http://localhost:3502` (http is refused otherwise)
 
 ## Session Safety
 
