@@ -153,6 +153,15 @@ describe("payjoin session machine", () => {
     expect(step(conf, { t: "miss" }, T0).lock).toEqual({});
   });
 
+  it("a never-POSTed session whose dropped other spend used its coins goes back to not-sent", () => {
+    const ns = apply(lock({ attemptedAt: undefined }), { t: "fatal", error: "x" }).lock;
+    expect(ns.stopKind).toBe("not-sent");
+    const r = apply(ns, { t: "spent", by: "other", txid: OTHER, confirmed: false }).lock;
+    const d = apply(r, { t: "dropped" }).lock;
+    expect(d.stopKind).toBe("not-sent");
+    expect(coinsLocked(d)).toBe(false);
+  });
+
   it("spent by the Payjoin before act(signed) stored it: payjoinTxid is recorded from the spend", () => {
     const r = apply(lock({ state: "proposal" }), { t: "spent", by: "payjoin", txid: PJ, confirmed: false });
     expect(r.lock).toMatchObject({ state: "confirming", sent: "payjoin", payjoinTxid: PJ });

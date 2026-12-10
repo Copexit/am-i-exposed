@@ -65,6 +65,9 @@ function txidOf(hex: string): string {
 const STOP = { state: "stopped", stopKind: "stop" } as const;
 /** The sent (or the other) transaction left the mempool unconfirmed: back to the stop screen */
 const DROPPED = { ...STOP, sent: undefined, missedAt: undefined, spentTxid: undefined } as const;
+/** A never-POSTed session whose coins a dropped third-party spend used goes back to "not sent", not to the stop screen */
+const droppedFor = (lock: PayjoinLock) =>
+  lock.attemptedAt === undefined && lock.state !== "confirming" ? { ...DROPPED, stopKind: "not-sent" as const } : DROPPED;
 
 function patchFor(lock: PayjoinLock, e: PjEvent, now: number): Partial<PayjoinLock> {
   const s = lock.state;
@@ -105,9 +108,9 @@ function patchFor(lock: PayjoinLock, e: PjEvent, now: number): Partial<PayjoinLo
     case "miss":
       if (s !== "confirming" && !otherPending(lock)) return {};
       if (lock.missedAt === undefined) return { missedAt: now };
-      return now - lock.missedAt >= DROP_AFTER_MS ? DROPPED : {};
+      return now - lock.missedAt >= DROP_AFTER_MS ? droppedFor(lock) : {};
     case "dropped":
-      return s === "confirming" || otherPending(lock) ? DROPPED : {};
+      return s === "confirming" || otherPending(lock) ? droppedFor(lock) : {};
     case "stop":
       return pre || (s === "stopped" && lock.stopKind === "watching") ? STOP : {};
     case "keep-waiting":
