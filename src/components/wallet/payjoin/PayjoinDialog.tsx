@@ -166,7 +166,7 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, [busy, close]);
 
-  /** To the normal send path, only on the session's network (opening from the pill switches the app to it; a pinned backend cannot). */
+  /** To the normal send path, only on the session's network (the other-network banner offers the switch; a pinned backend cannot). */
   function handOff(payload: string, payjoin: ScanPayjoin): boolean {
     if (lock && lock.network !== appNetwork) {
       const name = NETWORK_CONFIG[lock.network].label;
