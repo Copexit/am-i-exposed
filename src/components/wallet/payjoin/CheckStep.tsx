@@ -270,7 +270,7 @@ export function CheckStep({ rec, wallet, walletName, busy, onContinue, onSendOri
             </div>
           )}
           {card && (
-            <PayjoinCard tx={card.tx} vm={card.vm} claim={explained.claim} view={view} onViewChange={setView} network={network} you="s" />
+            <PayjoinCard tx={card.tx} vm={card.vm} claim={explained.claim} view={view} onViewChange={setView} network={network} you="s" compact />
           )}
         </>
       )}

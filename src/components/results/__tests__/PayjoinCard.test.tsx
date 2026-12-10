@@ -57,6 +57,16 @@ beforeAll(() => {
 beforeEach(() => { reduced.on = false; clip.copyToClipboard.mockClear(); });
 
 describe("PayjoinCard", () => {
+  it("compact renders only the shown view; default keeps both panels", () => {
+    const { container, rerender, props } = card({ compact: true });
+    expect(container.querySelectorAll('[role="tabpanel"]')).toHaveLength(1);
+    rerender(<PayjoinCard {...props} compact view="outsider" />);
+    expect(container.querySelectorAll('[role="tabpanel"]')).toHaveLength(1);
+    expect(container.querySelector('[id$="-panel-clear"]')).toBeNull();
+    rerender(<PayjoinCard {...props} compact={false} />);
+    expect(container.querySelectorAll('[role="tabpanel"]')).toHaveLength(2);
+  });
+
   it("shows chip and detail line", () => {
     card();
     expect(screen.getByText("Payjoin, claimed by this link")).toBeTruthy();

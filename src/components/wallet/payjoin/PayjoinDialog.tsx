@@ -42,6 +42,7 @@ import { CheckStep, explainProposal, payScriptHex, savedWalletName, type Explain
 import { bookmarkStore } from "@/hooks/useBookmarks";
 import { resolvePlaceholder } from "@/hooks/walletVault";
 import { StopScreen } from "./StopScreen";
+import { Outcome } from "./Outcome";
 import { clock, GHOST, PRIMARY, SECONDARY, StepHeading, when } from "./ui";
 
 export type PayjoinHandOff = { payjoin: ScanPayjoin };
@@ -256,7 +257,7 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
     body = <StopScreen lock={lock} busy={busy} onSendOriginal={() => void sendOriginal()}
       onKeepWaiting={() => void actOn({ t: "keep-waiting" })} onCancelInWallet={() => void actOn({ t: "cancel-in-wallet" })} onClose={p.onClose} />;
   } else {
-    body = <Outcome screen={shown} lock={lock} onClose={p.onClose} />;
+    body = <Outcome screen={shown} rec={rec ?? { lock, progress: null }} appNetwork={appNetwork} onClose={p.onClose} />;
   }
 
   return createPortal(
@@ -859,25 +860,6 @@ function SendStep({ rec, rebuilt, busy, onBroadcast, onSendOriginal }: {
           </button>
         )}
       </div>
-    </div>
-  );
-}
-
-function Outcome({ screen, lock, onClose }: { screen: PjScreen; lock: PayjoinLock; onClose: () => void }) {
-  const { t } = useTranslation();
-  const confirming = lock.state === "confirming";
-  const [title, sub] =
-    screen === "paid-payjoin"
-      ? [confirming ? t("wallet.payjoin.paidPayjoinConfirming", { defaultValue: "Paid with Payjoin, confirming" }) : t("wallet.payjoin.paidPayjoin", { defaultValue: "Paid with Payjoin" }), null]
-      : screen === "paid-fallback"
-      ? confirming
-        ? [t("wallet.payjoin.sentNormally", { defaultValue: "Sent normally, confirming" }), t("wallet.payjoin.sentNormallyHelp", { defaultValue: "The original payment is on its way. These coins stay locked until it confirms." })]
-        : [t("wallet.payjoin.paidFallback", { defaultValue: "Paid normally" }), t("wallet.payjoin.paidFallbackHelp", { defaultValue: "The recipient sent your original payment. You paid normally, without Payjoin." })]
-      : [t("wallet.payjoin.spentElsewhere", { defaultValue: "These coins were spent in another transaction" }), t("wallet.payjoin.spentElsewhereHelp", { defaultValue: "Neither the original nor the Payjoin can confirm now. Check the payment with the recipient." })];
-  return (
-    <div data-testid={`pj-${screen}`} className="space-y-5">
-      <StepHeading sub={sub}>{title}</StepHeading>
-      <div className="flex justify-end"><button type="button" onClick={onClose} className={SECONDARY}>{t("common.close", { defaultValue: "Close" })}</button></div>
     </div>
   );
 }

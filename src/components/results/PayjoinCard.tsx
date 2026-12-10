@@ -26,6 +26,8 @@ interface PayjoinCardProps {
   onHide?: () => void;
   /** This party is labelled "You" (the user's own payment) */
   you?: Party;
+  /** Embedded in a dialog: only the shown view takes room, so the card fits its content */
+  compact?: boolean;
 }
 
 const btn = "inline-flex items-center gap-1.5 h-11 sm:h-8 px-3 rounded-md text-[13px] cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-bitcoin";
@@ -34,7 +36,7 @@ const btn = "inline-flex items-center gap-1.5 h-11 sm:h-8 px-3 rounded-md text-[
  * The claimed Payjoin of a tx result: who paid what per the link's claim (Clear view),
  * set against what the chain shows (Everyone else's view). The claim is never inferred or scored.
  */
-export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide, you }: PayjoinCardProps) {
+export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide, you, compact }: PayjoinCardProps) {
   const { t, i18n } = useTranslation();
   const reduce = useReducedMotion();
   const [confirming, setConfirming] = useState(false);
@@ -147,9 +149,9 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
 
       <PayjoinViewSwitch view={view} onChange={onViewChange} idBase={ids} className="mt-4 w-full sm:w-fit" />
 
-      {/* Both views share one grid cell, so the card keeps its height and the diagram below never jumps */}
+      {/* Both views share one grid cell, so the card keeps its height and the diagram below never jumps (compact: the hidden view takes no room) */}
       <div className="mt-4 grid">
-        {(["clear", "outsider"] as const).map((v) => {
+        {(["clear", "outsider"] as const).filter((v) => !compact || v === view).map((v) => {
           const on = v === view;
           return (
             <motion.div
