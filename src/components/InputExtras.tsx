@@ -9,7 +9,7 @@ const QrScanner = lazy(() => import("./QrScanner").then((m) => ({ default: m.QrS
 
 const ICON_BUTTON = "inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-muted hover:text-foreground transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none";
 
-function useFileReader(onPayload: (text: string) => void, onError: (m: string) => void) {
+export function useFileReader(onPayload: (text: string) => void, onError: (m: string) => void) {
   const { t } = useTranslation();
   return useCallback(async (file: File | undefined) => {
     if (!file) return;
