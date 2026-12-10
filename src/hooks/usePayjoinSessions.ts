@@ -410,10 +410,9 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
         runners.get(id)?.ctrl.abort();
         runners.delete(id);
       }
-      return;
-    }
+    } else if (IS_MOBILE_APP) for (const id of rxKnown) void claim(id);
+    // Send runners are woken on every change (hidden too: only receive sessions stop)
     for (const r of runners.values()) r.wake();
-    if (IS_MOBILE_APP) for (const id of rxKnown) void claim(id);
   };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
   // Takeover after another tab closes; a store that was unavailable is read again; a periodic reload as a backstop

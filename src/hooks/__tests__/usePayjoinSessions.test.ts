@@ -620,6 +620,21 @@ describe("usePayjoinSessions", () => {
         expect(tauri.invoke).not.toHaveBeenCalled();
       });
 
+      it("hidden: send runners are still woken (only receive sessions stop)", async () => {
+        await payjoinStore().create({ ...session(), lock: { ...session().lock, state: "stopped", stopKind: "stop" } });
+        const outspends = vi.fn(async () => [{ spent: false }]);
+        const { use, wrapper } = await mobile();
+        const { result } = renderHook(() => use(), { wrapper: wrapper(deps({ outspends })) });
+        // Watch-only send session: the runner checks the chain, then sleeps 60 s
+        await waitFor(() => expect(outspends).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+        const s0 = (await payjoinStore().open()).records[0]!;
+        await payjoinStore().transition("s1", s0.lock.updatedAt, { state: "waiting", stopKind: undefined });
+        // Woken by the hide: its next cycle runs now, not in 60 s
+        act(() => setVisible("hidden"));
+        await waitFor(() => expect(result.current.sessions[0]!.screen).toBe("waiting"));
+      });
+
       it("back after the signature window: an address check, then the Original's broadcast, never a poll", async () => {
         await payjoinStore().createReceive(receiveRec("m2", {
           state: "sign", originalTx: "02aa", originalTxid: "cd".repeat(32), senderOutpoints: [`${"e".repeat(64)}:0`],

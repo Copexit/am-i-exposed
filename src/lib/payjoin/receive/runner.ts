@@ -298,6 +298,8 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
   let startup = true;
 
   const call = <T>(p: Promise<T>) => untilAbort(p, signal);
+  /** A backend request: never sent once the run is aborting (an abort means nothing more goes out). */
+  const net = <T>(send: () => Promise<T>) => (signal.aborted ? Promise.reject(new DOMException("aborted", "AbortError")) : call(send()));
   const save = (rec: ReceiveRecord | null, e: RxEvent | null, more?: (r: ReceiveRecord) => More | undefined) =>
     commit(deps, id, rec, e, deps.now(), more);
   const sleep = (ms: number) => nap(id, deps, ms, signal);
@@ -348,7 +350,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
   async function chainEvent(lock: ReceiveLock): Promise<RxEvent | null | undefined> {
     let txs: MempoolTransaction[];
     try {
-      txs = await call(deps.addressTxs(lock.network, lock.address));
+      txs = await net(() => deps.addressTxs(lock.network, lock.address));
     } catch (e) {
       return orNull(e) ?? undefined;
     }
@@ -374,9 +376,9 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     if (!r || r === "seen") return;
     const reserved = r.lock.reservedOutpoint;
     if (reserved === undefined || TERMINAL.includes(r.lock.state)) return;
-    const w = await deps.refreshWallet(r.lock.walletId, r.lock.network).catch(orNull);
+    const w = await net(() => deps.refreshWallet(r.lock.walletId, r.lock.network)).catch(orNull);
     if (!w || w.utxos.some((u) => outpoint(u) === reserved)) return;
-    const txs = await call(deps.addressTxs(r.lock.network, r.lock.address)).catch(orNull);
+    const txs = await net(() => deps.addressTxs(r.lock.network, r.lock.address)).catch(orNull);
     // Not spent by the Payjoin (which pays the session address): spent elsewhere
     if (!txs || txs.some((tx) => tx.vin.some((v) => outpoint(v) === reserved))) return;
     await save(r, { t: "no-payjoin", reason: "coin-spent" }, (x) => (x.lock.reservedOutpoint === reserved ? { lock: { reservedOutpoint: undefined } } : undefined));
@@ -484,7 +486,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     if (ev) { await save(rec, ev); return; }
     const o = await call(engine.recvOriginal(id));
     // No wallet data, no answer (an empty one would say "not owned"): retried until the signature window ends
-    const w = await call(deps.refreshWallet(rec.lock.walletId, rec.lock.network));
+    const w = await net(() => deps.refreshWallet(rec.lock.walletId, rec.lock.network));
     if (!w) return failed(rec);
     const infos = w.infos.some((i) => i.derived.address === rec.lock.address) ? w.infos : [...w.infos, sessionInfo(rec.lock.address, lastTxs)];
     // A seen-set error, thrown or rejected, answers "seen" (fails the check)
@@ -540,12 +542,12 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     if (ev) { await save(rec, ev); return; }
     const { lock } = rec;
     // Candidates only from freshly refreshed coin data: a coin spent since the last scan is never offered
-    const w = await call(deps.refreshWallet(lock.walletId, lock.network)).catch(orNull);
+    const w = await net(() => deps.refreshWallet(lock.walletId, lock.network)).catch(orNull);
     if (!w) return giveUp(rec, "refresh-failed");
     const o = await call(engine.recvOriginal(id));
     const senderType = majorityType(o);
     if (senderType !== w.key.scriptType) return giveUp(rec, "script-type");
-    const maxFeeRate = feeCeiling(await call(deps.fastest(lock.network)).catch(orNull));
+    const maxFeeRate = feeCeiling(await net(() => deps.fastest(lock.network)).catch(orNull));
     const [sends, receives] = await Promise.all([store.open(), store.openReceive()]);
     const script = bytesToHex(addressScript(lock.address));
     const candidates = pickCandidates({
@@ -598,7 +600,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
   async function broadcastOriginal(rec: ReceiveRecord): Promise<void> {
     const { lock } = rec;
     const hex = lock.originalTx ?? fallbackHex;
-    const res = hex ? await call(deps.broadcast(lock.network, hex)).catch((e: unknown) => orNull(e) ?? "error" as const) : "rejected";
+    const res = hex ? await net(() => deps.broadcast(lock.network, hex)).catch((e: unknown) => orNull(e) ?? "error" as const) : "rejected";
     if (res === "ok") {
       ok();
       if ((await save(rec, { t: "broadcast", txid: lock.originalTxid ?? txidOf(hex!) })) === rec) await sleep(WATCH_MS);

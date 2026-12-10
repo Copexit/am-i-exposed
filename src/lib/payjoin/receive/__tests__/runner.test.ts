@@ -621,6 +621,25 @@ describe("start-up", () => {
     expect((await record()).lock).toMatchObject({ state: "confirming", reservedOutpoint: COIN, watching: PJ_TXID });
   });
 
+  it("aborted during the start-up wallet refresh: no address read goes out after it", async () => {
+    await store.createReceive(receive({ state: "sign", ...SIGNING }));
+    const h: Harness = harness((c) => sim({}, c).engine, { refresh: () => { h.ctrl.abort(); return wallet([]); } });
+    await runReceive("r1", h.deps, h.ctrl.signal);
+    expect(h.backend.map(([f]) => f)).toEqual(["refreshWallet"]);
+    expect((await record()).lock.reservedOutpoint).toBe(COIN);
+  });
+
+  it("aborted right before the Original's broadcast (after the address check): it is not sent", async () => {
+    await store.createReceive(receive({ state: "fallback", sent: "original", ...HELD }));
+    let checked = false;
+    const h = harness((c) => sim({}, c).engine, { txs: () => { checked = true; return []; } });
+    const now = h.deps.now;
+    // The abort lands in the tick's write, between the address check and the broadcast
+    h.deps.now = () => { if (checked) h.ctrl.abort(); return now(); };
+    await runReceive("r1", h.deps, h.ctrl.signal);
+    expect(h.backend.map(([f]) => f)).toEqual(["addressTxs"]);
+  });
+
   it("an engine that cannot replay the events ends an open session with no endKind", async () => {
     await store.createReceive(receive());
     const h = harness((c) => sim({ resume: async () => { throw new PayjoinEngineError("replay", "version"); } }, c).engine);
