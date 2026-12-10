@@ -43,7 +43,8 @@ vi.mock("@/lib/payjoin/psbt", async (orig) => {
   const m = await orig<typeof import("@/lib/payjoin/psbt")>();
   return { ...m, get PJ_MAX_ORIGINAL_BYTES() { return h.limit; } };
 });
-vi.mock("@/hooks/usePayjoinSessions", () => ({
+vi.mock("@/hooks/usePayjoinSessions", async (orig) => ({
+  ...(await orig<typeof import("@/hooks/usePayjoinSessions")>()),
   usePayjoinSessions: (): Partial<PayjoinSessionsValue> => ({ sessions: h.sessions as PayjoinSessionsValue["sessions"], openCount: h.sessions.length, status: "ok" }),
 }));
 vi.mock("@/components/QrScanner", () => ({

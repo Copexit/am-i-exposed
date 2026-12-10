@@ -112,6 +112,7 @@ vi.mock("@/hooks/usePayjoinSessions", async () => {
 import { PayjoinDialog } from "../payjoin/PayjoinDialog";
 import { payjoinStore, type PayjoinLock } from "@/lib/payjoin/store";
 import { applyEvent, loadRecord, sessionView } from "@/lib/payjoin/runner";
+import { originalFeeRate } from "@/lib/payjoin/psbt";
 import * as sessionsMod from "@/hooks/usePayjoinSessions";
 import { bookmarkStore } from "@/hooks/useBookmarks";
 
@@ -338,9 +339,21 @@ describe("PayjoinDialog: Sign 1", () => {
     expect(startArgs[0]!.id).toBe(id);
     const raw = RawPSBTV0.decode(b64ToBytes(startArgs[0]!.psbt));
     for (const i of raw.inputs) { expect(i.finalScriptWitness).toBeDefined(); expect(i.bip32Derivation).toBeUndefined(); expect(i.nonWitnessUtxo).toBeUndefined(); }
+    // The signed tx pays a little more than the plan's 10 sat/vB: the plan's rate goes
+    expect(originalFeeRate(startArgs[0]!.psbt)).toBeGreaterThan(10);
+    expect(startArgs[0]!.o.minFeeRate).toBe(10);
     const rec = await loadRecord(payjoinStore(), id);
     expect(rec!.lock).toMatchObject({ state: "waiting", mailboxHash: MAILBOX, recipient: { address: RECIPIENT, amount: 60_000, label: "Coffee" } });
     expect(rec!.progress).toMatchObject({ uri: URI, events: ["ev-start"], inputs: [{ outpoint: `${FUND.id}:0`, chain: 0, index: 0, value: 100_000 }] });
+  });
+
+  it("a plan rate above what the signed Original pays: start gets the Original's own rate (the recipient checks that one)", async () => {
+    const { startArgs } = engine();
+    open({ feeRate: 11 });
+    await throughSign1(true);
+    const own = originalFeeRate(startArgs[0]!.psbt);
+    expect(own).toBeLessThan(11);
+    expect(startArgs[0]!.o.minFeeRate).toBe(own);
   });
 
   it("when the session cannot be saved: no register, the pay-normally message, and the original through the normal path", async () => {

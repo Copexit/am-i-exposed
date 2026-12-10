@@ -4,8 +4,7 @@ import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } fro
 import { useTranslation } from "react-i18next";
 import { usePathname, useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeftRight } from "lucide-react";
-import { openPayjoinSession, payjoinHandoff, payjoinOpenRequest, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
-import { isOutcome } from "@/lib/payjoin/machine";
+import { isClosed, openPayjoinSession, payjoinHandoff, payjoinOpenRequest, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { fmtN } from "@/lib/format";
 import { confirmDialog } from "@/lib/platform";
 
@@ -25,7 +24,7 @@ export function PayjoinPill() {
   const [menu, setMenu] = useState<"sessions" | "corrupt" | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const label = t("wallet.payjoin.pill", { n: openCount, defaultValue: "Payjoin payment in progress ({{n}})" });
-  const open = sessions.filter(s => !(s.lock.seenAt !== undefined && (isOutcome(s.screen) || s.lock.stopKind === "not-sent")));
+  const open = sessions.filter(s => !isClosed(s));
 
   useEffect(() => {
     if (!menu) return;

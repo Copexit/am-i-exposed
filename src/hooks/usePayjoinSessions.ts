@@ -51,7 +51,7 @@ export interface ProviderDeps extends Omit<RunnerDeps, "engine" | "sleep"> {
 const Ctx = createContext<PayjoinSessionsValue | null>(null);
 
 /** A final outcome (or a not-sent stop) already shown: nothing left for the user. */
-const isClosed = (v: SessionView) => v.lock.seenAt !== undefined && (isOutcome(v.screen) || v.lock.stopKind === "not-sent");
+export const isClosed = (v: SessionView) => v.lock.seenAt !== undefined && (isOutcome(v.screen) || v.lock.stopKind === "not-sent");
 
 
 const visibleDefault = () => (IS_NATIVE && !IS_MOBILE_APP) || typeof document === "undefined" || document.visibilityState === "visible";

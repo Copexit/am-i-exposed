@@ -34,10 +34,10 @@ import { AlertTriangle, Check, Info, Send, X } from "lucide-react";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
 import { InputExtras } from "@/components/InputExtras";
-import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
+import { isClosed, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { parseBip21, type Bip21Error, type PaymentRequest } from "@/lib/payjoin/bip21";
 import type { PayjoinHandOff } from "./payjoin/PayjoinDialog";
-import { coinsLocked, isOutcome } from "@/lib/payjoin/machine";
+import { coinsLocked } from "@/lib/payjoin/machine";
 import { lockedOutpoints, payjoinFit, rankForPayjoin, recipientScriptType, type PayjoinFit } from "@/lib/payjoin/plans";
 import { PayjoinBanner, usePayjoinMode } from "./payjoin/PayjoinBanner";
 
@@ -118,7 +118,7 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
   const sameAddress = recipientOk ? sessions.find(s => coinsLocked(s.lock) && s.lock.recipient.address === recipient) : undefined;
   const walletOps = useMemo(() => new Set(utxos.map(outpointOf)), [utxos]);
   /** Open sessions spending this wallet's coins (spec section 8) */
-  const resume = sessions.filter(s => !(s.lock.seenAt !== undefined && (isOutcome(s.screen) || s.lock.stopKind === "not-sent")) && s.lock.outpoints.some(op => walletOps.has(op)));
+  const resume = sessions.filter(s => !isClosed(s) && s.lock.outpoints.some(op => walletOps.has(op)));
   /** The request behind the recipient, while the field still holds its address */
   const request = c.request?.address === recipient ? c.request : null;
   const [uriError, setUriError] = useState<Bip21Error | null>(null);
