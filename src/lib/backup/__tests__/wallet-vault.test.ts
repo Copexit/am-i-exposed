@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { writeFileSync } from "node:fs";
 import { ZPUB } from "@/lib/wallet/__tests__/fake-chain";
-import { WrongPasswordError, wrapAad, wrapDataKey, newDataKey, derivePasswordKey, type SealedEnvelope } from "@/lib/crypto/envelope";
+import { WrongPasswordError, wrapAad, wrapDataKey, newDataKey, derivePasswordKey, sealJson, type SealedEnvelope } from "@/lib/crypto/envelope";
 import {
   newVault, openVault, openBody, parseVault, placeholderFor, sealBody, DamagedVaultError, newVaultKey, sealVault,
   type VaultEntries, type VaultV2,
@@ -66,6 +66,15 @@ describe("vault v2", () => {
     await expect(openBody({ ...b.vault, body: a.vault.body }, b.dek)).rejects.toBeInstanceOf(WrongPasswordError);
   });
 
+  it("right password with a flipped byte in the body is damaged, not a wrong password", async () => {
+    const { vault } = await newVault(PW, entries);
+    const ct = Uint8Array.from(atob(vault.body.ct), (c) => c.charCodeAt(0));
+    ct[0]! ^= 1;
+    const broken = { ...vault, body: { ...vault.body, ct: btoa(String.fromCharCode(...ct)) } };
+    await expect(openVault(broken, PW)).rejects.toBeInstanceOf(DamagedVaultError);
+    await expect(openVault(broken, "nope nope nope")).rejects.toBeInstanceOf(WrongPasswordError);
+  });
+
   it("openBody throws DamagedVaultError on a body that is not entries", async () => {
     const { vault, dek } = await newVault(PW, {});
     const { sealWithDek } = await import("@/lib/crypto/envelope");
@@ -101,6 +110,13 @@ describe("v1 migration", () => {
     await expect(openVault(vault, "wrong password")).rejects.toBeInstanceOf(WrongPasswordError);
   });
 
+  it("a v1 vault whose content is malformed is damaged, not a wrong password", async () => {
+    const env = await sealJson({ entries: {} }, PW, { iterations: 100000 });
+    // v1 does not authenticate the gzip flag: flipping it decrypts fine, then fails to decode
+    await expect(openVault({ ...env, gzip: !env.gzip }, PW)).rejects.toBeInstanceOf(DamagedVaultError);
+    await expect(openVault(await sealJson({ entries: [] }, PW, { iterations: 100000 }), PW)).rejects.toBeInstanceOf(DamagedVaultError);
+  });
+
   it("a wrong password on a v1 vault throws WrongPasswordError", async () => {
     await expect(openVault(v1Fixture as SealedEnvelope, "wrong password")).rejects.toBeInstanceOf(WrongPasswordError);
   });
@@ -127,7 +143,7 @@ describe("parseVault", () => {
     const { raw } = await newDataKey();
     const kek = await derivePasswordKey(PW, (pw as { salt: string }).salt, 100000);
     const { iv, wrapped } = await wrapDataKey(raw, kek, wrapAad(v.kid, "passkey"));
-    const passkey = { kind: "passkey", credId: "Y3JlZA", prfSalt: "c2FsdA==", label: "Phone", createdAt: 1, iv, wrapped };
+    const passkey = { kind: "passkey", credId: "Y3JlZA", prfSalt: btoa("s".repeat(32)), label: "Phone", createdAt: 1, iv, wrapped };
     const bad = (x: object) => parseVault(JSON.stringify({ ...v, ...x }));
     expect(bad({ wraps: [] })).toBeNull();
     expect(bad({ wraps: [passkey] })).toBeNull();
@@ -138,5 +154,22 @@ describe("parseVault", () => {
     expect(bad({ wraps: [{ ...pw, legacy: false }] })).toBeNull();
     expect(bad({ kid: "" })).toBeNull();
     expect(bad({ body: { iv: "x", ct: "y" } })).toBeNull();
+  });
+
+  it("rejects wraps whose base64 fields have the wrong length or are not base64", async () => {
+    const v = await good();
+    const pw = v.wraps[0]!;
+    const b = (n: number) => btoa("x".repeat(n));
+    for (const f of [{ salt: b(15) }, { salt: b(17) }, { iv: b(11) }, { wrapped: b(32) }, { salt: "!!not base64!!" }]) {
+      const broken = { ...v, wraps: [{ ...pw, ...f }] };
+      expect(parseVault(JSON.stringify(broken))).toBeNull();
+      // and openVault says damaged before any key derivation
+      await expect(openVault(broken as VaultV2, PW)).rejects.toBeInstanceOf(DamagedVaultError);
+    }
+  });
+
+  it("rejects a v1 vault with iterations outside 100k-10M", () => {
+    expect(parseVault(JSON.stringify({ ...v1Fixture, iterations: 99999 }))).toBeNull();
+    expect(parseVault(JSON.stringify({ ...v1Fixture, iterations: 10000001 }))).toBeNull();
   });
 });

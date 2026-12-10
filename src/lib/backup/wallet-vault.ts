@@ -42,18 +42,31 @@ export const isPlaceholder = (s: string): boolean => /^wallet-locked:[0-9a-f]{16
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isStr = (x: unknown): x is string => typeof x === "string";
+const inRange = (n: unknown) => Number.isInteger(n) && (n as number) >= MIN_ITERATIONS && (n as number) <= MAX_ITERATIONS;
+
+/** Base64 of exactly n bytes, so a malformed wrap is refused before any PBKDF2 run. */
+function isB64(x: unknown, n: number): boolean {
+  if (!isStr(x) || !/^[A-Za-z0-9+/]*={0,2}$/.test(x)) return false;
+  try {
+    return atob(x).length === n;
+  } catch {
+    return false;
+  }
+}
+
+/** A v1 envelope whose iteration count would also pass openJsonKeyed. */
+const isVaultV1 = (x: unknown): x is SealedEnvelope => isSealedEnvelope(x) && inRange(x.iterations);
 
 function isPasswordWrap(w: Record<string, unknown>): boolean {
   return (
     w.kind === "password" && w.kdf === "PBKDF2-SHA256" &&
     // bounded here too, so a stored vault never asks PBKDF2 for an absurd run
-    Number.isInteger(w.iterations) && (w.iterations as number) >= MIN_ITERATIONS && (w.iterations as number) <= MAX_ITERATIONS &&
-    isStr(w.salt) && isStr(w.iv) && isStr(w.wrapped) && (w.legacy === undefined || w.legacy === true)
+    inRange(w.iterations) && isB64(w.salt, 16) && isB64(w.iv, 12) && isB64(w.wrapped, 48) && (w.legacy === undefined || w.legacy === true)
   );
 }
 
 function isPasskeyWrap(w: Record<string, unknown>): boolean {
-  return w.kind === "passkey" && isStr(w.credId) && isStr(w.prfSalt) && isStr(w.label) && typeof w.createdAt === "number" && isStr(w.iv) && isStr(w.wrapped);
+  return w.kind === "passkey" && isStr(w.credId) && isB64(w.prfSalt, 32) && isStr(w.label) && typeof w.createdAt === "number" && isB64(w.iv, 12) && isB64(w.wrapped, 48);
 }
 
 /** Exactly one password wrap (the password is always the fallback), zero or more passkey wraps. */
@@ -73,13 +86,13 @@ export function parseVault(raw: string): StoredVault | null {
   } catch {
     return null;
   }
-  return isSealedEnvelope(v) || isVaultV2(v) ? v : null;
+  return isVaultV1(v) || isVaultV2(v) ? v : null;
 }
 
 /** @deprecated v1 only (the hook's store until Task 17). */
 export function parseVaultV1(raw: string): SealedEnvelope | null {
   const v: unknown = JSON.parse(raw);
-  return isSealedEnvelope(v) ? v : null;
+  return isVaultV1(v) ? v : null;
 }
 
 /** The lock is on while a (well-formed) vault is stored. */
@@ -183,18 +196,24 @@ export async function openBody(vault: VaultV2, dek: DataKey): Promise<VaultEntri
  */
 export async function openVault(v: StoredVault, password: string): Promise<{ vault: VaultV2; dek: DataKey; entries: VaultEntries; migrated: boolean }> {
   if (isSealedEnvelope(v)) {
-    const { value, sealKey } = await openJsonKeyed<{ entries?: unknown } | null>(v, password);
-    const entries: VaultEntries = Object.fromEntries(Object.entries(toEntriesV1(value)).map(([ph, input]) => [ph, { input }]));
+    const { entries: v1, sealKey } = await damagedUnlessWrongPassword(openVaultV1(v, password));
+    const entries: VaultEntries = Object.fromEntries(Object.entries(v1).map(([ph, input]) => [ph, { input }]));
     const wrap = { kind: "password", kdf: "PBKDF2-SHA256", iterations: sealKey.iterations, salt: sealKey.salt, legacy: true } as const;
     const { vault, dek } = await buildVault(sealKey.key, wrap, entries);
     return { vault, dek, entries, migrated: true };
   }
   if (!isVaultV2(v)) throw new DamagedVaultError();
   const pw = v.wraps.find((w): w is PasswordWrap => w.kind === "password")!;
-  const kek = await derivePasswordKey(password, pw.salt, pw.iterations);
-  const dek: DataKey = { key: await unwrapDataKey(pw, kek, wrapAad(v.kid, "password")), kid: v.kid };
-  return { vault: v, dek, entries: await openBody(v, dek), migrated: false };
+  const key = await damagedUnlessWrongPassword(derivePasswordKey(password, pw.salt, pw.iterations).then((kek) => unwrapDataKey(pw, kek, wrapAad(v.kid, "password"))));
+  const dek: DataKey = { key, kid: v.kid };
+  // the unwrap proved the password: any body failure from here on is damage
+  const entries = await openBody(v, dek).catch(() => { throw new DamagedVaultError(); });
+  return { vault: v, dek, entries, migrated: false };
 }
+
+/** WrongPasswordError passes through; any other failure to open is a damaged vault. */
+const damagedUnlessWrongPassword = <T>(p: Promise<T>): Promise<T> =>
+  p.catch((e: unknown) => { throw e instanceof WrongPasswordError || e instanceof DamagedVaultError ? e : new DamagedVaultError(); });
 
 /** @deprecated v1 key (fresh salt); Task 17 deletes it. */
 export const newVaultKey = (password: string): Promise<SealKey> => newSealKey(password);
