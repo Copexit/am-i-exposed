@@ -19,6 +19,7 @@ vi.mock("@/context/NetworkContext", () => ({
 import { CoinSelector } from "../CoinSelector";
 import { buildCoinInputs } from "@/lib/analysis/coin-selection";
 import { History, recv } from "@/lib/analysis/__tests__/fixtures/wallet-history";
+import { HDKey } from "@scure/bip32";
 
 afterEach(cleanup);
 
@@ -260,5 +261,28 @@ describe("CoinSelector: spending decision tree", () => {
     // Another address: the answer no longer applies
     fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT } });
     expect(screen.queryByTestId("reuse-result")).toBeNull();
+  });
+});
+
+describe("CoinSelector: create transaction flow", () => {
+  // A mainnet single-sig account key (test-only seed): enough for "Create transaction" to be offered.
+  const XPUB = HDKey.fromMasterSeed(new Uint8Array(32).fill(3)).derive("m/84'/0'/0'").publicExtendedKey;
+  const spend = { query: XPUB, scriptType: "p2wpkh" as const, onSigned: () => {} };
+  const createButtons = () => screen.getAllByTestId("plan-create-tx") as HTMLButtonElement[];
+
+  it("entering the address after Suggest refreshes the plans, so Create is available without a second Suggest", () => {
+    const { infos, utxos } = recipientWallet();
+    render(<CoinSelector utxos={utxos} history={infos} spend={spend} />);
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "100000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
+    expect(createButtons().every(b => b.disabled)).toBe(true);
+    expect(screen.getAllByText(/Enter the recipient address above/).length).toBeGreaterThan(0);
+    // A partial address changes nothing yet; the full one refreshes the plans for it.
+    fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT.slice(0, 20) } });
+    expect(createButtons().every(b => b.disabled)).toBe(true);
+    fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT } });
+    expect(createButtons().every(b => !b.disabled)).toBe(true);
+    // The refreshed plans know the recipient: its address type differs from the wallet's change.
+    expect(screen.getAllByText("Change detectable: different address type").length).toBeGreaterThan(0);
   });
 });

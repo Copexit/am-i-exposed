@@ -133,6 +133,12 @@ export function CoinSelector({ utxos, control, history, spend }: {
     if (c.compareSeq > 0) run(parseInputs(c.amount, c.feeRate), includeFrozen);
   }
 
+  // Entering or editing the recipient after a Suggest refreshes the plans: the address is what
+  // "Create transaction" waits for, so a second Suggest is not needed.
+  if (submitted !== null && (recipientOk ? recipient : null) !== submitted.recipient) {
+    run(parseInputs(c.amount, c.feeRate), includeFrozen);
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     run(parseInputs(c.amount, c.feeRate), includeFrozen);
