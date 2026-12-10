@@ -53,7 +53,7 @@ import { placeholderFor } from "@/lib/backup/wallet-vault";
 const TXID = "b".repeat(64);
 const ZPUB = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
 const XPUB = "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8";
-const CONNECT = { persist: true, acknowledged: true, source: "connect" } as const;
+const CONNECT = { persist: true, acknowledged: true } as const;
 
 beforeEach(() => {
   vi.clearAllMocks(); m.skip.current = false; m.local = null; m.acked = true; window.location.hash = "";
@@ -293,7 +293,7 @@ describe("useScanner.startWalletScan", () => {
 
   it("startWalletScan without acknowledged on a third-party API shows the warning", () => {
     const { result } = renderHook(() => useScanner());
-    act(() => { result.current.startWalletScan(ZPUB, { persist: true, acknowledged: false, source: "paste" }); });
+    act(() => { result.current.startWalletScan(ZPUB, { persist: true, acknowledged: false }); });
     expect(result.current.pendingXpub).toBe(ZPUB);
     expect(m.walletAnalyze).not.toHaveBeenCalled();
     expect(m.setHash).not.toHaveBeenCalled();
@@ -311,14 +311,14 @@ describe("useScanner.startWalletScan", () => {
 
   it("a session-only scan marks its hash, so Back or a reload re-scans it without saving", () => {
     const { result } = renderHook(() => useScanner());
-    act(() => { result.current.startWalletScan(ZPUB, { persist: false, acknowledged: true, source: "connect" }); });
+    act(() => { result.current.startWalletScan(ZPUB, { persist: false, acknowledged: true }); });
     expect(m.setHash).toHaveBeenCalledWith(`xpub=${placeholderFor(ZPUB)}&session=1`);
     expect(m.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: false });
   });
 
   it("a session-only scan behind the warning stays session-only once confirmed", () => {
     const { result } = renderHook(() => useScanner());
-    act(() => { result.current.startWalletScan(ZPUB, { persist: false, acknowledged: false, source: "connect" }); });
+    act(() => { result.current.startWalletScan(ZPUB, { persist: false, acknowledged: false }); });
     expect(result.current.pendingXpub).toBe(ZPUB);
     act(() => { result.current.handleXpubConfirm(); });
     expect(m.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: false });
@@ -326,7 +326,7 @@ describe("useScanner.startWalletScan", () => {
 
   it("a #xpub= link held by the warning is confirmed as a saved scan", () => {
     const { result } = renderHook(() => useScanner());
-    act(() => { result.current.startWalletScan(ZPUB, { persist: false, acknowledged: false, source: "connect" }); });
+    act(() => { result.current.startWalletScan(ZPUB, { persist: false, acknowledged: false }); });
     act(() => { result.current.handleXpubCancel(); });
     act(() => { m.hr!.setPendingXpub(XPUB, true); });
     expect(result.current.pendingXpub).toBe(XPUB);
@@ -346,7 +346,7 @@ describe("useScanner placeholder hash", () => {
     act(() => { result.current.handleSubmit(XPUB); });
     act(() => { result.current.handleSubmit(placeholderFor(XPUB)); });
     act(() => { result.current.startWalletScan(ZPUB, CONNECT); });
-    act(() => { result.current.startWalletScan(XPUB, { persist: false, acknowledged: true, source: "connect" }); });
+    act(() => { result.current.startWalletScan(XPUB, { persist: false, acknowledged: true }); });
     expect(m.setHash).toHaveBeenLastCalledWith(`xpub=${placeholderFor(XPUB)}&session=1`);
     expect(m.setHash.mock.calls.length).toBeGreaterThanOrEqual(2);
     for (const [h] of m.setHash.mock.calls as [string][]) {

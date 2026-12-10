@@ -20,13 +20,11 @@ import { formatPayjoinClaim } from "@/lib/view/payjoin-claim";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
-/** How a wallet scan was started: the connect sheet, a pasted key or a `#xpub=` link. */
-export type WalletScanSource = "connect" | "paste" | "link";
 /** `persist: false` = session only (nothing written); `acknowledged`: the xpub warning was already handled. */
-export interface WalletScanOptions { persist: boolean; acknowledged: boolean; source: WalletScanSource }
+export interface WalletScanOptions { persist: boolean; acknowledged: boolean }
 
 /** The open connect sheet: its device (null = the grid) and the hash to restore on close. */
-export interface ConnectState { deviceId: string | null; returnHash: string }
+export interface ConnectSheetState { deviceId: string | null; returnHash: string }
 
 type TranslationFn = (key: string, options?: Record<string, unknown>) => string;
 
@@ -88,26 +86,26 @@ export function useScanner() {
   const bookmarks = useBookmarks();
   const inputRef = useRef<HTMLInputElement>(null);
   const [pendingXpub, setPendingXpub] = useState<string | null>(null);
-  /** How the scan waiting behind the xpub warning was started (kept for its confirm) */
-  const pendingScanRef = useRef<Omit<WalletScanOptions, "acknowledged">>({ persist: true, source: "paste" });
+  /** Whether the scan waiting behind the xpub warning persists (kept for its confirm) */
+  const pendingScanRef = useRef<Omit<WalletScanOptions, "acknowledged">>({ persist: true });
   const askXpub = useCallback((input: string, opts: Omit<WalletScanOptions, "acknowledged">) => {
-    pendingScanRef.current = { persist: opts.persist, source: opts.source };
+    pendingScanRef.current = { persist: opts.persist };
     setPendingXpub(input);
   }, []);
   const askXpubFromLink = useCallback((input: string | null, persist = true) => {
     if (input === null) setPendingXpub(null);
-    else askXpub(input, { persist, source: "link" });
+    else askXpub(input, { persist });
   }, [askXpub]);
   /** A locked wallet's placeholder (bookmark or `#xpub=` hash) waiting for the wallet lock's password */
   const [pendingLocked, setPendingLocked] = useState<string | null>(null);
   /** A `#xpub=` placeholder whose key this device does not keep: nothing to scan */
   const [sessionWalletGone, setSessionWalletGone] = useState(false);
-  const [connect, setConnectState] = useState<ConnectState | null>(null);
+  const [connect, setConnectState] = useState<ConnectSheetState | null>(null);
   // Read by closeConnect, so a second close from a stale closure sees the sheet already closed
-  const connectRef = useRef<ConnectState | null>(null);
+  const connectRef = useRef<ConnectSheetState | null>(null);
   /** The open sheet started a wallet scan: what it was opened over is gone (reset by the scan) */
   const connectScannedRef = useRef(false);
-  const setConnect = useCallback((next: ConnectState | null) => {
+  const setConnect = useCallback((next: ConnectSheetState | null) => {
     // #connect=a -> #connect=b while open: still return to where the sheet was opened from
     const value = next && connectRef.current ? { ...next, returnHash: connectRef.current.returnHash } : next;
     connectRef.current = value;
@@ -200,7 +198,7 @@ export function useScanner() {
   /**
    * Start a wallet scan. The xpub warning is skipped when the caller already informed the user
    * (`acknowledged`: the connect sheet's connection step, or a handled warning); it never sets the
-   * session-wide ack, so a later paste still warns. `source` is not read yet.
+   * session-wide ack, so a later paste still warns.
    */
   const startWalletScan = useCallback((input: string, opts: WalletScanOptions) => {
     if (!opts.acknowledged && isThirdPartyApi && !isXpubPrivacyAcked()) { askXpub(input, opts); return; }
@@ -219,7 +217,7 @@ export function useScanner() {
 
   // Call sites run after the warning was handled (its confirm sets the session ack only with "don't show again")
   const startXpubScan = useCallback(
-    (input: string) => startWalletScan(input, { persist: true, acknowledged: true, source: "paste" }),
+    (input: string) => startWalletScan(input, { persist: true, acknowledged: true }),
     [startWalletScan],
   );
 
@@ -244,11 +242,11 @@ export function useScanner() {
         return;
       }
       // A wallet only this tab knows saves only if this tab saved it
-      if (!savedWalletKey(submitted)) { startWalletScan(key, { persist: walletScanPersists(key) === true, acknowledged: true, source: "paste" }); return; }
+      if (!savedWalletKey(submitted)) { startWalletScan(key, { persist: walletScanPersists(key) === true, acknowledged: true }); return; }
       input = key;
     }
     if (isXpubOrDescriptor(input)) {
-      if (isThirdPartyApi && !isXpubPrivacyAcked()) { askXpub(input, { persist: true, source: "paste" }); return; }
+      if (isThirdPartyApi && !isXpubPrivacyAcked()) { askXpub(input, { persist: true }); return; }
       startXpubScan(input);
       return;
     }

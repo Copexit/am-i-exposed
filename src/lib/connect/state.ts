@@ -16,8 +16,6 @@ export interface ConnectState {
   parsed: ParsedXpub | null;
   fingerprint: string | null;
   accountPath: string | null;
-  network: "mainnet" | "testnet" | null;
-  connectionAck: boolean;
   storage: StorageChoice | null;
   error: ConnectError | null;
 }
@@ -46,8 +44,6 @@ export const initialConnect: ConnectState = {
   parsed: null,
   fingerprint: null,
   accountPath: null,
-  network: null,
-  connectionAck: false,
   storage: null,
   error: null,
 };
@@ -68,7 +64,7 @@ export function connectReducer(s: ConnectState, a: ConnectAction): ConnectState 
       return { ...s, method: a.via, error: null };
     case "imported":
       if (a.result.kind === "wallet") {
-        return { ...s, step: 3, payload: a.result.payload, parsed: a.result.parsed, network: a.result.parsed.network, error: null };
+        return { ...s, step: 3, payload: a.result.payload, parsed: a.result.parsed, error: null };
       }
       return { ...s, error: a.result.kind };
     case "fileError":
@@ -76,7 +72,7 @@ export function connectReducer(s: ConnectState, a: ConnectAction): ConnectState 
     case "confirm":
       return s.step === 3 ? { ...s, step: 4, fingerprint: a.fingerprint, accountPath: a.accountPath } : s;
     case "connectionOk":
-      return s.step === 4 ? { ...s, step: 5, connectionAck: true } : s;
+      return s.step === 4 ? { ...s, step: 5 } : s;
     case "storage":
       return s.step === 5 ? { ...s, step: 6, storage: a.choice } : s;
     case "cancelSync":
@@ -84,7 +80,7 @@ export function connectReducer(s: ConnectState, a: ConnectAction): ConnectState 
     case "back":
       if (s.step === 5) return { ...s, step: 4 };
       if (s.step === 4) return { ...s, step: 3 };
-      if (s.step === 3) return { ...s, step: 2, payload: null, parsed: null, network: null, error: null };
+      if (s.step === 3) return { ...s, step: 2, payload: null, parsed: null, error: null };
       return s.step === 2 ? { ...s, step: 1, payload: null, parsed: null, error: null } : s;
   }
 }

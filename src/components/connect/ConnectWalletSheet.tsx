@@ -152,7 +152,7 @@ export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onCancelS
     if (handedOver.current || !s.payload) return;
     handedOver.current = true;
     dispatch({ type: "storage", choice });
-    onStartScan(s.payload, { persist: choice.kind === "remember", acknowledged: true, source: "connect" });
+    onStartScan(s.payload, { persist: choice.kind === "remember", acknowledged: true });
   };
 
   // Remember: the bookmark (then the fingerprint and signer answer beside it) from the completed scan.

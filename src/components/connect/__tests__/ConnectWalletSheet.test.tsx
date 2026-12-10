@@ -190,7 +190,7 @@ describe("ConnectWalletSheet", () => {
     // A second click before the step changes: the hand-off guard keeps it to one onStartScan
     fireEvent.click(sync);
     await waitFor(() => expect(onStartScan).toHaveBeenCalledTimes(1));
-    expect(onStartScan).toHaveBeenCalledWith(ZPUB, { persist: false, acknowledged: true, source: "connect" });
+    expect(onStartScan).toHaveBeenCalledWith(ZPUB, { persist: false, acknowledged: true });
     // The sheet stays open through the scan, showing its phases
     expect(await screen.findByText("Step 6 of 7")).toBeTruthy();
     expect(screen.getByText("Derive addresses")).toBeTruthy();
@@ -306,7 +306,7 @@ describe("ConnectWalletSheet", () => {
     paste(ZPUB);
     await toStorage("DEADBEEF");
     await rememberClear("Savings");
-    await waitFor(() => expect(onStartScan).toHaveBeenCalledWith(ZPUB, { persist: true, acknowledged: true, source: "connect" }));
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledWith(ZPUB, { persist: true, acknowledged: true }));
     expect(rememberedFingerprint(ZPUB)).toBeNull();
     expect(bookmarkStore.getSnapshot()).toEqual([]);
     await scan(onStartScan, setWallet, COMPLETE);
@@ -384,7 +384,7 @@ describe("ConnectWalletSheet", () => {
     onStartScan.mockImplementation(() => { vaultAtStart = vaultStore.getSnapshot(); });
     fireEvent.click(screen.getByRole("button", { name: "Save and sync" }));
     await waitFor(() => expect(onStartScan).toHaveBeenCalledTimes(1), { timeout: 20_000 });
-    expect(onStartScan).toHaveBeenCalledWith(ZPUB, { persist: true, acknowledged: true, source: "connect" });
+    expect(onStartScan).toHaveBeenCalledWith(ZPUB, { persist: true, acknowledged: true });
     expect(vaultAtStart).not.toBeNull();
     // The vault is created empty of this wallet; nothing about it is written yet
     expect(bookmarkStore.getSnapshot()).toEqual([]);
@@ -462,7 +462,7 @@ describe("ConnectWalletSheet", () => {
     await toStorage("deadbeef");
     expect(screen.getByText("Saved under your wallet lock.")).toBeTruthy();
     await sessionOnly();
-    await waitFor(() => expect(onStartScan).toHaveBeenCalledWith(ZPUB, { persist: false, acknowledged: true, source: "connect" }));
+    await waitFor(() => expect(onStartScan).toHaveBeenCalledWith(ZPUB, { persist: false, acknowledged: true }));
     await scan(onStartScan, setWallet, COMPLETE);
     await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1));
     expect(bookmarkStore.getSnapshot()).toEqual([]);

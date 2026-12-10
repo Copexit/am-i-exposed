@@ -24,9 +24,9 @@ describe("connectReducer", () => {
     const s = connectReducer({ ...at2, error: "invalid" }, { type: "method", via: "paste" });
     expect(s).toMatchObject({ step: 2, method: "paste", error: null });
   });
-  it("imported wallet sets payload, parsed, network and step 3", () => {
+  it("imported wallet sets payload, parsed and step 3", () => {
     expect(connectReducer(at2, { type: "imported", result: wallet })).toMatchObject({
-      step: 3, payload: "p", parsed, network: "testnet", error: null,
+      step: 3, payload: "p", parsed, error: null,
     });
   });
   it("imported refusals set error and keep the step", () => {
@@ -53,7 +53,7 @@ describe("connectReducer", () => {
     expect(s).toMatchObject({ step: 1, deviceId: null, method: null, error: null });
   });
   it("open discards earlier state", () => {
-    const dirty: ConnectState = { ...connectReducer(at2, { type: "imported", result: wallet }), connectionAck: true, error: "invalid" };
+    const dirty: ConnectState = { ...connectReducer(at2, { type: "imported", result: wallet }), error: "invalid" };
     expect(connectReducer(dirty, { type: "open", deviceId: null })).toEqual(initialConnect);
     expect(connectReducer(dirty, { type: "open", deviceId: dev.id })).toEqual(at2);
   });
@@ -69,11 +69,11 @@ describe("connectReducer", () => {
   });
   it("back from 3 returns to step 2 and clears the payload", () => {
     const at3 = connectReducer(at2, { type: "imported", result: wallet });
-    expect(connectReducer(at3, { type: "back" })).toMatchObject({ step: 2, deviceId: dev.id, payload: null, parsed: null, network: null, error: null });
+    expect(connectReducer(at3, { type: "back" })).toMatchObject({ step: 2, deviceId: dev.id, payload: null, parsed: null, error: null });
   });
-  it("connectionOk moves 4 -> 5 and sets connectionAck", () => {
+  it("connectionOk moves 4 -> 5", () => {
     const at4 = connectReducer(connectReducer(at2, { type: "imported", result: wallet }), { type: "confirm", fingerprint: null, accountPath: null });
-    expect(connectReducer(at4, { type: "connectionOk" })).toMatchObject({ step: 5, connectionAck: true, payload: "p" });
+    expect(connectReducer(at4, { type: "connectionOk" })).toMatchObject({ step: 5, payload: "p" });
   });
   it("connectionOk outside step 4 is a no-op", () => {
     expect(connectReducer(at2, { type: "connectionOk" })).toBe(at2);
@@ -98,7 +98,7 @@ describe("connectReducer", () => {
   });
   it("cancelSync moves 6 -> 5 and drops the choice; elsewhere a no-op", () => {
     const at6 = connectReducer(at5, { type: "storage", choice: { kind: "session", name: "" } });
-    expect(connectReducer(at6, { type: "cancelSync" })).toMatchObject({ step: 5, storage: null, payload: "p", connectionAck: true });
+    expect(connectReducer(at6, { type: "cancelSync" })).toMatchObject({ step: 5, storage: null, payload: "p" });
     expect(connectReducer(at5, { type: "cancelSync" })).toBe(at5);
   });
 });
