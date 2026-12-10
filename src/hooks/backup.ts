@@ -117,41 +117,46 @@ export interface RestoreResult {
   graphs: number;
   savedWallets: number;
   settings: number;
-  /** Wallet bookmarks left out because of the wallet lock (see prepareWalletImport) */
+  /** Wallet bookmarks left out because of the wallet lock (see walletsSkippedByLock) */
   skippedWallets: number;
+  /** Locked wallets and saved scans the wallet lock left out (their vault did not open here, or this lock is locked): they rescan when connected again */
+  skippedLocked: number;
   error?: "storage_full";
 }
 
 /**
  * Merge a backup into this browser: bookmarks and graphs keep the newer
  * savedAt, saved wallets the later scan; wallet bookmarks, saved wallet data
- * and settings only when asked.
+ * and settings only when asked. `backupPassword` opens the file's wallet
+ * lock when this browser's data key does not (see prepareWalletImport).
  */
-export async function restoreBackup(p: BackupPayload, opts: BackupOptions): Promise<RestoreResult> {
-  const out: RestoreResult = { bookmarks: 0, graphs: 0, savedWallets: 0, settings: 0, skippedWallets: 0 };
+export async function restoreBackup(p: BackupPayload, opts: BackupOptions, backupPassword?: string): Promise<RestoreResult> {
+  const out: RestoreResult = { bookmarks: 0, graphs: 0, savedWallets: 0, settings: 0, skippedWallets: 0, skippedLocked: 0 };
   const full = (): RestoreResult => ({ ...out, error: "storage_full" });
 
-  // IndexedDB first: an unexpected failure there leaves nothing half written
+  // Wallet lock first: the file's vault is adopted or merged before a placeholder or sealed scan lands without its key,
+  // and it decides how saved scans are stored (sealed, opened or skipped, never in clear under a lock)
+  const prep = await prepareWalletImport(opts.includeWallets ? p.bookmarks : [], p.walletVault, backupPassword);
+  if (!prep) return full();
+  let skippedRecords = 0;
   if (opts.includeSavedWallets && p.savedWallets) {
     try {
-      out.savedWallets = await importSavedWallets(p.savedWallets);
+      const r = await importSavedWallets(p.savedWallets, prep.records);
+      out.savedWallets = r.written;
+      skippedRecords = r.skipped;
     } catch (e) {
       if (e instanceof SavedWalletError) return full();
       throw e;
     }
   }
 
-  // Wallet lock: the file's vault is adopted or merged first, so a placeholder never lands without its key
-  let prep = { items: p.bookmarks as unknown[], acceptLocked: false, lockOn: false, dropped: 0 };
-  if (opts.includeWallets) {
-    const r = await prepareWalletImport(p.bookmarks, p.walletVault);
-    if (!r) return full();
-    prep = r;
-  }
-  const b = mergeBookmarks(prep.items, opts.includeWallets, prep.acceptLocked, prep.lockOn);
+  const items = opts.includeWallets ? prep.items : p.bookmarks;
+  const b = mergeBookmarks(items, opts.includeWallets, prep.acceptLocked, prep.lockOn);
   if (b === null) return full();
   out.bookmarks = b;
-  out.skippedWallets = prep.dropped + walletsSkippedByLock(prep.items, opts.includeWallets, prep.acceptLocked, prep.lockOn);
+  out.skippedWallets = walletsSkippedByLock(items, opts.includeWallets, prep.acceptLocked, prep.lockOn);
+  // ponytail: a scan cannot be matched to its bookmark without the key, so the larger count stands for the wallets skipped
+  out.skippedLocked = Math.max(prep.dropped, skippedRecords);
   const g = mergeGraphs(p.graphs);
   if (g === null) return full();
   out.graphs = g;

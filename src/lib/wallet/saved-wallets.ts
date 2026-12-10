@@ -381,17 +381,22 @@ export interface SavedWalletEntry {
   json: string;
 }
 
-function isSavedWalletEntry(e: unknown): e is SavedWalletEntry {
-  if (typeof e !== "object" || e === null) return false;
+/** A backup's entry, a sealed json re-serialized in sealWithDek's key order (isSealedJson knows it by its prefix at any size); null when malformed. */
+function toSavedWalletEntry(e: unknown): SavedWalletEntry | null {
+  if (typeof e !== "object" || e === null) return null;
   const { meta, json } = e as Partial<SavedWalletEntry>;
-  if (typeof json !== "string" || json.length > MAX_SNAPSHOT_BYTES || typeof meta !== "object" || meta === null) return false;
-  if (!/^[0-9a-f]{64}$/.test(String(meta.key)) || typeof meta.scriptType !== "string" || typeof meta.backend !== "string" || typeof meta.scannedAt !== "number") return false;
+  if (typeof json !== "string" || json.length > MAX_SNAPSHOT_BYTES || typeof meta !== "object" || meta === null) return null;
+  if (!/^[0-9a-f]{64}$/.test(String(meta.key)) || typeof meta.scriptType !== "string" || typeof meta.backend !== "string" || typeof meta.scannedAt !== "number") return null;
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(json);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+    parsed = JSON.parse(json);
   } catch {
-    return false;
+    return null;
   }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  if (!isDekSealed(parsed)) return { meta, json };
+  const { format, v, kid, iv, gzip, ct } = parsed;
+  return { meta, json: JSON.stringify({ format, v, kid, iv, gzip, ct }) };
 }
 
 /** Every saved wallet with its snapshot, for a backup. Empty while the cache setting is off. */
@@ -414,23 +419,80 @@ export async function exportSavedWallets(): Promise<SavedWalletEntry[]> {
   }
 }
 
+/** How a backup's saved scans are stored under the wallet lock (decided by prepareWalletImport). */
+export interface RecordImport {
+  /** Keys a sealed record is tried with: it is decrypted, its kid is not trusted */
+  open: CryptoKey[];
+  /** Lock on and unlocked: every record is (re-)sealed with this data key */
+  seal: DataKey | null;
+  /** Sealed records stored unopened: their vault is this very one, or adopted with them */
+  keepSealed: boolean;
+  /** Clear records stored in clear: only while the lock is off */
+  clear: boolean;
+}
+
+/** Everything as it is in the file (no wallet lock involved). */
+const AS_IS: RecordImport = { open: [], seal: null, keepSealed: true, clear: true };
+
+/** A sealed record opened with the first of `keys` that decrypts it, or null. */
+async function openWithAny(key: string, json: string, keys: CryptoKey[]): Promise<string | null> {
+  let kid: unknown;
+  try {
+    kid = (JSON.parse(json) as { kid?: unknown }).kid;
+  } catch {
+    return null;
+  }
+  if (typeof kid !== "string") return null;
+  for (const k of keys) {
+    const text = await unseal(key, json, { key: k, kid });
+    if (text !== null) return text;
+  }
+  return null;
+}
+
+/** The json to store for a backup's record, or null when it is skipped. Native apps store clear json in their encrypted store. */
+async function importRecord(key: string, json: string, how: RecordImport): Promise<string | null> {
+  if (isSealedJson(json)) {
+    if (how.keepSealed && !IS_NATIVE) return json;
+    const text = await openWithAny(key, json, how.open);
+    if (text === null) return null;
+    json = text;
+  }
+  if (IS_NATIVE) return json;
+  if (how.seal) return seal(key, json, how.seal);
+  return how.clear ? json : null;
+}
+
 /**
  * Merge saved wallets from a backup: a missing key is added, an existing one
- * keeps whichever snapshot was scanned later. The caps hold as in saveSnapshot
- * (entries over the per-wallet cap are skipped, the least recently scanned are
- * dropped past the total). Returns the count written; throws SavedWalletError
- * ("quota") when the browser storage is full.
+ * keeps whichever snapshot was scanned later. Each record is stored as `how`
+ * says (sealed, opened or skipped under the wallet lock). The caps hold as in
+ * saveSnapshot (entries over the per-wallet cap are skipped, the least
+ * recently scanned are dropped past the total). Returns the count written and
+ * the count skipped by the lock; throws SavedWalletError ("quota") when the
+ * browser storage is full.
  */
-export async function importSavedWallets(entries: unknown[]): Promise<number> {
-  if (!enabled()) return 0;
+export async function importSavedWallets(entries: unknown[], how: RecordImport = AS_IS): Promise<{ written: number; skipped: number }> {
+  if (!enabled()) return { written: 0, skipped: 0 };
   const existing = new Map((await listSavedWallets()).map(m => [m.key, m]));
   const incoming = new Map<string, SavedWalletEntry>();
-  for (const e of entries.filter(isSavedWalletEntry)) {
+  for (const e of entries.map(toSavedWalletEntry)) {
+    if (!e) continue;
     const cur = existing.get(e.meta.key);
     const dup = incoming.get(e.meta.key);
     if ((!cur || e.meta.scannedAt > cur.scannedAt) && (!dup || e.meta.scannedAt > dup.meta.scannedAt)) incoming.set(e.meta.key, e);
   }
-  if (incoming.size === 0) return 0;
+  let skipped = 0;
+  for (const e of [...incoming.values()]) {
+    const json = await importRecord(e.meta.key, e.json, how);
+    if (json === null || json.length > MAX_SNAPSHOT_BYTES) {
+      incoming.delete(e.meta.key);
+      skipped++;
+    } else {
+      incoming.set(e.meta.key, { meta: e.meta, json });
+    }
+  }
+  if (incoming.size === 0) return { written: 0, skipped };
   const metas = new Map(existing);
   for (const { meta, json } of incoming.values()) {
     metas.set(meta.key, { key: meta.key, scriptType: meta.scriptType, backend: meta.backend, scannedAt: meta.scannedAt, size: json.length });
@@ -444,12 +506,15 @@ export async function importSavedWallets(entries: unknown[]): Promise<number> {
     total -= m.size;
   }
   const written = [...incoming.values()].filter(e => !evict.has(e.meta.key));
+  let stale = false;
   try {
     if (IS_NATIVE) {
       await nativeWrite(evict, written.map(e => ({ meta: metas.get(e.meta.key) ?? e.meta, json: e.json })));
-      return written.length;
+      return { written: written.length, skipped };
     }
     await run(["meta", "data"], "readwrite", tx => {
+      // The lock changed while the records were prepared: nothing clear under a lock, nothing sealed under a key that is gone
+      if (how.seal ? !isLockOn() : how.clear && isLockOn()) { stale = true; return; }
       for (const k of evict) { tx.objectStore("meta").delete(k); tx.objectStore("data").delete(k); }
       for (const e of written) {
         tx.objectStore("meta").put(metas.get(e.meta.key));
@@ -460,7 +525,7 @@ export async function importSavedWallets(entries: unknown[]): Promise<number> {
     if (e instanceof DOMException && e.name === "QuotaExceededError") throw new SavedWalletError("quota");
     throw e;
   }
-  return written.length;
+  return stale ? { written: 0, skipped: skipped + written.length } : { written: written.length, skipped };
 }
 
 /** Web: rewrite every record whose json `f` maps to a new string; returns the count rewritten. */

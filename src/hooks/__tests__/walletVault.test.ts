@@ -141,7 +141,7 @@ describe("wallet key lock", () => {
     await enableLock("another password");
     const vaultBefore = localStorage.getItem(VAULT_KEY);
     r = await restoreBackup(backup, OPTS);
-    expect(r.skippedWallets).toBe(1);
+    expect(r).toMatchObject({ skippedWallets: 0, skippedLocked: 1 });
     expect(localStorage.getItem(VAULT_KEY)).toBe(vaultBefore);
     expect(bookmarkStore.getSnapshot()).toEqual([tx]);
   });

@@ -49,6 +49,7 @@ export function WorkspaceSettingsPanel() {
     const parts = [t("backup.restored", { bookmarks: nBookmarks(t, r.bookmarks), graphs: nGraphs(t, r.graphs), defaultValue: "Restored {{bookmarks}} and {{graphs}}." })];
     if (r.savedWallets > 0) parts.push(t("backup.restoredSavedWallets", { count: r.savedWallets, defaultValue: "{{count}} saved wallet scans restored." }));
     if (r.skippedWallets > 0) parts.push(skippedMessage(t, r.skippedWallets));
+    if (r.skippedLocked > 0) parts.push(t("backup.skippedLocked", { count: r.skippedLocked, defaultValue: "{{count}} locked wallets were skipped. They rescan when connected again." }));
     if (r.settings > 0) parts.push(t("backup.settingsReload", { defaultValue: "Reload the page to apply the restored settings." }));
     showToast("success", parts.join(" "));
   }, [showToast, storageFull, t]);
