@@ -10,6 +10,9 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 ### Changed
 
 - **The watch-only wallet is named where people meet am-i.exposed.** The scan field placeholders name xpub (and descriptor), the file and QR buttons say they take wallet exports, How it works says an xpub or hardware wallet export opens as a watch-only wallet, four new FAQ entries (what it does, what leaves the device, which hardware wallets work, spending safety on the hosted site vs the apps and self-hosting), a Watch-only Wallet glossary entry, metadata and JSON-LD that say "Bitcoin privacy scanner and watch-only wallet", and a README section listing what the wallet does today.
+- **Tagline and title.** The landing tagline adds "Now a watch-only wallet too." and the site title becomes "am-i.exposed - Bitcoin Privacy Scanner and Watch-only Wallet". The About card "Wallet Audit" is now "Watch-only Wallet", and the glossary adds xpub, PSBT, Output Descriptor and Master Fingerprint.
+- **FAQ structured data matches the page.** The FAQPage JSON-LD is built from the same strings the page shows, so its answers can no longer drift.
+- **Spanish says "billetera" throughout** (no more mixed "cartera" and "monedero").
 
 ## [0.46.0] - 2026-12-10
 
