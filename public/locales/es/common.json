@@ -4464,7 +4464,7 @@
   "connect.tab.usb": "USB",
   "connect.tab.paste": "Pegar",
   "connect.methods": "Método de importación",
-  "connect.multisigFooter": "Multifirma aún no es compatible.",
+  "connect.multisigFooter": "La multifirma aún no es compatible.",
   "connect.usbNeedsApp": "USB requiere la app de escritorio.",
   "connect.getApp": "Descargar la app",
   "connect.chooseFile": "Elige un archivo",

@@ -36,6 +36,8 @@ export function ImportStep({ spec, method, error, onMethod, onImported, onFileEr
   const fileRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [scanKey, setScanKey] = useState(0);
+  // The scanner ended (result, Cancel, or a cancelled native scan): unmounted until "Scan again"
+  const [scanStopped, setScanStopped] = useState(false);
   const [dragging, setDragging] = useState(false);
 
   // Web: USB stays visible but inert, with the line saying why. Apps: no USB tab yet.
@@ -106,8 +108,8 @@ export function ImportStep({ spec, method, error, onMethod, onImported, onFileEr
                 role="radio"
                 aria-checked={v === selected}
                 aria-disabled={inert || undefined}
-                onClick={() => { if (!inert && v !== selected) onMethod(v); }}
-                className={`flex-1 min-h-[36px] rounded-md px-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none ${
+                onClick={() => { if (!inert && v !== selected) { setScanStopped(false); onMethod(v); } }}
+                className={`flex-1 min-h-[44px] rounded-md px-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none ${
                   v === selected
                     ? "bg-surface-elevated text-foreground shadow-sm ring-1 ring-hairline-strong"
                     : inert ? "text-faint cursor-default" : "text-muted hover:text-foreground cursor-pointer"
@@ -129,9 +131,9 @@ export function ImportStep({ spec, method, error, onMethod, onImported, onFileEr
         </p>
       )}
 
-      {isQr(selected) && (
+      {isQr(selected) && !scanStopped && (
         <div className="rounded-lg border border-card-border overflow-hidden">
-          <QrScanBody key={scanKey} onResult={submit} onClose={() => {}} />
+          <QrScanBody key={scanKey} onResult={submit} onClose={() => setScanStopped(true)} />
         </div>
       )}
 
@@ -189,15 +191,16 @@ export function ImportStep({ spec, method, error, onMethod, onImported, onFileEr
         </form>
       )}
 
-      {error && (
-        <div className="space-y-2">
-          <p role="alert" className="text-sm text-severity-high">{errorText[error]}</p>
-          {isQr(selected) && (
-            <button type="button" onClick={() => { setScanKey((k) => k + 1); if (selected) onMethod(selected); }} className={`${button} bg-surface-2 text-foreground border border-hairline`}>
-              {t("qr.retryCamera", { defaultValue: "Try camera again" })}
-            </button>
-          )}
-        </div>
+      {error && <p role="alert" className="text-sm text-severity-high">{errorText[error]}</p>}
+
+      {isQr(selected) && scanStopped && (
+        <button
+          type="button"
+          onClick={() => { setScanStopped(false); setScanKey((k) => k + 1); if (selected) onMethod(selected); }}
+          className={`${button} bg-surface-2 text-foreground border border-hairline`}
+        >
+          {t("qr.scanAgain", { defaultValue: "Scan again" })}
+        </button>
       )}
     </div>
   );

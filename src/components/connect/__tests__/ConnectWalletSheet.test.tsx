@@ -83,6 +83,7 @@ describe("ConnectWalletSheet", () => {
     const { onPayload, onClose } = open("xpub");
     expect(screen.getByRole("heading", { name: "Paste an xpub or descriptor" })).toBeTruthy();
     paste(ZPUB);
+    // A second Continue while the sheet closes: the hand-off guard keeps it to one onPayload
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(onPayload).toHaveBeenCalledTimes(1);
     expect(onPayload).toHaveBeenCalledWith(ZPUB);
