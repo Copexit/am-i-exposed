@@ -93,9 +93,11 @@ tauri-plugin-autostart = "2"
 # USB hardware-wallet signing (src/hw.rs): bhwi, sans-IO device interpreters, with its
 # native HID/serial transport. Jade is left out on purpose: its unlock calls the
 # Blockstream PIN server with its own HTTP client, past the app's proxy and Tor.
+# bhwi itself is vendored (vendor/bhwi, [patch.crates-io] below) only to relax its exact
+# dependency pins (getrandom =0.2.16 clashed with arti, zeroize =1.8.1 held keyring back).
 bhwi = { version = "0.1", default-features = false }
-bhwi-async = { version = "=0.1.1", default-features = false, features = ["coldcard", "keepkey", "ledger", "specter", "trezor"] }
-bhwi-async-transport = { version = "=0.1.1", default-features = false, features = ["coldcard", "keepkey", "ledger", "specter", "trezor"] }
+bhwi-async = { version = "=0.1.1", default-features = false, features = ["bitbox", "coldcard", "keepkey", "ledger", "specter", "trezor"] }
+bhwi-async-transport = { version = "=0.1.1", default-features = false, features = ["bitbox", "coldcard", "keepkey", "ledger", "specter", "trezor"] }
 
 [target.'cfg(windows)'.dependencies]
 # Turning the bitcoin: handler off removes only the per-user key it wrote
@@ -104,5 +106,6 @@ windows-registry = "0.6"
 # Needed for the payjoin-send-rs path dependency to resolve: copied verbatim from
 # payjoin-send-rs/Cargo.toml (rust-payjoin workspace at the pinned rev).
 [patch.crates-io]
+bhwi = { path = "vendor/bhwi" }
 bitcoin-hpke = { git = "https://github.com/payjoin/bitcoin-hpke", rev = "56266619ea706cd87e644b77b2c38a1c6eca907c" }
 bitcoin-ohttp = { git = "https://github.com/DanGould/ohttp", rev = "a9ab4c1de2f5796470ee31f8372f396ce440836d" }
