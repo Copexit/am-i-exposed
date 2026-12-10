@@ -151,7 +151,7 @@ interface Harness {
 }
 
 function harness(engineOf: (calls: string[]) => ReceiveEngine, over: Partial<ReceiveDeps> & {
-  txs?: () => MempoolTransaction[]; refresh?: () => ReturnType<typeof wallet> | null; budget?: number; rate?: number | null;
+  txs?: () => MempoolTransaction[]; refresh?: () => Awaited<ReturnType<ReceiveDeps["refreshWallet"]>>; budget?: number; rate?: number | null;
   broadcastResult?: "ok" | "rejected" | "error"; until?: (r: ReceiveRecord | null) => boolean; onSleep?: (h: Harness) => Promise<void>;
 } = {}): Harness {
   const { txs, refresh, budget = 40, rate = 20, broadcastResult = "ok", until, onSleep, ...rest } = over;
@@ -164,7 +164,7 @@ function harness(engineOf: (calls: string[]) => ReceiveEngine, over: Partial<Rec
     relayPost: async (req) => { h.posts.push(req.url); return { status: 200, bodyB64: "" }; },
     keys: { order: ["relay", "repo", "bundled"], get: async (_d, s) => `KEYS-${s}` },
     addressTxs: async (n, a) => { h.backend.push(["addressTxs", n, a]); return txs?.() ?? []; },
-    refreshWallet: async (walletId) => { calls.push(`refreshWallet:${walletId}`); return refresh ? refresh() : wallet(); },
+    refreshWallet: async (walletId, n) => { calls.push(`refreshWallet:${walletId}`); h.backend.push(["refreshWallet", n, ""]); return refresh ? refresh() : wallet(); },
     broadcast: async (n, hex) => { h.backend.push(["broadcast", n, hex]); return broadcastResult; },
     fastest: async (n) => { h.backend.push(["fastest", n, ""]); return rate; },
     engineVersion: async () => "1",
@@ -201,9 +201,9 @@ function receive(over: Partial<ReceiveLock> = {}, pover: Partial<ReceiveProgress
 
 const broadcasts = (h: Harness) => h.backend.filter(([f]) => f === "broadcast");
 /** Review Focus 3 and the txid rule: every backend call on the session's network, and never a txid lookup. */
-function backendClean(h: Harness) {
-  for (const [f, network, arg] of h.backend) {
-    expect(network).toBe("mainnet");
+function backendClean(h: Harness, network: BitcoinNetwork = "mainnet") {
+  for (const [f, n, arg] of h.backend) {
+    expect(n).toBe(network);
     if (f === "addressTxs") expect(arg).toBe(ADDRESS);
     else if (f === "broadcast") expect(arg).toBe(ORIGINAL.hex);
     else expect(arg).toBe("");
@@ -350,7 +350,12 @@ describe("happy path", () => {
     const r = await record();
     expect(r.lock.state).toBe("posted");
     expect(r.lock.reservedOutpoint).toBe(COIN);
-    expect(r.lock.payjoinTxid).toMatch(/^[0-9a-f]{64}$/);
+    // The txid the Payjoin gets once both sides signed
+    const pj = btc.Transaction.fromPSBT(Uint8Array.from(atob(TO_SIGN), (x) => x.charCodeAt(0)));
+    pj.signIdx(sender.privateKey!, 0);
+    pj.signIdx(account.deriveChild(0).deriveChild(0).privateKey!, 1);
+    pj.finalize();
+    expect(r.lock.payjoinTxid).toBe(pj.id);
     expect(r.lock.proposalDeadline).toBe(r.lock.postedAt! + PROPOSAL_WINDOW_MS);
     expect(r.progress!.events).toEqual(["created", "orig", "checked", "contributed", "finalized", "posted"]);
     // The sender's keypath never reaches the store
@@ -419,6 +424,18 @@ describe("fallback paths", () => {
     await runReceive("r1", h.deps, h.ctrl.signal);
     expect((await record()).lock.state).toBe("ended");
     expect(broadcasts(h)).toHaveLength(1);
+
+    await deleteIdb("aie-payjoin");
+    await store.createReceive(receive({ state: "fallback", sent: "original", ...HELD }));
+    let h2: Harness | null = null;
+    // Rejected because the sender's Original got there first: the check after the rejection finds it
+    h2 = harness((c) => sim({}, c).engine, {
+      broadcastResult: "rejected", budget: 1,
+      txs: () => (broadcasts(h2!).length > 0 ? [mtx(ORIGINAL.txid, [SENDER_OP], false)] : []),
+    });
+    await runReceive("r1", h2.deps, h2.ctrl.signal);
+    expect((await record()).lock).toMatchObject({ state: "confirming", watching: ORIGINAL.txid });
+    expect(broadcasts(h2)).toHaveLength(1);
   });
 
   it("Review Focus 1: a signed copy after the deadline is never finalized nor posted; a chain check, then the Original", async () => {
@@ -653,11 +670,85 @@ describe("startReceive, stopReceive, receiveGap", () => {
     const calls: string[] = [];
     const fresh = [info(0), info(1), info(2), info(3)];
     const refreshWallet = async (walletId: string) => { calls.push(walletId); return { ...wallet(), infos: fresh }; };
-    expect(await receiveGap("w1", { store, refreshWallet })).toEqual({ run: 3, warn: false });
+    expect(await receiveGap("w1", "mainnet", { store, refreshWallet })).toEqual({ run: 3, warn: false });
     // The refresh shows the newest one used: the run is 0, whatever an older snapshot said
     fresh[3] = info(3, [], [mtx(OTHER_TXID, [], true)]);
-    expect(await receiveGap("w1", { store, refreshWallet })).toEqual({ run: 0, warn: false });
+    expect(await receiveGap("w1", "mainnet", { store, refreshWallet })).toEqual({ run: 0, warn: false });
     expect(calls).toEqual(["w1", "w1"]);
-    expect(await receiveGap("w1", { store, refreshWallet: async () => null })).toBeNull();
+    expect(await receiveGap("w1", "mainnet", { store, refreshWallet: async () => null })).toBeNull();
+  });
+});
+
+describe("fix round 1", () => {
+  it("onChange gets every stored record: openedAt, sign, and the terminal state", async () => {
+    await store.createReceive(receive());
+    const seen: ReceiveRecord[] = [];
+    let submitted = false;
+    const h = harness((c) => sim({ polls: [{ outcome: "waiting" }, { outcome: "original" }] }, c).engine, {
+      onChange: (r) => seen.push(r),
+      txs: () => (seen.some((r) => r.lock.state === "posted") ? [mtx(PJ_TXID, [SENDER_OP, COIN], true)] : []),
+      onSleep: async (hh) => { if (!submitted && (await record()).lock.state === "sign") { submitted = true; await submitSigned("r1", "SIGNED", hh.deps); } },
+    });
+    await runReceive("r1", h.deps, h.ctrl.signal);
+    const opened = seen.find((r) => r.lock.openedAt !== undefined)!;
+    expect(opened.lock.state).toBe("open");
+    const sign = seen.find((r) => r.lock.state === "sign")!;
+    expect(sign.lock.reservedOutpoint).toBe(COIN);
+    const last = seen[seen.length - 1]!;
+    expect(last.lock).toMatchObject({ state: "received-payjoin", paidBy: PJ_TXID });
+    // Each one is the record as stored
+    expect(last.lock.updatedAt).toBe((await record()).lock.updatedAt);
+  });
+
+  it("Review Focus 3 on signet: every backend call carries the session's network", async () => {
+    const tacc = HDKey.fromMasterSeed(new Uint8Array(32).fill(3)).derive("m/84'/1'/0'");
+    const tpub = new HDKey({ versions: { public: 0x043587cf, private: 0x04358394 }, publicKey: tacc.publicKey!, chainCode: tacc.chainCode! }).publicExtendedKey;
+    const tkey = walletKey(`wpkh(${tpub}/<0;1>/*)`, "p2wpkh");
+    const tpay = (i: number) => walletPayment(tkey, 0, i).pay;
+    const address = tpay(5).address!;
+    expect(address.startsWith("tb1")).toBe(true);
+    const tinfo = { derived: { path: "0/0", address: tpay(0).address!, isChange: false, index: 0 }, addressData: null, txs: [], utxos: [coin()] } as WalletAddressInfo;
+    await store.createReceive(receive({ state: "contribute", network: "signet", address, uri: `bitcoin:${address}?pj=${DIRECTORY}/M`, ...HELD }, { seenAnswer: [false] }));
+    const h = harness((c) => sim({ contribute: async () => { throw new PayjoinEngineError("no-payjoin", "fee-limit"); } }, c).engine, {
+      refresh: () => ({ utxos: [coin()], infos: [tinfo], key: tkey, frozen: new Set<string>() }),
+      until: (r) => r?.lock.state === "confirming",
+    });
+    await runReceive("r1", h.deps, h.ctrl.signal);
+    expect(new Set(h.backend.map(([f]) => f))).toEqual(new Set(["refreshWallet", "addressTxs", "fastest", "broadcast"]));
+    for (const [f, n, arg] of h.backend) {
+      expect(n).toBe("signet");
+      if (f === "addressTxs") expect(arg).toBe(address);
+    }
+  });
+
+  it("Stop while open cuts the long poll in flight: nothing more is sent", async () => {
+    await store.createReceive(receive({ openedAt: T0 }));
+    const h = harness((c) => sim({}, c).engine);
+    let cut = false;
+    h.deps.relayPost = async (req, signal) => {
+      h.posts.push(req.url);
+      if (h.posts.length < 2) return { status: 200, bodyB64: "" };
+      // The second long poll hangs until Stop aborts it
+      const hang = new Promise<{ status: number; bodyB64: string }>((_, reject) => signal?.addEventListener("abort", () => { cut = true; reject(new DOMException("aborted", "AbortError")); }));
+      await stopReceive("r1", h.deps);
+      return hang;
+    };
+    await runReceive("r1", h.deps, h.ctrl.signal);
+    expect(cut).toBe(true);
+    expect(h.posts).toHaveLength(2);
+    expect((await record()).lock).toMatchObject({ state: "ended", endKind: "stopped" });
+    expect(h.ctrl.signal.aborted).toBe(false); // the runner ended on its own
+  });
+
+  it("a relay whose request threw is left out of the next pick", async () => {
+    await store.createReceive(receive({ openedAt: T0 }));
+    const h = harness((c) => sim({}, c).engine, { budget: 3, random: () => 0 });
+    h.deps.relayPost = async (req) => {
+      h.posts.push(req.url);
+      if (h.posts.length === 1) throw new Error("socket");
+      return { status: 200, bodyB64: "" };
+    };
+    await runReceive("r1", h.deps, h.ctrl.signal);
+    expect(new URL(h.posts[1]!).origin).not.toBe(new URL(h.posts[0]!).origin);
   });
 });

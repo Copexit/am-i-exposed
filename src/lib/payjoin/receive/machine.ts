@@ -37,7 +37,7 @@ export type RxEvent =
 export type RxScreen = "connecting" | "open" | "working" | "sign" | "waiting" | "received-payjoin" | "received-plain" | "ended" | "expired";
 
 type State = ReceiveLock["state"];
-const TERMINAL: readonly State[] = ["received-payjoin", "received-plain", "ended", "expired"];
+export const TERMINAL: readonly State[] = ["received-payjoin", "received-plain", "ended", "expired"];
 /**
  * States holding a checked Original before any outcome: giving up here broadcasts it.
  * Not `checking`: an Original whose owned and seen checks have not passed is never

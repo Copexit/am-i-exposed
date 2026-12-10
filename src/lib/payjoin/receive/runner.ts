@@ -30,8 +30,8 @@ import { answerChecks, outpointHash } from "./checks";
 import { feeCeiling, majorityType, pickCandidates } from "./coins";
 import type { ReceiveEngine } from "./engine";
 import { DIRECTORIES, type KeySourceName } from "./keys";
-import { SESSION_SECS, stepReceive, type RxEvent } from "./machine";
-import type { Candidate, Contributed, RecvCreated } from "./types";
+import { SESSION_SECS, stepReceive, TERMINAL, type RxEvent } from "./machine";
+import type { Candidate, Contributed, RecvCreated, RecvProcessed } from "./types";
 
 export interface ReceiveDeps {
   engine: ReceiveEngine;
@@ -44,7 +44,7 @@ export interface ReceiveDeps {
    * A fresh refresh of the wallet's own address data (derived range plus lookahead), with
    * its key and frozen coins; null when the wallet is not loaded or the refresh failed.
    */
-  refreshWallet(walletId: string): Promise<{ utxos: MempoolUtxo[]; infos: WalletAddressInfo[]; key: WalletKey; frozen: ReadonlySet<string> } | null>;
+  refreshWallet(walletId: string, network: BitcoinNetwork): Promise<{ utxos: MempoolUtxo[]; infos: WalletAddressInfo[]; key: WalletKey; frozen: ReadonlySet<string> } | null>;
   broadcast(network: BitcoinNetwork, hex: string): Promise<"ok" | "rejected" | "error">;
   fastest(network: BitcoinNetwork): Promise<number | null>;
   /** Stored with a new session (the shared ENGINE_VERSION, the send engine's version()). */
@@ -53,21 +53,22 @@ export interface ReceiveDeps {
   sleep(ms: number): Promise<void>;
   visible(): boolean;
   random(): number;
+  /** Every stored change of a session (the record as written): the UI's signal. */
+  onChange?(rec: ReceiveRecord): void;
 }
 
 const BACKOFF_MIN_MS = 2_000;
 const BACKOFF_MAX_MS = 60_000;
 /** Address watch while posted, fallback, confirming (and the other working states) */
-export const WATCH_MS = 30_000;
+const WATCH_MS = 30_000;
 /** Address watch while open */
-export const WATCH_OPEN_MS = 60_000;
+const WATCH_OPEN_MS = 60_000;
 const HIDDEN_MS = 10_000;
 /** Failures before the first gateway answer after which the servers count as unreachable */
 const CONNECT_TRIES = 3;
 /** Failed proposal posts after which the Original is broadcast */
 const POST_TRIES = 5;
 const ERROR_POST_TRIES = 3;
-const TERMINAL: readonly ReceiveLock["state"][] = ["received-payjoin", "received-plain", "ended", "expired"];
 const RAW = { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true } as const;
 
 /** The relay for one request: never run by the directory's operator; `exclude`: the relay that just failed. */
@@ -95,7 +96,7 @@ type More = { lock?: Partial<ReceiveLock>; progress?: Partial<ReceiveProgress>; 
  * written), null when gone, "seen" when one of `more.seen` was already marked (nothing written).
  */
 async function commit(
-  store: PayjoinStore, id: string, rec: ReceiveRecord | null, e: RxEvent | null, now: number,
+  { store, onChange }: Pick<ReceiveDeps, "store" | "onChange">, id: string, rec: ReceiveRecord | null, e: RxEvent | null, now: number,
   more?: (r: ReceiveRecord) => More | undefined,
 ): Promise<ReceiveRecord | "seen" | null> {
   for (let tries = 0; tries < 10; tries++) {
@@ -108,10 +109,12 @@ async function commit(
     if (Object.keys(lockPatch).length === 0 && !progressPatch && seen.length === 0) return rec;
     const r = await store.transitionReceive(id, rec.lock.updatedAt, lockPatch, progressPatch, seen);
     if (r.status === "ok") {
-      return {
+      const next = {
         lock: { ...rec.lock, ...lockPatch, updatedAt: r.updatedAt },
         progress: rec.progress && progressPatch ? { ...rec.progress, ...progressPatch } : rec.progress,
       };
+      onChange?.(next);
+      return next;
     }
     if (r.status === "seen") return "seen";
     rec = null;
@@ -164,6 +167,8 @@ const sessionInfo = (address: string, txs: MempoolTransaction[]): WalletAddressI
 // ---------- Wake-ups (a signed copy or a Stop does not wait for the next cycle) ----------
 
 const wakers = new Map<string, () => void>();
+/** The relay request in flight per session: a Stop aborts it. */
+const inflight = new Map<string, AbortController>();
 
 /** Ends the running session's current sleep. */
 export const wakeReceive = (id: string) => wakers.get(id)?.();
@@ -224,7 +229,9 @@ export async function startReceive(
 
 /** Stop from the UI: the machine decides (the Original goes out when one is held); the runner wakes to act on it. */
 export async function stopReceive(id: string, deps: ReceiveDeps): Promise<ReceiveRecord | null> {
-  const r = await commit(deps.store, id, null, { t: "stop" }, deps.now());
+  const r = await commit(deps, id, null, { t: "stop" }, deps.now());
+  // A long poll or post in flight is cut: nothing more leaves after a Stop
+  inflight.get(id)?.abort();
   wakeReceive(id);
   return r === "seen" ? null : r;
 }
@@ -250,14 +257,16 @@ export async function submitSigned(id: string, finalizedB64: string, deps: Recei
       evs = await deps.engine.recvFinalize(id, finalizedB64);
     }
   }
-  const r = await commit(deps.store, id, rec, { t: "signed" }, deps.now(), (x) => ({ progress: withEvents(x, evs) }));
+  const r = await commit(deps, id, rec, { t: "signed" }, deps.now(), (x) => ({ progress: withEvents(x, evs) }));
   wakeReceive(id);
   return r === "seen" ? null : r;
 }
 
 /** Unused given-out addresses in a row from freshly refreshed wallet data (never a stale snapshot); null when the refresh failed. */
-export async function receiveGap(walletId: string, deps: Pick<ReceiveDeps, "refreshWallet" | "store">): Promise<{ run: number; warn: boolean } | null> {
-  const w = await deps.refreshWallet(walletId).catch(() => null);
+export async function receiveGap(
+  walletId: string, network: BitcoinNetwork, deps: Pick<ReceiveDeps, "refreshWallet" | "store">,
+): Promise<{ run: number; warn: boolean } | null> {
+  const w = await deps.refreshWallet(walletId, network).catch(() => null);
   if (!w) return null;
   const run = unusedGivenRun(w.infos, await deps.store.givenOut(walletId));
   return { run, warn: run >= GAP_WARN };
@@ -284,7 +293,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
 
   const call = <T>(p: Promise<T>) => untilAbort(p, signal);
   const save = (rec: ReceiveRecord | null, e: RxEvent | null, more?: (r: ReceiveRecord) => More | undefined) =>
-    commit(store, id, rec, e, deps.now(), more);
+    commit(deps, id, rec, e, deps.now(), more);
   const sleep = (ms: number) => nap(id, deps, ms, signal);
   const ok = () => { fails = 0; backoff = 0; };
   const clearWatching = (r: ReceiveRecord): Partial<ReceiveLock> => (r.lock.watching !== undefined ? { watching: undefined } : {});
@@ -359,7 +368,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     if (!r || r === "seen") return;
     const reserved = r.lock.reservedOutpoint;
     if (reserved === undefined || TERMINAL.includes(r.lock.state)) return;
-    const w = await deps.refreshWallet(r.lock.walletId).catch(orNull);
+    const w = await deps.refreshWallet(r.lock.walletId, r.lock.network).catch(orNull);
     if (!w || w.utxos.some((u) => outpoint(u) === reserved)) return;
     const txs = await call(deps.addressTxs(r.lock.network, r.lock.address)).catch(orNull);
     // Not spent by the Payjoin (which pays the session address): spent elsewhere
@@ -402,13 +411,29 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     return false;
   }
 
-  /** One request through a fresh relay: the HttpReq, its answer and the engine's reading of it. */
-  async function exchange(relay: string) {
-    const req = await call(engine.recvNextRequest(id, relay));
-    const t0 = deps.now();
-    const res = await call(deps.relayPost(req, signal));
-    const p = await call(engine.recvProcessResponse(id, req.reqId, res.status, res.bodyB64));
-    return { p, fast: deps.now() - t0 < 1000 };
+  /**
+   * One request through `relay`: the engine's reading of the answer, or null when a Stop cut it
+   * (the next cycle reads the stopped record). A relay that threw is left out of the next pick.
+   */
+  async function exchange(relay: string): Promise<{ p: RecvProcessed; fast: boolean } | null> {
+    const cut = new AbortController();
+    const onAbort = () => cut.abort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    inflight.set(id, cut);
+    try {
+      const req = await call(engine.recvNextRequest(id, relay));
+      const t0 = deps.now();
+      const res = await untilAbort(deps.relayPost(req, cut.signal), cut.signal);
+      const p = await call(engine.recvProcessResponse(id, req.reqId, res.status, res.bodyB64));
+      return { p, fast: deps.now() - t0 < 1000 };
+    } catch (e) {
+      if (cut.signal.aborted && !signal.aborted) return null;
+      exclude = [relay];
+      throw e;
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+      if (inflight.get(id) === cut) inflight.delete(id);
+    }
   }
 
   async function poll(rec: ReceiveRecord): Promise<void> {
@@ -416,7 +441,9 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     const ev = await ensureEngine(rec);
     if (ev) { await save(rec, ev); return; }
     const relay = pickReceiveRelay(rec.lock.directory, exclude, deps.random);
-    const { p, fast } = await exchange(relay);
+    const x = await exchange(relay);
+    if (!x) return;
+    const { p, fast } = x;
     if (p.outcome === "key-rejected") return keyRejected(rec, relay);
     keyRejectedBy = null;
     const evs = (r: ReceiveRecord): More => ({ progress: withEvents(r, p.eventsAppended) });
@@ -448,7 +475,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     if (ev) { await save(rec, ev); return; }
     const o = await call(engine.recvOriginal(id));
     // No wallet data, no answer (an empty one would say "not owned"): retried until the signature window ends
-    const w = await call(deps.refreshWallet(rec.lock.walletId));
+    const w = await call(deps.refreshWallet(rec.lock.walletId, rec.lock.network));
     if (!w) return failed(rec);
     const infos = w.infos.some((i) => i.derived.address === rec.lock.address) ? w.infos : [...w.infos, sessionInfo(rec.lock.address, lastTxs)];
     // A seen-set error, thrown or rejected, answers "seen" (fails the check)
@@ -460,7 +487,8 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
       const marks = o.inputs.filter((_, i) => !answers.seen[i]).map((i) => outpointHash(i.outpoint));
       const r = await save(rec, null, () => ({ progress: { seenAnswer: answers.seen }, seen: marks }));
       // Gone, or another session marked one of them since the read (answered again next cycle)
-      if (r === null || r === "seen") return;
+      // Or moved on meanwhile (Stop, sign window over): the answer is no longer applied
+      if (r === null || r === "seen" || r.lock.state !== "checking") return;
       rec = r;
     }
     const c = await call(engine.recvCheck(id, answers));
@@ -500,7 +528,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     if (ev) { await save(rec, ev); return; }
     const { lock } = rec;
     // Candidates only from freshly refreshed coin data: a coin spent since the last scan is never offered
-    const w = await call(deps.refreshWallet(lock.walletId)).catch(orNull);
+    const w = await call(deps.refreshWallet(lock.walletId, lock.network)).catch(orNull);
     if (!w) return giveUp(rec, "refresh-failed");
     const o = await call(engine.recvOriginal(id));
     const senderType = majorityType(o);
@@ -542,6 +570,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
       if (e instanceof PayjoinEngineError && e.kind === "no-payjoin") return giveUp(rec, e.message);
       throw e;
     }
+    if (!x) return;
     const { p } = x;
     if (p.outcome === "key-rejected") return keyRejected(rec, relay);
     keyRejectedBy = null;
