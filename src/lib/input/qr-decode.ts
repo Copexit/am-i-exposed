@@ -4,7 +4,16 @@
  * decode() then resolves null immediately; callers should check `failed` after a null result
  * to tell "decoder unavailable" apart from "no QR in this frame".
  */
-export interface FrameDecoder { decode(source: ImageBitmap | ImageData): Promise<string | null>; close(): void; readonly failed: boolean }
+export interface FrameDecoder {
+  decode(source: ImageBitmap | ImageData): Promise<string | null>;
+  close(): void;
+  readonly failed: boolean;
+  /** Long-side cap for camera frames: set when part of the work runs on the main thread. */
+  readonly maxSide?: number;
+}
+
+/** The worker decoder copies each frame to ImageData on the main thread: 4K frames would stall it. */
+export const MAX_FRAME_SIDE = 1280;
 
 interface NativeDetector { detect(src: ImageBitmapSource): Promise<{ rawValue: string }[]> }
 type DetectorCtor = { new (o: { formats: string[] }): NativeDetector; getSupportedFormats(): Promise<string[]> };
@@ -60,6 +69,7 @@ function workerDecoder(): FrameDecoder {
   worker.onmessageerror = fail;
   return {
     get failed() { return failed; },
+    maxSide: MAX_FRAME_SIDE,
     decode: (src) => {
       if (closed || failed) return Promise.resolve(null);
       const image = toImageData(src); // before waiting.set so a throw leaks nothing
