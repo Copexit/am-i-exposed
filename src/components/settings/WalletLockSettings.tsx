@@ -245,7 +245,7 @@ export function WalletLockSettings() {
           onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); go("idle"); } }}
           onSubmit={(e) => { e.preventDefault(); void forgetLockedWallets(); go("idle"); }}>
           <p className="text-foreground leading-relaxed">
-            {t("walletLock.forgotConfirm", { count: lockedCount, defaultValue: "Delete the wallet lock and the {{count}} locked wallet bookmarks? Their keys cannot be recovered. Other bookmarks, saved graphs and saved wallet scans are kept." })}
+            {t("walletLock.forgotConfirm", { count: lockedCount, defaultValue: "Delete the wallet lock, the {{count}} locked wallet bookmarks and their encrypted saved scans (with their labels)? Their keys cannot be recovered. Other bookmarks and saved graphs are kept." })}
           </p>
           {actions(t("walletLock.forgotDelete", { defaultValue: "Delete" }), false, true)}
         </form>
