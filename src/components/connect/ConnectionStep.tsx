@@ -31,33 +31,68 @@ const SEVERITY_CHIP = {
   good: "border-severity-good/40 bg-severity-good/10 text-severity-good",
 } as const;
 
+/** The connection as read here: the grade, the server it names (null: the node serving this page), and the app's Change server */
+interface Resolved { grade: ConnectionGrade; host: string | null; onChangeServer?: () => void }
+type RenderResolved = { render: (r: Resolved) => JSX.Element };
+
 /** The native branch: BackendSetup installs the native fetch at import, so the web bundle never loads it. */
 const NativeConnection = lazy(async () => {
   const m = await import("@/components/native/BackendSetup");
-  function NativeConnection(props: ConnectionStepProps): JSX.Element {
+  function NativeConnection({ render }: RenderResolved): JSX.Element {
     const { grade, host } = appConnection(m.useSavedSetup() ?? m.savedSetup());
-    return <ConnectionView {...props} grade={grade} host={host} onChangeServer={m.reopenBackendSetup} />;
+    return render({ grade, host, onChangeServer: m.reopenBackendSetup });
   }
   return { default: NativeConnection };
 });
 
-function WebConnection(props: ConnectionStepProps): JSX.Element {
+function WebConnection({ render }: RenderResolved): JSX.Element {
   const { isUmbrel, customApiUrl, torStatus } = useNetwork();
   // Only "checking" waits; unknown counts as clearnet (detection reports clearnet when skipped for a custom URL)
   const tor = torStatus === "checking" ? "checking" : torStatus === "tor";
   const onionPage = typeof location !== "undefined" && location.hostname.endsWith(".onion");
   const grade = connectionGrade({ app: false, isUmbrel, customApiUrl, onionPage, tor });
   const host = customApiUrl && !isPublicOnion(customApiUrl) ? endpointHost(customApiUrl) : customApiUrl || !isUmbrel ? "mempool.space" : null;
-  return <ConnectionView {...props} grade={grade} host={host} />;
+  return render({ grade, host });
+}
+
+function Connection({ render }: RenderResolved): JSX.Element {
+  if (!IS_NATIVE) return <WebConnection render={render} />;
+  return (
+    <Suspense fallback={null}>
+      <NativeConnection render={render} />
+    </Suspense>
+  );
 }
 
 /** Step 4: where the lookups go and who sees this wallet's addresses and the IP, before any lookup. */
 export function ConnectionStep(props: ConnectionStepProps): JSX.Element {
-  if (!IS_NATIVE) return <WebConnection {...props} />;
+  return <Connection render={(r) => <ConnectionView {...props} {...r} />} />;
+}
+
+const DOT = { high: "bg-severity-high", medium: "bg-severity-medium", good: "bg-severity-good" } as const;
+
+/** Wallet bar: the server's host with the grade's dot; opens the step 4 picture. */
+export function ConnectionChip({ onClick, className = "" }: { onClick: () => void; className?: string }): JSX.Element {
+  const { t } = useTranslation();
   return (
-    <Suspense fallback={null}>
-      <NativeConnection {...props} />
-    </Suspense>
+    <Connection render={({ grade, host }) => {
+      const label = host ? shortHost(host) : t("connect.connection.yourNodeLabel", { defaultValue: "Your node" });
+      const state = grade.severity === null
+        ? t("connect.connection.checking", { defaultValue: "Checking connection..." })
+        : {
+            high: t("connect.connection.exposed", { defaultValue: "Exposed" }),
+            medium: t("connect.connection.partly", { defaultValue: "Partly private" }),
+            good: t("connect.connection.private", { defaultValue: "Private" }),
+          }[grade.severity];
+      return (
+        <button type="button" onClick={onClick} aria-haspopup="dialog" title={state}
+          aria-label={t("wallet.bar.connection", { host: label, state, defaultValue: "Connection to {{host}}: {{state}}" })}
+          className={`inline-flex items-center gap-2 min-h-[44px] min-w-0 px-2.5 rounded-full text-[13px] text-foreground hover:bg-surface-2 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none ${className}`}>
+          <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${grade.severity ? DOT[grade.severity] : "bg-muted"}`} />
+          <span className="num truncate">{label}</span>
+        </button>
+      );
+    }} />
   );
 }
 
