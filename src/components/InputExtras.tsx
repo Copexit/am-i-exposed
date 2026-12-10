@@ -45,14 +45,18 @@ export function useFileDrop(onPayload: (text: string) => void, onError: (m: stri
   };
 }
 
-/** Icon buttons inside the search fields: open a file, scan a QR. Both feed the field's paste path. `file={false}`: the QR button only. */
-export function InputExtras({ onPayload, onError, file = true }: { onPayload: (text: string) => void; onError: (m: string) => void; file?: boolean }) {
+/** Icon buttons inside the search fields: open a file, scan a QR. Both feed the field's paste path. `file={false}`: the QR button only. `wallet`: the labels also name wallet exports (scan fields). */
+export function InputExtras({ onPayload, onError, file = true, wallet = false }: { onPayload: (text: string) => void; onError: (m: string) => void; file?: boolean; wallet?: boolean }) {
   const { t } = useTranslation();
   const fileRef = useRef<HTMLInputElement>(null);
   const read = useFileReader(onPayload, onError);
   const [scanning, setScanning] = useState(false);
-  const label = t("input.openFile", { defaultValue: "Open a PSBT or transaction file" });
-  const scanLabel = t("qr.open", { defaultValue: "Scan a QR code" });
+  const label = wallet
+    ? t("input.openFileWallet", { defaultValue: "Open a PSBT, transaction or wallet export file" })
+    : t("input.openFile", { defaultValue: "Open a PSBT or transaction file" });
+  const scanLabel = wallet
+    ? t("qr.openWallet", { defaultValue: "Scan a QR code: address, PSBT or wallet export" })
+    : t("qr.open", { defaultValue: "Scan a QR code" });
   return (
     <div className="flex items-center gap-1">
       {file && <>
