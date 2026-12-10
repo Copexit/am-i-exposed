@@ -304,7 +304,21 @@ describe("QrScanner", () => {
       await waitFor(() => expect(gum).toHaveBeenCalledWith({ video: { deviceId: { exact: "cam-1" }, ...HD } }));
     });
 
-    it("falls back to the default camera when the remembered one fails", async () => {
+    it("falls back to the default camera when the remembered one is gone", async () => {
+      localStorage.setItem("ami-qr-camera", JSON.stringify({ id: "cam-2", label: "" }));
+      const gum = setCamera(async (c) => {
+        if ((c.video as MediaTrackConstraints).deviceId) throw new DOMException("x", "NotFoundError");
+        return fakeStream().stream;
+      });
+      (navigator.mediaDevices.enumerateDevices as ReturnType<typeof vi.fn>).mockResolvedValue(twoCams);
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      await waitFor(() => expect(gum).toHaveBeenLastCalledWith({ video: { facingMode: "environment", ...HD } }), { timeout: 3000 });
+      await waitFor(() => expect(decoder.decode).toHaveBeenCalled());
+      expect(screen.queryByText(/No camera found/)).toBeNull();
+      expect(localStorage.getItem("ami-qr-camera")).toBeNull(); // forgotten, not retried next time
+    });
+
+    it("falls back to the default camera when the remembered one is busy, and keeps it", async () => {
       localStorage.setItem("ami-qr-camera", JSON.stringify({ id: "cam-2", label: "" }));
       const gum = setCamera(async (c) => {
         if ((c.video as MediaTrackConstraints).deviceId) throw new DOMException("x", "NotReadableError");
@@ -315,7 +329,7 @@ describe("QrScanner", () => {
       await waitFor(() => expect(gum).toHaveBeenLastCalledWith({ video: { facingMode: "environment", ...HD } }), { timeout: 3000 });
       await waitFor(() => expect(decoder.decode).toHaveBeenCalled());
       expect(screen.queryByText(/No camera found/)).toBeNull();
-      expect(localStorage.getItem("ami-qr-camera")).toBeNull(); // forgotten, not retried next time
+      expect(localStorage.getItem("ami-qr-camera")).not.toBeNull(); // kept: only busy for a moment
     });
   });
 

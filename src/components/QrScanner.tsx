@@ -226,9 +226,10 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
       } catch (err) {
         if (stopped) return;
         const name = errName(err);
-        // A remembered or chosen camera that fails (unplugged, busy): forget it, the default camera instead
+        // A remembered or chosen camera that fails: the default camera instead; forgotten only when
+        // it is gone, not when another app holds it for a moment
         if (wanted && name !== "NotAllowedError") {
-          forgetCamera();
+          if (!BUSY.includes(name)) forgetCamera();
           wantDevice.current = undefined;
           setRun((n) => n + 1);
           return;
