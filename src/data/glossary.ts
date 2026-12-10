@@ -22,14 +22,17 @@ export const GLOSSARY_ITEMS: GlossaryItem[] = [
   { id: "heuristic", termKey: "glossary.term_heuristic", defKey: "glossary.def_heuristic" },
   { id: "hodlhodl", termKey: "glossary.term_hodlhodl", defKey: "glossary.def_hodlhodl" },
   { id: "joinmarket", termKey: "glossary.term_joinmarket", defKey: "glossary.def_joinmarket" },
+  { id: "master-fingerprint", termKey: "glossary.term_master_fingerprint", defKey: "glossary.def_master_fingerprint" },
   { id: "mempool", termKey: "glossary.term_mempool", defKey: "glossary.def_mempool" },
   { id: "multisig", termKey: "glossary.term_multisig", defKey: "glossary.def_multisig" },
   { id: "op-return", termKey: "glossary.term_op_return", defKey: "glossary.def_op_return" },
+  { id: "output-descriptor", termKey: "glossary.term_output_descriptor", defKey: "glossary.def_output_descriptor" },
   { id: "payjoin", termKey: "glossary.term_payjoin", defKey: "glossary.def_payjoin" },
   { id: "payjoin-v2", termKey: "glossary.term_payjoin_v2", defKey: "glossary.def_payjoin_v2" },
   { id: "paynym", termKey: "glossary.term_paynym", defKey: "glossary.def_paynym" },
   { id: "peel-chain", termKey: "glossary.term_peel_chain", defKey: "glossary.def_peel_chain" },
   { id: "privacy-score", termKey: "glossary.term_privacy_score", defKey: "glossary.def_privacy_score" },
+  { id: "psbt", termKey: "glossary.term_psbt", defKey: "glossary.def_psbt" },
   { id: "round-amount", termKey: "glossary.term_round_amount", defKey: "glossary.def_round_amount" },
   { id: "script-type", termKey: "glossary.term_script_type", defKey: "glossary.def_script_type" },
   { id: "self-send", termKey: "glossary.term_self_send", defKey: "glossary.def_self_send" },
@@ -45,6 +48,7 @@ export const GLOSSARY_ITEMS: GlossaryItem[] = [
   { id: "watch-only-wallet", termKey: "glossary.term_watch_only", defKey: "glossary.def_watch_only" },
   { id: "whirlpool", termKey: "glossary.term_whirlpool", defKey: "glossary.def_whirlpool" },
   { id: "wabisabi", termKey: "glossary.term_wabisabi", defKey: "glossary.def_wabisabi" },
+  { id: "xpub", termKey: "glossary.term_xpub", defKey: "glossary.def_xpub" },
 ];
 
 /** Fallback English text keyed by i18n key. Used as defaultValue in t() calls. */
@@ -129,4 +133,12 @@ export const GLOSSARY_DEFAULTS: Record<string, string> = {
   "glossary.def_whirlpool": "A CoinJoin implementation by Samourai Wallet that creates transactions with exactly 5 equal outputs at fixed denominations (0.5, 0.05, 0.01, 0.001 BTC), achieving high entropy and strong privacy.",
   "glossary.term_wabisabi": "WabiSabi",
   "glossary.def_wabisabi": "A CoinJoin protocol used by Wasabi Wallet that allows variable-amount outputs using cryptographic credentials. Supports 20+ participants per round with flexible denomination selection.",
+  "glossary.term_master_fingerprint": "Master Fingerprint",
+  "glossary.def_master_fingerprint": "The first 4 bytes (8 hex characters) of the hash of a wallet's master public key, for example d34db33f. A PSBT names the master fingerprint of each key so the hardware wallet can recognize its own inputs and change. It identifies the seed, not the coins, and reveals no addresses.",
+  "glossary.term_output_descriptor": "Output Descriptor",
+  "glossary.def_output_descriptor": "A text string that describes exactly which scripts a wallet uses, for example wpkh([d34db33f/84'/0'/0']xpub.../<0;1>/*). Unlike a bare xpub, it states the script type, the key origin (master fingerprint and derivation path) and a checksum, so wallets import it without guessing.",
+  "glossary.term_psbt": "PSBT (Partially Signed Bitcoin Transaction)",
+  "glossary.def_psbt": "A standard format (BIP174) for a transaction that is not fully signed yet. A watch-only wallet builds the PSBT with the inputs, outputs and derivation data; the hardware wallet reads it, shows what it pays and adds its signature. It travels by QR code, file or USB.",
+  "glossary.term_xpub": "xpub (Extended Public Key)",
+  "glossary.def_xpub": "A public key plus chain code (BIP32) from which every address of one wallet account can be derived. It cannot spend, but whoever holds it can see every past and future address and the balance of the account, so share it only with software you trust. ypub and zpub are the same key labeled for nested and native SegWit; tpub and vpub are the testnet forms.",
 };
