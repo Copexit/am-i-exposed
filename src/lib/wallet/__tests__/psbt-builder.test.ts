@@ -10,6 +10,8 @@ import {
   PsbtBuildError, RBF_SEQUENCE, StaleCoinsError, toBase64, walletKey, type DraftCoin, type WalletKey,
 } from "../psbt-builder";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
+import { adviseCoinSelection, type CoinSelectionInput } from "@/lib/analysis/coin-selection";
+import { getAddressType } from "@/lib/bitcoin/address-type";
 
 // Test-only master key: the private side exists here to play the hardware signer.
 const MASTER = HDKey.fromMasterSeed(new Uint8Array(32).fill(7));
@@ -208,4 +210,40 @@ describe("psbt-builder", () => {
     expect((await freshCoins(reader, [bare], "p2wpkh"))[0]!.prevTxHex).toBe(prevTxHex);
     await expect(freshCoins({ ...reader, getAddressUtxos: async () => [] }, [bare], "p2wpkh")).rejects.toBeInstanceOf(StaleCoinsError);
   });
+});
+
+describe("advisor fee estimate vs the signed transaction", () => {
+  // Recipients of every output type (a key of the test master, any one will do).
+  const pub = MASTER.derive("m/0'/0").publicKey!;
+  const RECIPIENTS = {
+    p2wpkh: btc.p2wpkh(pub, NET).address!,
+    p2tr: btc.p2tr(pub.subarray(1), undefined, NET).address!,
+    p2sh: btc.p2sh(btc.p2wpkh(pub, NET), NET).address!,
+    p2pkh: btc.p2pkh(pub, NET).address!,
+    p2wsh: btc.p2wsh(btc.p2pk(pub), NET).address!,
+  };
+
+  for (const type of ["p2tr", "p2wpkh", "p2sh-p2wpkh", "p2pkh"] as const) {
+    for (const [rtype, recipient] of Object.entries(RECIPIENTS)) {
+      it(`${type} wallet paying ${rtype}: the plan's fee at 1 sat/vB is the signed vsize within 1 vB`, () => {
+        const { key } = wallet(type);
+        // Neither coin pays alone: a 2-input plan with change.
+        const draftCoins = [coin(key, 0, 0, 60_000, 21), coin(key, 0, 1, 50_000, 22)];
+        const inputs: CoinSelectionInput[] = draftCoins.map(c => ({ utxo: { txid: c.txid, vout: c.vout, value: c.value, status: { confirmed: true } }, address: c.address }));
+        const advice = adviseCoinSelection(inputs, 80_000, 1, 0, { recipientType: getAddressType(recipient) });
+        if (advice.kind !== "plans") throw new Error(advice.kind);
+        const plan = advice.plans.find(p => p.change > 0)!;
+        const coins = draftCoins.filter(c => plan.selected.some(s => s.utxo.txid === c.txid));
+        const { psbt } = buildPsbt({ key, coins, recipient, amount: 80_000, change: { value: plan.change, index: 0 }, fee: plan.fee, lockTime: 1, random: fixed });
+        const signed = btc.Transaction.fromPSBT(psbt);
+        signed.sign(MASTER as unknown as Parameters<btc.Transaction["sign"]>[0]);
+        signed.finalize();
+        const over = plan.fee - signed.vsize;
+        // Within 1 vB: P2TR inputs (57.5 vB) are sized 58, which also covers the segwit marker; the
+        // segwit marker of the others is not counted (BASE_VB), the largest signature is.
+        expect(over).toBeGreaterThanOrEqual(type === "p2tr" || type === "p2pkh" ? 0 : -1);
+        expect(over).toBeLessThanOrEqual(type === "p2pkh" ? coins.length : 1);
+      });
+    }
+  }
 });

@@ -2,7 +2,10 @@
 
 import { useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { absorbedIf, evaluateSelection, outpointOf, planLinks } from "@/lib/analysis/coin-selection";
+import { evaluateSelection, outpointOf, planLinks } from "@/lib/analysis/coin-selection";
+import { getAddressType } from "@/lib/bitcoin/address-type";
+import { validRecipient } from "@/lib/analysis/spending-advice";
+import { useNetwork } from "@/context/NetworkContext";
 import { fmtN } from "@/lib/format";
 import { FIELD, ObserverLearns, parseInputs, PlanRules, PlanWarnings } from "./CoinSelector";
 import { parseMaxAbsorb, type CoinControl } from "./useCoinControl";
@@ -24,16 +27,21 @@ export function CoinControlBar({ control: c, onCompare }: { control: CoinControl
   const tags = LABEL_TAGS.filter(tag => picked.some(u => u.labelTags?.includes(tag)));
   const input = parseInputs(c.amount, c.feeRate);
   const maxAbsorb = parseMaxAbsorb(c.maxAbsorb);
+  // The recipient's type sizes the payment output, as in the advisor's plans.
+  const { network } = useNetwork();
+  const to = c.recipient.trim();
+  const recipientType = to && validRecipient(to, network) ? getAddressType(to) : undefined;
   const plain = useMemo(
-    () => evaluateSelection(c.utxos, c.selected, input.amount, input.feeRate, { maxAbsorb }),
-    [c.utxos, c.selected, input.amount, input.feeRate, maxAbsorb],
+    () => evaluateSelection(c.utxos, c.selected, input.amount, input.feeRate, { maxAbsorb, recipientType }),
+    [c.utxos, c.selected, input.amount, input.feeRate, maxAbsorb, recipientType],
   );
-  // Small change: offer to pay it to miners instead (the advisor's no-change variant).
-  const absorbable = plain.kind === "plan" && plain.plan.change > 0 && absorbedIf(plain.plan.change, input.feeRate) <= maxAbsorb ? plain.plan.change : 0;
-  const result = useMemo(
-    () => (absorbable && c.absorb ? evaluateSelection(c.utxos, c.selected, input.amount, input.feeRate, { maxAbsorb, absorb: true }) : plain),
-    [absorbable, c.absorb, c.utxos, c.selected, input.amount, input.feeRate, maxAbsorb, plain],
+  // Small change: offer to pay it to miners instead (the advisor's no-change variant, when it exists).
+  const noChange = useMemo(
+    () => evaluateSelection(c.utxos, c.selected, input.amount, input.feeRate, { maxAbsorb, absorb: true, recipientType }),
+    [c.utxos, c.selected, input.amount, input.feeRate, maxAbsorb, recipientType],
   );
+  const absorbable = plain.kind === "plan" && noChange.kind === "plan" && noChange.plan.absorbsChange ? plain.plan.change : 0;
+  const result = absorbable && c.absorb ? noChange : plain;
   if (c.selected.size === 0) return null;
 
   const plan = result.kind === "plan" ? result.plan : null;

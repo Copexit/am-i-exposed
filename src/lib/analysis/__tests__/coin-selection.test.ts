@@ -694,3 +694,30 @@ describe("sibling merges count once", () => {
   });
 });
 
+
+describe("adviseCoinSelection: outputs sized by script type", () => {
+  // One P2WPKH coin, change: fee = (10 base + 68 input + payment output + 31 change) at 1 sat/vB.
+  const fee = (recipientType?: string, address?: string) =>
+    plans(adviseCoinSelection([coin(100_000, address ? { address } : {})], 50_000, 1, NO_ABSORB, recipientType ? { recipientType } : {})).plans[0]!.fee;
+
+  it("sizes the payment output from the recipient's type, P2WPKH when unknown", () => {
+    expect(fee()).toBe(140);
+    expect(fee("unknown")).toBe(140);
+    expect(fee("p2wpkh")).toBe(140);
+    expect(fee("p2sh")).toBe(141);
+    expect(fee("p2pkh")).toBe(143);
+    expect(fee("p2tr")).toBe(152);
+    expect(fee("p2wsh")).toBe(152);
+  });
+
+  it("sizes the change output from the wallet's own type", () => {
+    // P2TR coin: 10 + 58 + 31 payment + 43 change
+    expect(fee(undefined, "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297")).toBe(142);
+  });
+
+  it("evaluateSelection sizes outputs the same way", () => {
+    const w = [coin(100_000, { address: "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297" })];
+    const e = evaluateSelection(w, new Set(w.map(outpointOf)), 50_000, 1, { recipientType: "p2pkh" });
+    expect(e.kind === "plan" && e.plan.fee).toBe(10 + 58 + 34 + 43);
+  });
+});

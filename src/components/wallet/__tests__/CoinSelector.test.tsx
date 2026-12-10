@@ -215,12 +215,12 @@ describe("CoinSelector: spending decision tree", () => {
     expect(path).toEqual([
       "aPassed:Hard rules respected",
       "bPassed:Coins the recipient already knows: used",
-      "cNote:Change 32,300 sats (0.32x the payment)",
+      "cNote:Change 32,240 sats (0.32x the payment)",
       "dPassed:No new links",
       "eWarning:Change detectable: round payment amount",
       "eWarning:Change detectable: different address type",
     ]);
-    expect(within(first).getByTestId("round-change").textContent).toBe("Round change: +2,300 sats fee so the change also looks roundFee 3,000 sats, change 30,000 sats.");
+    expect(within(first).getByTestId("round-change").textContent).toBe("Round change: +2,240 sats fee so the change also looks roundFee 3,000 sats, change 30,000 sats.");
     const alerts = within(screen.getByTestId("spend-alerts")).getAllByRole("listitem").map(li => li.dataset.testid);
     expect(alerts).toEqual(["spend-alert-reused-history", "spend-alert-round", "spend-alert-type-mismatch", "spend-alert-change-tips"]);
     expect(screen.getByTestId("spend-alert-reused-history").textContent).toMatch(/^Avoid sending to a reused address.*payments from it: 1, payments to it: 0/);

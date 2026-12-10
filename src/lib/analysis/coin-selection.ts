@@ -56,7 +56,7 @@
  */
 
 import type { MempoolUtxo } from "@/lib/api/types";
-import type { Severity } from "@/lib/types";
+import type { AddressType, Severity } from "@/lib/types";
 import type { WalletAddressInfo } from "./wallet-audit";
 import { buildWalletGraph, coinClass, isChangeClass, type CoinClass } from "./wallet-behavior";
 import { buildClusters } from "./wallet-clusters";
@@ -232,7 +232,7 @@ export interface CoinSelectionPlan {
 /**
  * Context: `known` are the outpoints the recipient already knows
  * (spending-advice.recipientHistory), `recipientType` the recipient address
- * type (getAddressType) when given.
+ * type (getAddressType) when given: it also sizes the payment output.
  */
 export interface SpendContext {
   known?: ReadonlySet<string>;
@@ -268,9 +268,31 @@ export function scriptType(address: string): "p2tr" | "p2wpkh" | "p2sh" | "p2pkh
 
 /** Estimated vbytes per input by script type. */
 export const INPUT_VB = { p2tr: 58, p2wpkh: 68, p2sh: 91, p2pkh: 148 } as const;
+// ponytail: the segwit marker and flag (0.5 vB) are not counted, so a segwit plan can be up to 1 vB short;
+// counting them raises most fees by 1 vB worth and re-pins many tests: a separate change.
 const BASE_VB = 10;
-/** ponytail: output type is unknown (payment) or wallet-specific (change), so a P2WPKH-sized output is assumed. */
-const OUTPUT_VB = 31;
+/** Vbytes per output by address type (getAddressType); an unknown type is sized as P2WPKH. */
+const OUTPUT_VB: Record<AddressType, number> = { p2pkh: 34, p2sh: 32, p2wpkh: 31, p2wsh: 43, p2tr: 43, unknown: 31 };
+
+/** The fee rate and the vbytes of the payment output and of a change output. */
+interface Fees { rate: number; pay: number; change: number }
+
+/**
+ * Fees for a payment: the payment output sized by the recipient's type (P2WPKH
+ * when unknown), the change output by the wallet's own type (the commonest
+ * among its coins: change goes to one of its own addresses).
+ */
+function feesOf(coins: readonly CoinSelectionInput[], rate: number, recipientType?: string): Fees {
+  const counts = new Map<AddressType, number>();
+  let wallet: AddressType = "unknown";
+  for (const c of coins) {
+    const t = getAddressType(c.address);
+    const n = (counts.get(t) ?? 0) + 1;
+    counts.set(t, n);
+    if (n > (counts.get(wallet) ?? 0)) wallet = t;
+  }
+  return { rate, pay: OUTPUT_VB[recipientType as AddressType] ?? OUTPUT_VB.unknown, change: OUTPUT_VB[wallet] };
+}
 
 const EMPTY: ReadonlySet<string> = new Set();
 
@@ -280,9 +302,9 @@ const CHANGELESS_TOLERANCE = 1000;
 const MAX_ITERATIONS = 100_000;
 
 /** Fee and change for inputs worth `total` sats and `inVb` vbytes, or null when they cannot pay. */
-function settle(total: number, inVb: number, amount: number, feeRate: number): { fee: number; change: number } | null {
-  if (total - amount - Math.ceil((inVb + BASE_VB + OUTPUT_VB) * feeRate) < 0) return null;
-  const change = total - amount - Math.ceil((inVb + BASE_VB + 2 * OUTPUT_VB) * feeRate);
+function settle(total: number, inVb: number, amount: number, f: Fees): { fee: number; change: number } | null {
+  if (total - amount - Math.ceil((inVb + BASE_VB + f.pay) * f.rate) < 0) return null;
+  const change = total - amount - Math.ceil((inVb + BASE_VB + f.pay + f.change) * f.rate);
   if (change > CHANGELESS_TOLERANCE) return { fee: total - amount - change, change };
   return { fee: total - amount, change: 0 };
 }
@@ -356,19 +378,19 @@ const better = (a: RankKey, b: RankKey) =>
  * fewer distinct origins, then less change (or overpay).
  * Candidates must be sorted by value descending. `budget.left` is shared and decremented.
  */
-function fewestCoins(cands: Candidate[], amount: number, feeRate: number, budget: { left: number }, maxK = Infinity): Candidate[][] {
+function fewestCoins(cands: Candidate[], amount: number, f: Fees, budget: { left: number }, maxK = Infinity): Candidate[][] {
   // Smallest k whose k largest coins can pay.
   let k = 0;
   for (let i = 0, sum = 0, vb = 0; i < cands.length; i++) {
     sum += cands[i]!.value;
     vb += cands[i]!.vb;
-    if (settle(sum, vb, amount, feeRate)) { k = i + 1; break; }
+    if (settle(sum, vb, amount, f)) { k = i + 1; break; }
   }
   if (k === 0 || k > maxK) return [];
 
   const suffix = new Array<number>(cands.length + 1).fill(0);
   for (let i = cands.length - 1; i >= 0; i--) suffix[i] = suffix[i + 1]! + cands[i]!.value;
-  const minFee = Math.ceil((k * INPUT_VB.p2tr + BASE_VB + OUTPUT_VB) * feeRate);
+  const minFee = Math.ceil((k * INPUT_VB.p2tr + BASE_VB + f.pay) * f.rate);
 
   /** The ALTERNATIVES best leaves, best first */
   const best: { key: RankKey; set: Candidate[] }[] = [];
@@ -381,7 +403,7 @@ function fewestCoins(cands: Candidate[], amount: number, feeRate: number, budget
     if (budget.left-- <= 0) return;
     const need = k - chosen.length;
     if (need === 0) {
-      const s = settle(sum, vb, amount, feeRate);
+      const s = settle(sum, vb, amount, f);
       if (!s) return;
       seen.clear();
       for (const i of chosen) seen.add(cands[i]!.group);
@@ -415,10 +437,10 @@ function fewestCoins(cands: Candidate[], amount: number, feeRate: number, budget
  * (the window in which settle() reports no change). Fewest inputs first, then
  * least fee; up to ALTERNATIVES sets. `budget.left` is shared and decremented.
  */
-function changelessSets(cands: Candidate[], amount: number, feeRate: number, budget: { left: number }): Candidate[][] {
-  const lo = amount + (BASE_VB + OUTPUT_VB) * feeRate;
-  const hi = lo + OUTPUT_VB * feeRate + CHANGELESS_TOLERANCE;
-  const ev = (c: Candidate) => c.value - c.vb * feeRate;
+function changelessSets(cands: Candidate[], amount: number, f: Fees, budget: { left: number }): Candidate[][] {
+  const lo = amount + (BASE_VB + f.pay) * f.rate;
+  const hi = lo + f.change * f.rate + CHANGELESS_TOLERANCE;
+  const ev = (c: Candidate) => c.value - c.vb * f.rate;
   const cs = cands.filter(c => ev(c) <= hi).sort((a, b) => ev(a) - ev(b));
   const e = cs.map(ev);
   const n = cs.length;
@@ -432,7 +454,7 @@ function changelessSets(cands: Candidate[], amount: number, feeRate: number, bud
   const consider = (idx: number[]) => {
     const set = idx.map(i => cs[i]!);
     // ev uses an unrounded fee; settle() has the final word.
-    const s = settle(set.reduce((t, c) => t + c.value, 0), set.reduce((t, c) => t + c.vb, 0), amount, feeRate);
+    const s = settle(set.reduce((t, c) => t + c.value, 0), set.reduce((t, c) => t + c.vb, 0), amount, f);
     if (s && s.change === 0) found.push({ set, fee: s.fee });
   };
   const best = () => found.sort((a, b) => a.fee - b.fee).slice(0, ALTERNATIVES).map(f => f.set);
@@ -489,7 +511,7 @@ export const CLOSE_RATIO = 0.1;
  * counted as `absorbed` is (above a 1-output tx's fee): the change plus the
  * change output it no longer pays for. The max extra fee is compared with this.
  */
-export const absorbedIf = (change: number, feeRate: number) => change + Math.ceil(OUTPUT_VB * feeRate);
+const absorbedIf = (change: number, f: Fees) => change + Math.ceil(f.change * f.rate);
 
 /** Default max extra fee to leave no change: change at or below it can go to miners instead (the tester's 5,000 sats). */
 export const DEFAULT_MAX_ABSORB = 5_000;
@@ -600,12 +622,12 @@ interface DetectContext { round: boolean; recipientType?: string }
  * Score a set: its facts. `absorbMax` > 0: the no-change variant instead, only
  * when the set leaves change of at most `absorbMax` (the change goes to the fee).
  */
-function score(picked: Candidate[], amount: number, feeRate: number, absorbMax: number, knownSet: ReadonlySet<string>, detect: DetectContext): Scored | null {
-  let s = settle(picked.reduce((t, c) => t + c.value, 0), picked.reduce((t, c) => t + c.vb, 0), amount, feeRate);
+function score(picked: Candidate[], amount: number, f: Fees, absorbMax: number, knownSet: ReadonlySet<string>, detect: DetectContext): Scored | null {
+  let s = settle(picked.reduce((t, c) => t + c.value, 0), picked.reduce((t, c) => t + c.vb, 0), amount, f);
   if (!s) return null;
   const absorbs = absorbMax > 0;
   if (absorbs) {
-    if (s.change === 0 || absorbedIf(s.change, feeRate) > absorbMax) return null;
+    if (s.change === 0 || absorbedIf(s.change, f) > absorbMax) return null;
     s = { fee: s.fee + s.change, change: 0 };
   }
   const coins = picked.map(c => c.coin);
@@ -667,12 +689,12 @@ function score(picked: Candidate[], amount: number, feeRate: number, absorbMax: 
 }
 
 /** Smallest coins first until they pay, or null past MAX_SMALL_SET coins. */
-function smallestFirst(small: Candidate[], amount: number, feeRate: number): Candidate[] | null {
+function smallestFirst(small: Candidate[], amount: number, f: Fees): Candidate[] | null {
   const asc = [...small].reverse();
   for (let i = 0, sum = 0, vb = 0; i < asc.length && i < MAX_SMALL_SET; i++) {
     sum += asc[i]!.value;
     vb += asc[i]!.vb;
-    if (settle(sum, vb, amount, feeRate)) return asc.slice(0, i + 1);
+    if (settle(sum, vb, amount, f)) return asc.slice(0, i + 1);
   }
   return null;
 }
@@ -683,7 +705,7 @@ function smallestFirst(small: Candidate[], amount: number, feeRate: number): Can
  * over `small` sorted descending: a branch stops once it pays (more coins only add
  * change) or once its sum is past the best overpay found.
  */
-function leastChangeSets(small: Candidate[], amount: number, feeRate: number, budget: { left: number }, maxK: number): Candidate[][] {
+function leastChangeSets(small: Candidate[], amount: number, f: Fees, budget: { left: number }, maxK: number): Candidate[][] {
   const suffix = new Array<number>(small.length + 1).fill(0);
   for (let i = small.length - 1; i >= 0; i--) suffix[i] = suffix[i + 1]! + small[i]!.value;
   const best: { over: number; set: Candidate[] }[] = [];
@@ -691,7 +713,7 @@ function leastChangeSets(small: Candidate[], amount: number, feeRate: number, bu
   const worst = () => (best.length < ALTERNATIVES ? Infinity : best.at(-1)!.over);
   function dfs(index: number, sum: number, vb: number): void {
     if (budget.left-- <= 0) return;
-    if (chosen.length > 0 && settle(sum, vb, amount, feeRate)) {
+    if (chosen.length > 0 && settle(sum, vb, amount, f)) {
       const over = sum - amount;
       if (over < worst()) {
         best.push({ over, set: [...chosen] });
@@ -714,7 +736,7 @@ function leastChangeSets(small: Candidate[], amount: number, feeRate: number, bu
 }
 
 /** For each coin, the smallest partner that pays with it. `small` is sorted descending. */
-function smallestPartners(small: Candidate[], amount: number, feeRate: number, budget: { left: number }): Candidate[][] {
+function smallestPartners(small: Candidate[], amount: number, f: Fees, budget: { left: number }): Candidate[][] {
   const asc = [...small].reverse();
   const out: Candidate[][] = [];
   for (let i = 0; i < asc.length; i++) {
@@ -725,7 +747,7 @@ function smallestPartners(small: Candidate[], amount: number, feeRate: number, b
     for (let j = l; j < asc.length; j++) {
       if (budget.left-- <= 0) return out;
       if (j === i) continue;
-      if (settle(asc[i]!.value + asc[j]!.value, asc[i]!.vb + asc[j]!.vb, amount, feeRate)) { out.push([asc[j]!, asc[i]!]); break; }
+      if (settle(asc[i]!.value + asc[j]!.value, asc[i]!.vb + asc[j]!.vb, amount, f)) { out.push([asc[j]!, asc[i]!]); break; }
     }
   }
   return out;
@@ -902,15 +924,16 @@ export function evaluateSelection(
   const picked = all.filter(c => outpoints.has(outpointOf(c.coin)));
   if (picked.length === 0) return { kind: "invalid" };
   const detect = { round: isRoundAmount(paymentAmount), ...(recipientType ? { recipientType } : {}) };
-  const x = score(picked, paymentAmount, feeRate, 0, known, detect);
+  const f = feesOf(pool, feeRate, recipientType);
+  const x = score(picked, paymentAmount, f, 0, known, detect);
   if (!x) {
     const total = picked.reduce((s, c) => s + c.value, 0);
-    const fee = Math.ceil((picked.reduce((s, c) => s + c.vb, 0) + BASE_VB + OUTPUT_VB) * feeRate);
+    const fee = Math.ceil((picked.reduce((s, c) => s + c.vb, 0) + BASE_VB + f.pay) * feeRate);
     return { kind: "insufficient", total, shortfall: paymentAmount + fee - total };
   }
   // Absorb asked and possible (change at most maxAbsorb): the no-change variant.
-  const v = absorb ? score(picked, paymentAmount, feeRate, maxAbsorb, known, detect) : null;
-  return { kind: "plan", plan: buildPlan(v ?? x, paymentAmount, feeRate, false, maxAbsorb, known) };
+  const v = absorb ? score(picked, paymentAmount, f, maxAbsorb, known, detect) : null;
+  return { kind: "plan", plan: buildPlan(v ?? x, paymentAmount, f, false, maxAbsorb, known) };
 }
 
 const strategyOf = (x: Scored): PlanStrategy =>
@@ -948,13 +971,13 @@ function decisionPath(x: Scored, change: number, absorbed: number, amount: numbe
   return steps;
 }
 
-function buildPlan(x: Scored, amount: number, feeRate: number, fallback: boolean, maxAbsorb: number, known: ReadonlySet<string>): CoinSelectionPlan {
+function buildPlan(x: Scored, amount: number, f: Fees, fallback: boolean, maxAbsorb: number, known: ReadonlySet<string>): CoinSelectionPlan {
   // Largest first, so one set reads the same whichever search found it.
   const coins = [...x.picked].sort((a, b) => b.value - a.value).map(c => c.coin);
   const inputTotal = x.picked.reduce((s, c) => s + c.value, 0);
   const inVb = x.picked.reduce((s, c) => s + c.vb, 0);
   const { fee, change, origins, groups } = x;
-  const absorbed = change === 0 ? fee - Math.ceil((inVb + BASE_VB + OUTPUT_VB) * feeRate) : 0;
+  const absorbed = change === 0 ? fee - Math.ceil((inVb + BASE_VB + f.pay) * f.rate) : 0;
   const warnings: PlanWarning[] = [];
 
   // The spend-change-on-its-own rule first: it outranks everything but the label rules, which unshift below.
@@ -1013,15 +1036,16 @@ export function adviseCoinSelection(
   }
 
   const { cands, ...excluded } = candidatesOf(utxos, feeRate);
+  const f = feesOf(utxos, feeRate, recipientType);
   const spendable = cands.reduce((s, c) => s + c.value, 0);
   const allVb = cands.reduce((s, c) => s + c.vb, 0);
-  if (!settle(spendable, allVb, paymentAmount, feeRate)) {
-    const fee = Math.ceil((allVb + BASE_VB + OUTPUT_VB) * feeRate);
+  if (!settle(spendable, allVb, paymentAmount, f)) {
+    const fee = Math.ceil((allVb + BASE_VB + f.pay) * feeRate);
     return { kind: "insufficient", spendable, shortfall: paymentAmount + fee - spendable, ...excluded };
   }
 
   const pays = (set: Candidate[]) =>
-    settle(set.reduce((s, c) => s + c.value, 0), set.reduce((s, c) => s + c.vb, 0), paymentAmount, feeRate) !== null;
+    settle(set.reduce((s, c) => s + c.value, 0), set.reduce((s, c) => s + c.vb, 0), paymentAmount, f) !== null;
   const singles = cands.filter(c => pays([c]));
   // Coins that cannot pay alone. A set with change that holds a coin able to pay
   // alone is never better than that coin alone (more links, more change).
@@ -1030,33 +1054,33 @@ export function adviseCoinSelection(
   const sets: (Candidate[] | null)[] = singles.map(c => [c]);
   const budget = { left: MAX_ITERATIONS };
   const groupBudget = { left: MAX_ITERATIONS };
-  sets.push(...changelessSets(cands, paymentAmount, feeRate, budget));
-  for (const g of groupBy(cands)) if (g.length > 1) sets.push(...changelessSets(g, paymentAmount, feeRate, groupBudget));
+  sets.push(...changelessSets(cands, paymentAmount, f, budget));
+  for (const g of groupBy(cands)) if (g.length > 1) sets.push(...changelessSets(g, paymentAmount, f, groupBudget));
   // Coins that are not change, on their own: the sets that respect "spend change on its own".
   const plain = cands.filter(c => !isChangeCoin(c.coin));
-  if (plain.length > 1 && plain.length < cands.length) sets.push(...changelessSets(plain, paymentAmount, feeRate, { left: MAX_ITERATIONS }));
+  if (plain.length > 1 && plain.length < cands.length) sets.push(...changelessSets(plain, paymentAmount, f, { left: MAX_ITERATIONS }));
   const plainSmall = small.filter(c => !isChangeCoin(c.coin));
   if (pays(small)) {
     // No single coin: the first DFS leaf is the top-k set, so a result always exists.
     const maxK = singles.length > 0 ? MAX_SMALL_SET : Infinity;
-    sets.push(...fewestCoins(small, paymentAmount, feeRate, { left: MAX_ITERATIONS }, maxK));
-    sets.push(smallestFirst(small, paymentAmount, feeRate));
-    sets.push(...smallestPartners(small, paymentAmount, feeRate, { left: MAX_ITERATIONS }));
-    sets.push(...leastChangeSets(small, paymentAmount, feeRate, { left: MAX_ITERATIONS }, Math.min(maxK, MAX_SMALL_SET)));
+    sets.push(...fewestCoins(small, paymentAmount, f, { left: MAX_ITERATIONS }, maxK));
+    sets.push(smallestFirst(small, paymentAmount, f));
+    sets.push(...smallestPartners(small, paymentAmount, f, { left: MAX_ITERATIONS }));
+    sets.push(...leastChangeSets(small, paymentAmount, f, { left: MAX_ITERATIONS }, Math.min(maxK, MAX_SMALL_SET)));
     const sameBudget = { left: MAX_ITERATIONS };
-    for (const g of groupBy(small)) if (g.length > 1 && pays(g)) sets.push(...fewestCoins(g, paymentAmount, feeRate, sameBudget, maxK));
+    for (const g of groupBy(small)) if (g.length > 1 && pays(g)) sets.push(...fewestCoins(g, paymentAmount, f, sameBudget, maxK));
   }
   if (plainSmall.length > 1 && plainSmall.length < small.length && pays(plainSmall)) {
     const maxK = singles.length > 0 ? MAX_SMALL_SET : Infinity;
-    sets.push(...fewestCoins(plainSmall, paymentAmount, feeRate, { left: MAX_ITERATIONS }, maxK));
-    sets.push(...leastChangeSets(plainSmall, paymentAmount, feeRate, { left: MAX_ITERATIONS }, Math.min(maxK, MAX_SMALL_SET)));
+    sets.push(...fewestCoins(plainSmall, paymentAmount, f, { left: MAX_ITERATIONS }, maxK));
+    sets.push(...leastChangeSets(plainSmall, paymentAmount, f, { left: MAX_ITERATIONS }, Math.min(maxK, MAX_SMALL_SET)));
   }
   // Tier b: the coins the recipient already knows, on their own (singles are already in).
   const knownCands = cands.filter(c => known.has(outpointOf(c.coin)));
   if (knownCands.length > 1 && pays(knownCands)) {
     const knownBudget = { left: MAX_ITERATIONS };
-    sets.push(...changelessSets(knownCands, paymentAmount, feeRate, knownBudget));
-    sets.push(...fewestCoins(knownCands.filter(c => !pays([c])), paymentAmount, feeRate, knownBudget, MAX_SMALL_SET));
+    sets.push(...changelessSets(knownCands, paymentAmount, f, knownBudget));
+    sets.push(...fewestCoins(knownCands.filter(c => !pays([c])), paymentAmount, f, knownBudget, MAX_SMALL_SET));
   }
 
   const detect = { round: isRoundAmount(paymentAmount), ...(recipientType ? { recipientType } : {}) };
@@ -1067,10 +1091,10 @@ export function adviseCoinSelection(
     const id = set.map(c => outpointOf(c.coin)).sort().join();
     if (seen.has(id)) continue;
     seen.add(id);
-    const x = score(set, paymentAmount, feeRate, 0, known, detect);
+    const x = score(set, paymentAmount, f, 0, known, detect);
     // Small change: also the same coins with the change paid to miners. Toxic change with that
     // twin is not kept: the twin is the same coins without a change output nobody should create.
-    const v = maxAbsorb > 0 ? score(set, paymentAmount, feeRate, maxAbsorb, known, detect) : null;
+    const v = maxAbsorb > 0 ? score(set, paymentAmount, f, maxAbsorb, known, detect) : null;
     if (x && !(v && x.change < TOXIC_CHANGE_THRESHOLD)) scored.push(x);
     if (v) scored.push(v);
   }
@@ -1080,7 +1104,7 @@ export function adviseCoinSelection(
   const avoidable = scored.some(x => x.picked.length === 1 && !x.severe);
   const safe = scored.filter(x => !x.severe && !(x.mixedOnly && avoidable));
   const fallback = safe.length === 0;
-  const front = pareto(rankPlans((fallback ? scored : safe).map(x => buildPlan(x, paymentAmount, feeRate, fallback, maxAbsorb, known)), "privacy"), feeTolerance(paymentAmount));
+  const front = pareto(rankPlans((fallback ? scored : safe).map(x => buildPlan(x, paymentAmount, f, fallback, maxAbsorb, known)), "privacy"), feeTolerance(paymentAmount));
   // Each criterion's best plan is kept, then the rest in Privacy-first order, up to MAX_PLANS.
   const keep = new Set(PLAN_CRITERIA.map(c => rankPlans(front, c)[0]!));
   for (const p of front) if (keep.size < MAX_PLANS) keep.add(p);
