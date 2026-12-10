@@ -96,14 +96,18 @@ export function walletKey(parsed: Pick<ParsedXpub, "xpub" | "scriptType" | "sing
   return bytesToHex(sha256(new TextEncoder().encode(id)));
 }
 
+/** The address has a transaction, confirmed or in the mempool. */
+export function isUsed(i: WalletAddressInfo): boolean {
+  const s = i.addressData;
+  return i.txs.length > 0 || (!!s && s.chain_stats.tx_count + s.mempool_stats.tx_count > 0);
+}
+
 /** Highest used index per chain. */
 export function lastUsedIndex(infos: readonly WalletAddressInfo[]): { 0: number; 1: number } {
   const out = { 0: -1, 1: -1 };
   for (const i of infos) {
-    const s = i.addressData;
-    const used = i.txs.length > 0 || (!!s && s.chain_stats.tx_count + s.mempool_stats.tx_count > 0);
     const c = i.derived.isChange ? 1 : 0;
-    if (used && i.derived.index > out[c]) out[c] = i.derived.index;
+    if (isUsed(i) && i.derived.index > out[c]) out[c] = i.derived.index;
   }
   return out;
 }

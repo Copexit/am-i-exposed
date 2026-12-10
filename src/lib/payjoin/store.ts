@@ -256,10 +256,10 @@ function assertNoKeyData(lock: PayjoinLock, progress: PayjoinProgress | null): v
 }
 
 function assertNoReceiveKeyData(lock: ReceiveLock, progress: ReceiveProgress | null): void {
-  if (XPUB.test(JSON.stringify([lock, progress]))) throw new Error("record-has-key-data");
-  // toSign is base64 (could match the path text by chance): checkProposal decodes it instead
-  const { uri: _uri, ...l } = lock;
+  // toSign is base64 (could match the xpub or path text by chance): checkProposal decodes it instead
   const p = progress ? (({ toSign: _toSign, ...rest }: ReceiveProgress) => rest)(progress) : null;
+  if (XPUB.test(JSON.stringify([lock, p]))) throw new Error("record-has-key-data");
+  const { uri: _uri, ...l } = lock;
   if (PATH.test(JSON.stringify([l, p]))) throw new Error("record-has-key-data");
   if (progress?.toSign !== undefined) checkProposal(progress.toSign);
 }

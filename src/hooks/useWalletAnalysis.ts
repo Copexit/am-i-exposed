@@ -27,9 +27,7 @@ import {
   walletKey, loadSnapshot, saveSnapshot, forgetWallet, fullRescanReason, lastUsedIndex, savedEpoch, onSavedWalletsChanged,
   SavedWalletError, SNAPSHOT_VERSION, type WalletSnapshot,
 } from "@/lib/wallet/saved-wallets";
-import { walletId as payjoinWalletId, walletKey as payjoinWalletKey } from "@/lib/wallet/psbt-builder";
-import { payjoinStore } from "@/lib/payjoin/store";
-import { scanGapFor, unusedGivenRun } from "@/lib/payjoin/receive/address";
+import { PAYJOIN_USED_KEY, storage } from "@/lib/platform";
 
 export type { UtxoTraceResult } from "@/lib/wallet/scan";
 
@@ -298,12 +296,18 @@ export function useWalletAnalysis() {
         const { walletGapLimit: savedGap, minSats } = getAnalysisSettings();
         // The low default keeps hosted scans short (throttled); a self-hosted backend scans like a wallet
         const baseGap = localApi && savedGap === DEFAULT_ANALYSIS_SETTINGS.walletGapLimit ? STANDARD_GAP_LIMIT : savedGap;
-        // Addresses handed to Payjoin receive sessions and still unused: walk far enough to find a payment to any
-        const givenRun = await Promise.resolve()
-          .then(() => payjoinStore().givenOut(payjoinWalletId(payjoinWalletKey(input, parsed.scriptType))))
-          .then(given => unusedGivenRun(snap?.infos ?? [], given), () => 0);
+        // Addresses handed to Payjoin receive sessions and still unused: walk far enough to find a payment to any.
+        // Payjoin code and records load only on a device that ever created a session (usePayjoinSessions).
+        const payjoinUsed = (() => { try { return storage.getItem(PAYJOIN_USED_KEY) === "1"; } catch { return false; } })();
+        const payjoinGap = !payjoinUsed ? 0 : await (async () => {
+          const [{ payjoinStore }, { scanGapFor, unusedGivenRun }, { walletId, walletKey: keyOf }] = await Promise.all([
+            import("@/lib/payjoin/store"), import("@/lib/payjoin/receive/address"), import("@/lib/wallet/psbt-builder"),
+          ]);
+          const run = unusedGivenRun(snap?.infos ?? [], await payjoinStore().givenOut(walletId(keyOf(input, parsed.scriptType))));
+          return run > 0 ? scanGapFor(run) : 0;
+        })().catch(() => 0);
         if (controller.signal.aborted) return;
-        const settingGap = givenRun > 0 ? Math.max(baseGap, scanGapFor(givenRun)) : baseGap;
+        const settingGap = Math.max(baseGap, payjoinGap);
         const traceOpts = () => {
           const settings = getAnalysisSettings();
           return {

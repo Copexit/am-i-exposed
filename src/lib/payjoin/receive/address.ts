@@ -6,16 +6,12 @@ import * as btc from "@scure/btc-signer";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import { btcNetwork, walletPayment, type WalletKey } from "@/lib/wallet/psbt-builder";
+import { isUsed, lastUsedIndex } from "@/lib/wallet/saved-wallets";
 
 /** Open receive sessions per wallet at once. */
 export const MAX_OPEN_RECEIVE = 5;
 /** Unused given-out addresses in a row past which a warning about wallet rescans shows. */
 export const GAP_WARN = 20;
-
-const isUsed = (i: WalletAddressInfo) => {
-  const d = i.addressData;
-  return i.txs.length > 0 || (!!d && d.chain_stats.tx_count + d.mempool_stats.tx_count > 0);
-};
 
 /**
  * First external address past the highest used one that no receive session was ever
@@ -24,9 +20,7 @@ const isUsed = (i: WalletAddressInfo) => {
 export function nextReceiveAddress(
   key: WalletKey, infos: readonly WalletAddressInfo[], given: ReadonlySet<string>,
 ): { address: string; index: number } {
-  let index = 0;
-  for (const i of infos) if (!i.derived.isChange && isUsed(i)) index = Math.max(index, i.derived.index + 1);
-  for (;; index++) {
+  for (let index = lastUsedIndex(infos)[0] + 1; ; index++) {
     const address = walletPayment(key, 0, index).pay.address!;
     if (!given.has(address)) return { address, index };
   }
@@ -36,6 +30,8 @@ export function nextReceiveAddress(
  * Consecutive unused given-out external addresses ending at the highest given index (0 when none).
  * Given addresses missing from `infos` lie past the scanned range (handed out in order, never
  * seen used): they count, and the run goes on down from the highest scanned index.
+ * ponytail: with no scan (infos = []) every given address counts, so the run is the lifetime
+ * count; conservative for a scan's gap, but a gap warning must use the post-scan infos.
  */
 export function unusedGivenRun(infos: readonly WalletAddressInfo[], given: ReadonlySet<string>): number {
   const external = new Map(infos.filter(i => !i.derived.isChange).map(i => [i.derived.index, i]));
