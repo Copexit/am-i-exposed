@@ -1530,7 +1530,7 @@
   "page.presend_fresh": "Adresse neuve",
   "page.presend_sanctioned": "Sanctionnée OFAC",
   "page.retry": "Réessayer",
-  "page.tagline": "Le scanner de confidentialité Bitcoin que vous aviez peur de lancer.",
+  "page.tagline": "Le scanner de confidentialité Bitcoin que vous aviez peur de lancer. Désormais aussi un portefeuille en lecture seule.",
   "page.title_default": "Scanner de confidentialité Bitcoin",
   "page.title_risk": "Risque",
   "page.title_scanning": "Analyse en cours... - am-i.exposed",

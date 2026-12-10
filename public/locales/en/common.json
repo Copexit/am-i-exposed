@@ -1528,7 +1528,7 @@
   "page.presend_fresh": "Fresh address",
   "page.presend_sanctioned": "OFAC sanctioned",
   "page.retry": "Retry",
-  "page.tagline": "The Bitcoin privacy scanner you were afraid to run.",
+  "page.tagline": "The Bitcoin privacy scanner you were afraid to run. Now a watch-only wallet too.",
   "page.title_default": "Bitcoin Privacy Scanner",
   "page.title_risk": "Risk",
   "page.title_scanning": "Scanning",
