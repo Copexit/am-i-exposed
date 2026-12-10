@@ -6,12 +6,17 @@
  * - every later change is one compare-and-set on `updatedAt`;
  * - reads that fail throw StoreUnavailable, never an empty list.
  *
- * Web: IndexedDB "aie-payjoin" (stores locks, progress, mailboxes). One readwrite
+ * Web: IndexedDB "aie-payjoin" (stores locks, progress, mailboxes, seen, given). One readwrite
  * transaction per change: IndexedDB runs transactions over the same stores one at a
  * time, across tabs too, so the compare and the write cannot be split.
  * Apps: nativeStore namespace "payjoin-sessions" (keys lock:<id>, progress:<id>,
- * mailbox:<hash>); the read-compare-write runs inside the store's write queue and
- * ends in one store_write (one SQLite transaction).
+ * mailbox:<hash>, rlock:<id>, rprogress:<id>, seen:<hash>, given:<walletId>:<address>);
+ * the read-compare-write runs inside the store's write queue and ends in one store_write
+ * (one SQLite transaction).
+ *
+ * Receive records (role "receive") share the stores on the web and use their own keys in
+ * the apps; `open()` returns send records only, `openReceive()` receive records only. The
+ * seen set (sha256 of Original outpoints) and the given-out addresses are permanent marks.
  *
  * No record holds the xpub, derivation paths or wallet labels: a record that looks
  * like it does is refused (text scan, and the proposal PSBT is decoded).
@@ -22,6 +27,7 @@ import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import type { OwnInput } from "@/lib/payjoin/psbt";
 import { RawPSBTV0 } from "@scure/btc-signer/psbt.js";
 import { nativeStore, PAYJOIN_USED_KEY, storage, type RawStore } from "@/lib/platform";
+import type { KeySourceName } from "@/lib/payjoin/receive/keys";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
@@ -67,7 +73,41 @@ export interface PayjoinProgress {      // protocol state, no xpub
   signedPayjoin?: string;
 }
 
+// Spec section 7, verbatim, plus openedAt and keySource
+export interface ReceiveLock {           // no xpub, derivations or labels
+  role: "receive"; id: string; network: BitcoinNetwork;
+  walletId: string;               // psbt-builder reservation id, to find the wallet and its signer answer
+  address: string; amount?: number;
+  directory: string; uri: string; mailboxHash: string;   // the URI is public (shown as QR); no secret in it
+  state: "open" | "checking" | "contribute" | "sign" | "posting" | "posted" | "fallback" | "confirming"
+       | "received-payjoin" | "received-plain" | "ended" | "expired";
+  originalTx?: string; originalTxid?: string; senderOutpoints?: string[]; originalAt?: number;
+  reservedOutpoint?: string; payjoinTxid?: string;        // unsigned-proposal txid, for display
+  signDeadline?: number; postedAt?: number; proposalDeadline?: number;
+  sent?: "original";              // written before the broadcast request
+  watching?: string;              // while confirming: the Payjoin or Original txid the address history shows last
+  paidBy?: string;                // the txid that confirmed first (Payjoin or Original)
+  endKind?: "stopped" | "check-failed" | "unreachable" | "key-rejected";
+  createdAt: number; expiresAt: number; updatedAt: number; seenAt?: number;
+  /** When the session first answered (directory reachable, QR shown) */
+  openedAt?: number;
+  /** Which OHTTP key source the session opened with */
+  keySource?: KeySourceName;
+}
+export interface ReceiveProgress {       // protocol state
+  id: string; events: string[]; engineVersion: string;
+  seenAnswer?: boolean[];         // cached per session
+  toSign?: string;                // engine output, without own derivations
+}
+
+const RECEIVE_STATES = [
+  "open", "checking", "contribute", "sign", "posting", "posted", "fallback", "confirming",
+  "received-payjoin", "received-plain", "ended", "expired",
+] as const;
+const RECEIVE_TERMINAL: readonly ReceiveLock["state"][] = ["received-payjoin", "received-plain", "ended", "expired"];
+
 export type PayjoinRecord = { lock: PayjoinLock; progress: PayjoinProgress | null };
+export type ReceiveRecord = { lock: ReceiveLock; progress: ReceiveProgress | null };
 export type TransitionResult = { status: "ok"; updatedAt: number } | { status: "conflict" };
 
 export interface PayjoinStore {
@@ -98,6 +138,22 @@ export interface PayjoinStore {
   discardCorrupt(id: string): Promise<void>;
   /** Throws StoreUnavailable when it cannot tell (never false on error). */
   isMailboxUsed(hash: string): Promise<boolean>;
+
+  /** Every stored receive session, same contract as open(). */
+  openReceive(): Promise<{ records: ReceiveRecord[]; corrupt: string[] }>;
+  /** One atomic write: lock, progress and the given-out mark of the address. Rejects "session-exists". */
+  createReceive(s: { lock: ReceiveLock; progress: ReceiveProgress }): Promise<void>;
+  /** As transition(); `seenHashes` (sha256 of outpoints) are marked seen in the same write. */
+  transitionReceive(
+    id: string, expectedUpdatedAt: number, lockPatch: Partial<ReceiveLock>,
+    progressPatch?: Partial<ReceiveProgress>, seenHashes?: string[],
+  ): Promise<TransitionResult>;
+  /** Deletes lock and progress; refused unless terminal ("not-terminal") and seenAt set ("not-seen"). Seen and given marks stay. */
+  removeReceive(id: string): Promise<void>;
+  /** Throws StoreUnavailable when it cannot tell (never false on error). */
+  isSeen(hash: string): Promise<boolean>;
+  /** Every address ever handed out by a receive session of this wallet. Throws StoreUnavailable on error. */
+  givenOut(walletId: string): Promise<Set<string>>;
 }
 
 /** The records cannot be read: IndexedDB failed or the apps' store is locked. Not "no sessions". */
@@ -122,17 +178,40 @@ function validProgress(x: unknown, id: string): x is PayjoinProgress {
   return isObj(x) && x.id === id && typeof x.uri === "string" && Array.isArray(x.events) && Array.isArray(x.inputs);
 }
 
+function validReceiveLock(x: unknown, id: string): x is ReceiveLock {
+  return isObj(x) && x.role === "receive" && x.id === id && typeof x.updatedAt === "number"
+    && (RECEIVE_STATES as readonly unknown[]).includes(x.state) && typeof x.walletId === "string"
+    && typeof x.address === "string" && typeof x.uri === "string" && typeof x.mailboxHash === "string";
+}
+
+function validReceiveProgress(x: unknown, id: string): x is ReceiveProgress {
+  return isObj(x) && x.id === id && Array.isArray(x.events);
+}
+
+/** A row of the shared web stores that belongs to a receive session (a corrupt one included). */
+const isReceiveRow = (x: unknown) => isObj(x) && x.role === "receive";
+
+/** Validity checks of one record kind. */
+interface Kind<L, P> {
+  lock: (x: unknown, id: string) => x is L;
+  progress: (x: unknown, id: string) => x is P;
+  noKeyData: (lock: L, progress: P | null) => void;
+  terminal: readonly unknown[];
+}
+
 /** Pairs rows by id; `undefined` progress = none stored. Rows failing a check are listed in `corrupt`. */
-function assemble(locks: [string, unknown][], progress: Map<string, unknown>): { records: PayjoinRecord[]; corrupt: string[] } {
-  const records: PayjoinRecord[] = [];
+function assemble<L, P>(
+  k: Kind<L, P>, locks: [string, unknown][], progress: Map<string, unknown>,
+): { records: { lock: L; progress: P | null }[]; corrupt: string[] } {
+  const records: { lock: L; progress: P | null }[] = [];
   const corrupt: string[] = [];
   for (const [id, lock] of locks) {
-    if (!validLock(lock, id)) {
+    if (!k.lock(lock, id)) {
       corrupt.push(id);
       continue;
     }
     const p = progress.get(id);
-    const good = p !== undefined && validProgress(p, id);
+    const good = p !== undefined && k.progress(p, id);
     if (p !== undefined && !good) corrupt.push(id);
     records.push({ lock, progress: good ? p : null });
   }
@@ -169,35 +248,47 @@ function assertNoKeyData(lock: PayjoinLock, progress: PayjoinProgress | null): v
   }
 }
 
-function patched(
-  lock: unknown, progress: unknown, id: string, expected: number,
-  lockPatch: Partial<PayjoinLock>, progressPatch?: Partial<PayjoinProgress>,
-): { lock: PayjoinLock; progress: PayjoinProgress | null } | "conflict" {
+function assertNoReceiveKeyData(lock: ReceiveLock, progress: ReceiveProgress | null): void {
+  if (XPUB.test(JSON.stringify([lock, progress]))) throw new Error("record-has-key-data");
+  const { uri: _uri, ...l } = lock;
+  if (PATH.test(JSON.stringify([l, progress]))) throw new Error("record-has-key-data");
+  if (progress?.toSign !== undefined) checkProposal(progress.toSign);
+}
+
+const SEND: Kind<PayjoinLock, PayjoinProgress> = { lock: validLock, progress: validProgress, noKeyData: assertNoKeyData, terminal: TERMINAL };
+const RECEIVE: Kind<ReceiveLock, ReceiveProgress> = {
+  lock: validReceiveLock, progress: validReceiveProgress, noKeyData: assertNoReceiveKeyData, terminal: RECEIVE_TERMINAL,
+};
+
+function patched<L extends { id: string; updatedAt: number }, P extends { id: string }>(
+  k: Kind<L, P>, lock: unknown, progress: unknown, id: string, expected: number,
+  lockPatch: Partial<L>, progressPatch?: Partial<P>,
+): { lock: L; progress: P | null } | "conflict" {
   if (lock === undefined) return "conflict";
-  if (!validLock(lock, id)) throw new Error("corrupt");
+  if (!k.lock(lock, id)) throw new Error("corrupt");
   if (lock.updatedAt !== expected) return "conflict";
   const updatedAt = lockPatch.updatedAt ?? Math.max(Date.now(), expected + 1);
   if (!(updatedAt > expected)) throw new Error("updatedAt-not-newer");
-  const next = { ...lock, ...lockPatch, id, updatedAt };
-  let nextProgress: PayjoinProgress | null = null;
+  const next: L = { ...lock, ...lockPatch, id, updatedAt };
+  let nextProgress: P | null = null;
   if (progressPatch) {
     if (progress === undefined) throw new Error("no-progress");
-    if (!validProgress(progress, id)) throw new Error("corrupt");
+    if (!k.progress(progress, id)) throw new Error("corrupt");
     nextProgress = { ...progress, ...progressPatch, id };
   }
-  assertNoKeyData(next, nextProgress ?? (validProgress(progress, id) ? progress : null));
+  k.noKeyData(next, nextProgress ?? (k.progress(progress, id) ? progress : null));
   return { lock: next, progress: nextProgress };
 }
 
-function checkNew(s: { lock: PayjoinLock; progress: PayjoinProgress }): void {
+function checkNew<L extends { id: string }, P extends { id: string }>(k: Kind<L, P>, s: { lock: L; progress: P }): void {
   if (s.lock.id !== s.progress.id) throw new Error("id-mismatch");
-  assertNoKeyData(s.lock, s.progress);
+  k.noKeyData(s.lock, s.progress);
 }
 
-function checkRemovable(lock: unknown, id: string): lock is PayjoinLock {
+function checkRemovable<L extends { state: string; seenAt?: number }, P>(k: Kind<L, P>, lock: unknown, id: string): lock is L {
   if (lock === undefined) return false;
-  if (!validLock(lock, id)) throw new Error("corrupt");
-  if (!TERMINAL.includes(lock.state)) throw new Error("not-terminal");
+  if (!k.lock(lock, id)) throw new Error("corrupt");
+  if (!k.terminal.includes(lock.state)) throw new Error("not-terminal");
   if (lock.seenAt === undefined) throw new Error("not-seen");
   return true;
 }
@@ -212,7 +303,7 @@ function report<T extends { corrupt: string[] }>(r: T): T {
   return r;
 }
 function checkDiscardable(id: string, lock: unknown, progress: unknown): void {
-  if (!reportedCorrupt.has(id) || !assemble(lock === undefined ? [] : [[id, lock]], new Map([[id, progress]])).corrupt.includes(id)) {
+  if (!reportedCorrupt.has(id) || !assemble(SEND, lock === undefined ? [] : [[id, lock]], new Map([[id, progress]])).corrupt.includes(id)) {
     throw new Error("not-corrupt");
   }
 }
@@ -238,6 +329,14 @@ const DB_NAME = "aie-payjoin";
 const LOCKS = "locks";
 const PROGRESS = "progress";
 const MAILBOXES = "mailboxes";
+const SEEN = "seen";
+const GIVEN = "given";
+const givenKey = (walletId: string, address: string) => `${walletId}:${address}`;
+/** Addresses among given-out keys (`<walletId>:<address>`) of this wallet. */
+function addressesOf(walletId: string, keys: string[]): Set<string> {
+  const prefix = `${walletId}:`;
+  return new Set(keys.filter((k) => k.startsWith(prefix) && !k.slice(prefix.length).includes(":")).map((k) => k.slice(prefix.length)));
+}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -245,7 +344,7 @@ function openDb(): Promise<IDBDatabase> {
     if (typeof indexedDB === "undefined" || indexedDB === null) return fail();
     let req: IDBOpenDBRequest;
     try {
-      req = indexedDB.open(DB_NAME, 1);
+      req = indexedDB.open(DB_NAME, 2);
     } catch (e) {
       return fail(e);
     }
@@ -254,6 +353,8 @@ function openDb(): Promise<IDBDatabase> {
       if (!d.objectStoreNames.contains(LOCKS)) d.createObjectStore(LOCKS, { keyPath: "id" });
       if (!d.objectStoreNames.contains(PROGRESS)) d.createObjectStore(PROGRESS, { keyPath: "id" });
       if (!d.objectStoreNames.contains(MAILBOXES)) d.createObjectStore(MAILBOXES, { keyPath: "hash" });
+      if (!d.objectStoreNames.contains(SEEN)) d.createObjectStore(SEEN, { keyPath: "hash" });
+      if (!d.objectStoreNames.contains(GIVEN)) d.createObjectStore(GIVEN, { keyPath: "key" });
     };
     req.onsuccess = () => {
       const d = req.result;
@@ -303,20 +404,28 @@ async function webRows(tx: IDBTransaction, id: string): Promise<[unknown, unknow
   return Promise.all([req(tx.objectStore(LOCKS).get(id)), req(tx.objectStore(PROGRESS).get(id))]);
 }
 
+/** Send or receive records of the shared stores. */
+const webOpen = <L, P>(k: Kind<L, P>, receive: boolean) => inTx([LOCKS, PROGRESS], "readonly", async (tx) => {
+  const [lockKeys, locks, progressKeys, progress] = await Promise.all([
+    req(tx.objectStore(LOCKS).getAllKeys()), req(tx.objectStore(LOCKS).getAll()),
+    req(tx.objectStore(PROGRESS).getAllKeys()), req(tx.objectStore(PROGRESS).getAll()),
+  ]);
+  return assemble(
+    k,
+    lockKeys.map((key, i): [string, unknown] => [String(key), locks[i]]).filter(([, l]) => isReceiveRow(l) === receive),
+    new Map(progressKeys.map((key, i): [string, unknown] => [String(key), progress[i]])),
+  );
+}).catch(unavailable);
+
+const sessionExists = (e: unknown) => {
+  throw e instanceof DOMException && e.name === "ConstraintError" ? new Error("session-exists", { cause: e }) : e;
+};
+
 const webStore: PayjoinStore = {
-  open: () => inTx([LOCKS, PROGRESS], "readonly", async (tx) => {
-    const [lockKeys, locks, progressKeys, progress] = await Promise.all([
-      req(tx.objectStore(LOCKS).getAllKeys()), req(tx.objectStore(LOCKS).getAll()),
-      req(tx.objectStore(PROGRESS).getAllKeys()), req(tx.objectStore(PROGRESS).getAll()),
-    ]);
-    return report(assemble(
-      lockKeys.map((k, i): [string, unknown] => [String(k), locks[i]]),
-      new Map(progressKeys.map((k, i): [string, unknown] => [String(k), progress[i]])),
-    ));
-  }).catch(unavailable),
+  open: () => webOpen(SEND, false).then(report),
 
   create: async (s) => {
-    checkNew(s);
+    checkNew(SEND, s);
     try {
       await inTx([LOCKS, PROGRESS, MAILBOXES], "readwrite", async (tx) => {
         const mailboxes = tx.objectStore(MAILBOXES);
@@ -329,14 +438,14 @@ const webStore: PayjoinStore = {
       });
       markUsed();
     } catch (e) {
-      throw e instanceof DOMException && e.name === "ConstraintError" ? new Error("session-exists", { cause: e }) : e;
+      sessionExists(e);
     }
   },
 
   transition: (id, expected, lockPatch, progressPatch) => serial(id, () =>
     inTx([LOCKS, PROGRESS], "readwrite", async (tx): Promise<TransitionResult> => {
       const [lock, progress] = await webRows(tx, id);
-      const next = patched(lock, progress, id, expected, lockPatch, progressPatch);
+      const next = patched(SEND, lock, progress, id, expected, lockPatch, progressPatch);
       if (next === "conflict") return { status: "conflict" };
       tx.objectStore(LOCKS).put(next.lock);
       if (next.progress) tx.objectStore(PROGRESS).put(next.progress);
@@ -346,7 +455,7 @@ const webStore: PayjoinStore = {
   remove: (id) => serial(id, () =>
     inTx([LOCKS, PROGRESS, MAILBOXES], "readwrite", async (tx) => {
       const [lock] = await webRows(tx, id);
-      if (!checkRemovable(lock, id)) return;
+      if (!checkRemovable(SEND, lock, id)) return;
       tx.objectStore(LOCKS).delete(id);
       tx.objectStore(PROGRESS).delete(id);
       if (neverSent(lock)) tx.objectStore(MAILBOXES).delete(lock.mailboxHash);
@@ -363,6 +472,50 @@ const webStore: PayjoinStore = {
   isMailboxUsed: (hash) => inTx([MAILBOXES], "readonly", async (tx) =>
     (await req(tx.objectStore(MAILBOXES).getKey(hash))) !== undefined,
   ).catch(unavailable),
+
+  openReceive: () => webOpen(RECEIVE, true),
+
+  createReceive: async (s) => {
+    checkNew(RECEIVE, s);
+    try {
+      await inTx([LOCKS, PROGRESS, GIVEN], "readwrite", async (tx) => {
+        if (await req(tx.objectStore(LOCKS).getKey(s.lock.id))) throw new Error("session-exists");
+        tx.objectStore(LOCKS).add(s.lock);
+        tx.objectStore(PROGRESS).add(s.progress);
+        tx.objectStore(GIVEN).put({ key: givenKey(s.lock.walletId, s.lock.address) });
+      });
+      markUsed();
+    } catch (e) {
+      sessionExists(e);
+    }
+  },
+
+  transitionReceive: (id, expected, lockPatch, progressPatch, seenHashes = []) => serial(id, () =>
+    inTx([LOCKS, PROGRESS, SEEN], "readwrite", async (tx): Promise<TransitionResult> => {
+      const [lock, progress] = await webRows(tx, id);
+      const next = patched(RECEIVE, lock, progress, id, expected, lockPatch, progressPatch);
+      if (next === "conflict") return { status: "conflict" };
+      tx.objectStore(LOCKS).put(next.lock);
+      if (next.progress) tx.objectStore(PROGRESS).put(next.progress);
+      for (const hash of seenHashes) tx.objectStore(SEEN).put({ hash });
+      return { status: "ok", updatedAt: next.lock.updatedAt };
+    })),
+
+  removeReceive: (id) => serial(id, () =>
+    inTx([LOCKS, PROGRESS], "readwrite", async (tx) => {
+      const [lock] = await webRows(tx, id);
+      if (!checkRemovable(RECEIVE, lock, id)) return;
+      tx.objectStore(LOCKS).delete(id);
+      tx.objectStore(PROGRESS).delete(id);
+    })),
+
+  isSeen: (hash) => inTx([SEEN], "readonly", async (tx) =>
+    (await req(tx.objectStore(SEEN).getKey(hash))) !== undefined,
+  ).catch(unavailable),
+
+  givenOut: (walletId) => inTx([GIVEN], "readonly", async (tx) =>
+    addressesOf(walletId, (await req(tx.objectStore(GIVEN).getAllKeys())).map(String)),
+  ).catch(unavailable),
 };
 
 // ---------- Apps: nativeStore ----------
@@ -371,6 +524,9 @@ const NS = "payjoin-sessions";
 const lockKey = (id: string) => `lock:${id}`;
 const progressKey = (id: string) => `progress:${id}`;
 const mailboxKey = (hash: string) => `mailbox:${hash}`;
+const rlockKey = (id: string) => `rlock:${id}`;
+const rprogressKey = (id: string) => `rprogress:${id}`;
+const seenKey = (hash: string) => `seen:${hash}`;
 const BAD = Symbol("unparseable");
 /** A stored row: undefined when absent, BAD when not JSON. */
 function parseRow(v: string | null | undefined): unknown {
@@ -398,24 +554,28 @@ function writable<T>(fn: () => Promise<T>): Promise<T> {
   });
 }
 
-async function nativeRows(raw: RawStore, id: string): Promise<[unknown, unknown]> {
-  return [parseRow(await raw.get(NS, lockKey(id))), parseRow(await raw.get(NS, progressKey(id)))];
+async function nativeRows(raw: RawStore, id: string, lk = lockKey, pk = progressKey): Promise<[unknown, unknown]> {
+  return [parseRow(await raw.get(NS, lk(id))), parseRow(await raw.get(NS, pk(id)))];
 }
 
+/** Send (`lock:`/`progress:`) or receive (`rlock:`/`rprogress:`) records. */
+const nativeOpen = <L, P>(k: Kind<L, P>, prefix: "" | "r") => readable(() => nativeStore.exclusive(async (raw) => {
+  const locks: [string, unknown][] = [];
+  const progress = new Map<string, unknown>();
+  const lp = `${prefix}lock:`;
+  const pp = `${prefix}progress:`;
+  for (const [key, v] of await raw.getAll(NS)) {
+    if (key.startsWith(lp)) locks.push([key.slice(lp.length), parseRow(v)]);
+    else if (key.startsWith(pp)) progress.set(key.slice(pp.length), parseRow(v));
+  }
+  return assemble(k, locks, progress);
+}));
+
 const native: PayjoinStore = {
-  open: () => readable(() => nativeStore.exclusive(async (raw) => {
-    const rows = new Map(await raw.getAll(NS));
-    const locks: [string, unknown][] = [];
-    const progress = new Map<string, unknown>();
-    for (const [k, v] of rows) {
-      if (k.startsWith("lock:")) locks.push([k.slice(5), parseRow(v)]);
-      else if (k.startsWith("progress:")) progress.set(k.slice(9), parseRow(v));
-    }
-    return report(assemble(locks, progress));
-  })),
+  open: () => nativeOpen(SEND, "").then(report),
 
   create: (s) => writable(async () => {
-    checkNew(s);
+    checkNew(SEND, s);
     await nativeStore.exclusive(async (raw) => {
       if (await raw.get(NS, mailboxKey(s.lock.mailboxHash))) throw new Error("mailbox-used");
       if (await raw.get(NS, lockKey(s.lock.id))) throw new Error("session-exists");
@@ -431,7 +591,7 @@ const native: PayjoinStore = {
   transition: (id, expected, lockPatch, progressPatch) => writable(() => serial(id, () =>
     nativeStore.exclusive(async (raw): Promise<TransitionResult> => {
       const [lock, progress] = await nativeRows(raw, id);
-      const next = patched(lock, progress, id, expected, lockPatch, progressPatch);
+      const next = patched(SEND, lock, progress, id, expected, lockPatch, progressPatch);
       if (next === "conflict") return { status: "conflict" };
       const entries: [string, string][] = [[lockKey(id), JSON.stringify(next.lock)]];
       if (next.progress) entries.push([progressKey(id), JSON.stringify(next.progress)]);
@@ -442,7 +602,7 @@ const native: PayjoinStore = {
   remove: (id) => writable(() => serial(id, () =>
     nativeStore.exclusive(async (raw) => {
       const [lock] = await nativeRows(raw, id);
-      if (!checkRemovable(lock, id)) return;
+      if (!checkRemovable(SEND, lock, id)) return;
       await raw.write(NS, [[lockKey(id), null], [progressKey(id), null], ...(neverSent(lock) ? [[mailboxKey(lock.mailboxHash), null] as [string, null]] : [])]);
     }))),
 
@@ -454,6 +614,45 @@ const native: PayjoinStore = {
     }))).then(() => { reportedCorrupt.delete(id); }),
 
   isMailboxUsed: (hash) => readable(() => nativeStore.exclusive(async (raw) => (await raw.get(NS, mailboxKey(hash))) !== null)),
+
+  openReceive: () => nativeOpen(RECEIVE, "r"),
+
+  createReceive: (s) => writable(async () => {
+    checkNew(RECEIVE, s);
+    await nativeStore.exclusive(async (raw) => {
+      if (await raw.get(NS, rlockKey(s.lock.id))) throw new Error("session-exists");
+      await raw.write(NS, [
+        [rlockKey(s.lock.id), JSON.stringify(s.lock)],
+        [rprogressKey(s.lock.id), JSON.stringify(s.progress)],
+        [`given:${givenKey(s.lock.walletId, s.lock.address)}`, "1"],
+      ]);
+    });
+    markUsed();
+  }),
+
+  transitionReceive: (id, expected, lockPatch, progressPatch, seenHashes = []) => writable(() => serial(id, () =>
+    nativeStore.exclusive(async (raw): Promise<TransitionResult> => {
+      const [lock, progress] = await nativeRows(raw, id, rlockKey, rprogressKey);
+      const next = patched(RECEIVE, lock, progress, id, expected, lockPatch, progressPatch);
+      if (next === "conflict") return { status: "conflict" };
+      const entries: [string, string][] = [[rlockKey(id), JSON.stringify(next.lock)]];
+      if (next.progress) entries.push([rprogressKey(id), JSON.stringify(next.progress)]);
+      for (const hash of seenHashes) entries.push([seenKey(hash), "1"]);
+      await raw.write(NS, entries);
+      return { status: "ok", updatedAt: next.lock.updatedAt };
+    }))),
+
+  removeReceive: (id) => writable(() => serial(id, () =>
+    nativeStore.exclusive(async (raw) => {
+      const [lock] = await nativeRows(raw, id, rlockKey, rprogressKey);
+      if (!checkRemovable(RECEIVE, lock, id)) return;
+      await raw.write(NS, [[rlockKey(id), null], [rprogressKey(id), null]]);
+    }))),
+
+  isSeen: (hash) => readable(() => nativeStore.exclusive(async (raw) => (await raw.get(NS, seenKey(hash))) !== null)),
+
+  givenOut: (walletId) => readable(() => nativeStore.exclusive(async (raw) =>
+    addressesOf(walletId, (await raw.getAll(NS)).filter(([key]) => key.startsWith("given:")).map(([key]) => key.slice(6))))),
 };
 
 export function payjoinStore(): PayjoinStore {
