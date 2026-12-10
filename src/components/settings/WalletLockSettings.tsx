@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Lock, LockOpen } from "lucide-react";
@@ -19,6 +19,9 @@ export const skippedMessage = (t: TFunction, count: number) =>
 
 type Mode = "idle" | "enable" | "unlock" | "disable" | "forgot";
 
+/** Storage events: another tab finishing (or leaving) a sealing pass updates the note here */
+const subscribeStorage = (cb: () => void) => { window.addEventListener("storage", cb); return () => window.removeEventListener("storage", cb); };
+
 /** "Lock saved wallet keys with a password": turn on/off, unlock, lock now, forgot password. */
 export function WalletLockSettings() {
   const { t } = useTranslation();
@@ -33,6 +36,7 @@ export function WalletLockSettings() {
   /** Enable: also delete the response cache (past lookups of the wallets' addresses, kept in clear) */
   const [clearCache, setClearCache] = useState(true);
   const [clearCacheFailed, setClearCacheFailed] = useState(false);
+  const pending = useSyncExternalStore(subscribeStorage, sealPassPending, () => false);
   const lockedCount = bookmarks.filter((b) => b.locked === true).length;
   const plainCount = bookmarks.filter((b) => b.type === "wallet" && b.locked !== true).length;
 
@@ -96,7 +100,7 @@ export function WalletLockSettings() {
             : t("walletLock.statusLocked", { defaultValue: "On: wallet bookmark keys are encrypted. The password is asked before a locked wallet opens." })}
         {on && plainCount > 0 && ` ${t("walletLock.notLocked", { count: plainCount, defaultValue: "{{count}} wallet bookmarks are not locked yet. Unlock to lock them." })}`}
       </p>
-      {on && !busy && sealPassPending() && (
+      {on && !busy && pending && (
         <p role="status" className="text-[11px] text-severity-medium" data-testid="wallet-lock-seal-pending">
           {t("walletLock.sealPending", { defaultValue: "Some saved data could not be encrypted yet. Unlock again to finish." })}
         </p>
