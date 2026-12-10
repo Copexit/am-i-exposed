@@ -1,0 +1,203 @@
+"use client";
+
+import { useEffect, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { QRCodeSVG } from "qrcode.react";
+import { Check, Copy } from "lucide-react";
+import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
+import { showingReceive, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
+import { MAX_OPEN_RECEIVE } from "@/lib/payjoin/receive/address";
+import { getReceiveConsent, setReceiveConsent } from "@/lib/payjoin/receive/consent";
+import { TERMINAL } from "@/lib/payjoin/receive/machine";
+import { getSigner, setSigner, signerSupport, type SignerDevice } from "@/lib/payjoin/signer";
+import { PAYJOIN_USED_KEY, storage } from "@/lib/platform";
+import { copyToClipboard } from "@/lib/clipboard";
+import { SignerQuestion } from "../SignerQuestion";
+import { when } from "../ui";
+import { ReceiveConsent } from "./ReceiveConsent";
+
+// Inlined per module: the bundler folds the env check (the website gets receiving in Phase 3)
+const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
+
+export interface ReceivePayjoinProps {
+  walletId: string;
+  network: BitcoinNetwork;
+  /** The address the Receive screen shows: the session pays to it */
+  address: string;
+  amount?: number;
+  /** Hides the screen's plain QR while this shows the session's request in its place */
+  hidePlain: (hidden: boolean) => void;
+}
+
+/** The Payjoin option of the Receive screen (its payjoinSlot): apps only until the website's phase. */
+export function ReceivePayjoin(props: ReceivePayjoinProps) {
+  return IS_NATIVE ? <PayjoinOption {...props} /> : null;
+}
+
+type Problem = "cap" | "unreachable" | "blocked" | "stopFailed";
+
+function PayjoinOption({ walletId, network, address, amount, hidePlain }: ReceivePayjoinProps) {
+  const { t, i18n } = useTranslation();
+  const id = useId();
+  const { receives, startReceive, stopReceive, receiveGap } = usePayjoinSessions();
+  const [step, setStep] = useState<"off" | "consent" | "signer" | "starting">("off");
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [gapRun, setGapRun] = useState<number | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const mine = receives.filter((r) => r.lock.walletId === walletId);
+  // Addresses are never reused across sessions: the one for this address, if any (also one opened from the pill)
+  const session = mine.find((r) => r.lock.address === address);
+  const running = session && !TERMINAL.includes(session.lock.state) ? session : undefined;
+  const live = running !== undefined;
+  const active = live || (step === "starting" && !session);
+  const sessionId = session?.lock.id;
+
+  useEffect(() => { hidePlain(active); }, [active, hidePlain]);
+  // The session's screen is up: no OS notification for it
+  useEffect(() => (live && sessionId ? showingReceive(sessionId) : undefined), [live, sessionId]);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  // Only on a device that already used Payjoin (nothing is given out otherwise, and nothing Payjoin opens before the switch)
+  useEffect(() => {
+    let used = false;
+    try { used = storage.getItem(PAYJOIN_USED_KEY) === "1"; } catch { /* no session was ever created here */ }
+    if (!used) return;
+    let on = true;
+    receiveGap(walletId, network).then((g) => { if (on && g?.warn) setGapRun(g.run); }, () => {});
+    return () => { on = false; };
+  }, [walletId, network, receiveGap]);
+
+  const start = async () => {
+    if (mine.filter((r) => !TERMINAL.includes(r.lock.state)).length >= MAX_OPEN_RECEIVE) {
+      setStep("off");
+      setProblem("cap");
+      return;
+    }
+    setStep("starting");
+    try {
+      await startReceive({ walletId, network, address, ...(amount !== undefined ? { amount } : {}) });
+    } catch (e) {
+      setStep("off");
+      setProblem(e instanceof Error && e.message === "too-many-sessions" ? "cap" : "unreachable");
+    }
+  };
+  const withSigner = (d: SignerDevice | null) => {
+    if (!d) { setStep("signer"); return; }
+    if (signerSupport(d) === "blocked") { setStep("off"); setProblem("blocked"); return; }
+    void start();
+  };
+  const toggle = () => {
+    setProblem(null);
+    if (running) {
+      void stopReceive(running.lock.id).catch(() => setProblem("stopFailed"));
+      return;
+    }
+    if (!getReceiveConsent(walletId)) setStep("consent");
+    else withSigner(getSigner(walletId));
+  };
+
+  const ended = session !== undefined && !live ? session.lock.endKind : undefined;
+  const notice = problem === "cap"
+    ? t("wallet.payjoin.receive.cap", { max: MAX_OPEN_RECEIVE, defaultValue: "{{max}} Payjoin requests are already open for this wallet. Stop one or wait for a payment." })
+    : problem === "unreachable" || ended === "unreachable"
+      ? t("wallet.payjoin.receive.unreachable", { defaultValue: "Payjoin servers cannot be reached right now. This request works as a normal payment." })
+      : ended === "key-rejected"
+        ? t("wallet.payjoin.receive.keyChanged", { defaultValue: "The Payjoin server's key changed. Update the app or try again later. This request works as a normal payment." })
+        : problem === "blocked"
+          ? t("wallet.payjoin.reason.signer", { defaultValue: "This device cannot sign Payjoin transactions." })
+          : problem === "stopFailed"
+            ? t("wallet.payjoin.actFailed", { defaultValue: "This change could not be saved on this device. Try again." })
+            : null;
+
+  return (
+    <div data-testid="pj-receive" className="space-y-3 border-t border-hairline pt-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span id={`${id}-switch`} className="text-sm text-foreground">{t("wallet.payjoin.receive.switch", { defaultValue: "Payjoin" })}</span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={active}
+          aria-labelledby={`${id}-switch`}
+          data-testid="pj-receive-switch"
+          // A session already ran for this address: a new request gets a new address (close and open Receive again)
+          disabled={session ? !live : step === "starting"}
+          onClick={toggle}
+          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 disabled:cursor-default after:absolute after:-inset-3 after:content-[''] ${active ? "bg-bitcoin" : "bg-surface-inset"}`}
+        >
+          <span className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-foreground shadow-sm transition-transform ${active ? "translate-x-4" : "translate-x-0"}`} />
+        </button>
+        <span className="text-[11px] uppercase tracking-wide text-severity-medium">{t("wallet.payjoin.experimental", { defaultValue: "Experimental" })}</span>
+        <details className="w-full text-[13px] text-muted">
+          <summary className="inline-flex items-center min-h-[44px] cursor-pointer text-bitcoin hover:text-bitcoin-hover">
+            {t("wallet.payjoin.receive.about", { defaultValue: "About Payjoin" })}
+          </summary>
+          <p className="leading-relaxed pb-1">{t("wallet.payjoin.receive.aboutText")}</p>
+        </details>
+      </div>
+
+      {gapRun !== null && (
+        <p data-testid="pj-receive-gap" className="text-[13px] text-severity-medium leading-relaxed">
+          {t("wallet.payjoin.receive.gapWarn", { count: gapRun, defaultValue: "{{count}} addresses handed out in a row have not been paid yet. Wallets that scan with a gap of 20 may not find later payments; am-i.exposed scans this wallet with a larger gap." })}
+        </p>
+      )}
+
+      {step === "consent" && (
+        <ReceiveConsent
+          onAccept={() => { setReceiveConsent(walletId, true); withSigner(getSigner(walletId)); }}
+          onDecline={() => setStep("off")}
+        />
+      )}
+      {step === "signer" && (
+        <SignerQuestion
+          current={null}
+          onChoose={(d) => { setSigner(walletId, d); withSigner(d); }}
+          onPayNormally={() => setStep("off")}
+          normalLabel={t("wallet.payjoin.receive.normally", { defaultValue: "Receive normally instead" })}
+        />
+      )}
+
+      {notice && <p role="alert" data-testid="pj-receive-notice" className="text-[13px] text-severity-high leading-relaxed">{notice}</p>}
+
+      {active && (!session || session.screen === "connecting") && (
+        <p role="status" data-testid="pj-receive-connecting" className="text-[13px] text-muted">
+          {t("wallet.payjoin.receive.connecting", { defaultValue: "Connecting to a Payjoin server..." })}
+        </p>
+      )}
+      {running && running.screen !== "connecting" && (
+        <div className="space-y-3">
+          <div className="flex justify-center">
+            <QRCodeSVG value={running.lock.uri} size={240} level="M" marginSize={2} bgColor="#ffffff" fgColor="#000000" className="w-[min(240px,70vw)] h-auto rounded-lg"
+              aria-label={t("wallet.receive.qr", { defaultValue: "QR code of the payment request" })} />
+          </div>
+          <div className="flex justify-center">
+            <button type="button" data-testid="pj-receive-copy" onClick={() => void copyToClipboard(running.lock.uri).then((ok) => setCopied(ok))}
+              className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg border border-card-border text-[13px] text-foreground hover:border-bitcoin/50 hover:text-bitcoin transition-colors cursor-pointer">
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+              {copied ? t("wallet.receive.copied", { defaultValue: "Copied" }) : t("wallet.payjoin.receive.copyRequest", { defaultValue: "Copy request" })}
+            </button>
+          </div>
+          <p className="text-[13px] text-foreground">
+            {t("wallet.payjoin.receive.validUntil", { time: when(running.lock.expiresAt, i18n.language), defaultValue: "Payjoin on. Valid until {{time}}." })}
+          </p>
+          {running.screen === "open" && (
+            <p className="text-[13px] text-muted leading-relaxed">
+              {t("wallet.payjoin.receive.waiting", { defaultValue: "Waiting for the sender. Keep am-i.exposed open while they pay." })}
+            </p>
+          )}
+        </div>
+      )}
+      {live && (
+        <div className="flex justify-end">
+          <button type="button" data-testid="pj-receive-stop" onClick={toggle}
+            className="min-h-[44px] px-4 rounded-lg border border-card-border text-[13px] text-foreground hover:border-severity-high/50 hover:text-severity-high transition-colors cursor-pointer">
+            {t("wallet.payjoin.receive.stop", { defaultValue: "Stop Payjoin" })}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

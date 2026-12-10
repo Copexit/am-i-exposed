@@ -740,6 +740,40 @@ describe("fix round 1", () => {
     expect(h.ctrl.signal.aborted).toBe(false); // the runner ended on its own
   });
 
+  it("a Stop written after the cycle read the record but before the request registered: no request leaves", async () => {
+    await store.createReceive(receive({ openedAt: T0 }));
+    // The Stop lands while the engine resumes, before exchange registers its request (cutReceive finds nothing to cut)
+    const h: Harness = harness((c) => sim({ resume: async () => { await stopReceive("r1", h.deps); return { state: "polling", fallbackTxHex: null }; } }, c).engine);
+    await runReceive("r1", h.deps, h.ctrl.signal);
+    expect(h.posts).toEqual([]);
+    expect(h.calls).not.toContain("recvNextRequest:poll");
+    expect((await record()).lock).toMatchObject({ state: "ended", endKind: "stopped" });
+  });
+
+  it("a Stop between error replies: the next reply is not posted", async () => {
+    await store.createReceive(receive({ state: "checking", ...HELD }));
+    let stopped = false;
+    const h: Harness = harness((c) => {
+      const e = sim({ check: "replyable-error" }, c).engine;
+      const process = e.recvProcessResponse;
+      e.recvProcessResponse = async (...a) => {
+        const p = await process(...a);
+        if (!c.includes("recvCheck") || stopped) return p;
+        // The first error reply does not get through, and a Stop is written meanwhile
+        stopped = true;
+        await stopReceive("r1", h.deps);
+        return { ...p, outcome: "transient" };
+      };
+      return e;
+    });
+    await runReceive("r1", h.deps, h.ctrl.signal);
+    expect(stopped).toBe(true);
+    expect(h.posts.filter((u) => u.endsWith("/error"))).toHaveLength(1);
+    // The check result decides the end (machine), and the Original never goes out
+    expect((await record()).lock.state).toBe("ended");
+    expect(broadcasts(h)).toEqual([]);
+  });
+
   it("a relay whose request threw is left out of the next pick", async () => {
     await store.createReceive(receive({ openedAt: T0 }));
     const h = harness((c) => sim({}, c).engine, { budget: 3, random: () => 0 });

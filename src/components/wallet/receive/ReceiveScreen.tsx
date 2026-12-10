@@ -57,12 +57,14 @@ export interface ReceiveScreenProps {
   onClose: () => void;
   /** The label for the shown address, saved with the wallet's labels; absent: the label field is not shown */
   onLabel?: (address: string, label: string) => void;
-  /** The Payjoin option (Connect wallet leaves it out) */
-  payjoinSlot?: (p: { address: string; amount?: number; label?: string }) => ReactNode;
+  /** A receive session's address (opened from the Payjoin pill): shown instead of a new one */
+  address?: string;
+  /** The Payjoin option (Connect wallet leaves it out); `hidePlain(true)` while it shows its own request in place of the plain QR */
+  payjoinSlot?: (p: { address: string; amount?: number; label?: string; hidePlain: (hidden: boolean) => void }) => ReactNode;
 }
 
 /** The shared minimal Receive screen: a fresh external address, its QR and payment request, an optional amount and local label. */
-export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, onLabel, payjoinSlot }: ReceiveScreenProps) {
+export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, onLabel, address: fixed, payjoinSlot }: ReceiveScreenProps) {
   const { t } = useTranslation();
   const id = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -71,18 +73,20 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
   const [amount, setAmount] = useState("");
   const [label, setLabel] = useState("");
   const [copied, setCopied] = useState(false);
+  const [plainHidden, setPlainHidden] = useState(false);
   // The scan as it was when the screen opened: a refresh while open does not change the address
-  const initial = useRef({ walletKey, infos });
+  const initial = useRef({ walletKey, infos, fixed });
 
   useFocusTrap(dialogRef, true);
   useEffect(() => { dialogRef.current?.focus(); }, []);
 
   useEffect(() => {
     let live = true;
-    payjoinGiven(walletId).then(given => {
+    const given = initial.current.fixed ? Promise.resolve(new Set<string>()) : payjoinGiven(walletId);
+    given.then(g => {
       if (!live) return;
       const mine = shown.get(walletId) ?? new Set<string>();
-      const { address: a } = nextReceiveAddress(initial.current.walletKey, initial.current.infos, new Set([...given, ...mine]));
+      const a = initial.current.fixed ?? nextReceiveAddress(initial.current.walletKey, initial.current.infos, new Set([...g, ...mine])).address;
       // A key of another network (mainnet xpub on a signet scan): its address cannot be paid here
       if (!receiveAddressOnNetwork(a, network)) { setFailed("network"); return; }
       shown.set(walletId, mine.add(a));
@@ -157,10 +161,10 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
             <p role="status" className="text-[13px] text-muted">{t("wallet.receive.loading", { defaultValue: "Choosing an address..." })}</p>
           ) : (
             <>
-              <div className="flex justify-center">
+              {!plainHidden && <div className="flex justify-center">
                 <QRCodeSVG value={uri} size={240} level="M" marginSize={2} bgColor="#ffffff" fgColor="#000000" className="w-[min(240px,70vw)] h-auto rounded-lg"
                   aria-label={t("wallet.receive.qr", { defaultValue: "QR code of the payment request" })} />
-              </div>
+              </div>}
               <div className="space-y-2">
                 <p data-testid="receive-address" className="font-mono text-[13px] text-foreground break-all selectable text-center">{address}</p>
                 <div className="flex justify-center">
@@ -178,7 +182,7 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
               <div className="space-y-1.5">
                 <label htmlFor={`${id}-amount`} className="block text-[13px] text-muted">{t("wallet.receive.amount", { defaultValue: "Amount (sats, optional)" })}</label>
                 <input id={`${id}-amount`} data-testid="receive-amount" type="text" inputMode="numeric" autoComplete="off"
-                  value={amount} onChange={e => setAmount(e.target.value)} aria-invalid={amount.trim() !== "" && sats === undefined} className={FIELD} />
+                  value={amount} onChange={e => setAmount(e.target.value)} readOnly={plainHidden} aria-invalid={amount.trim() !== "" && sats === undefined} className={FIELD} />
               </div>
               {onLabel && (
                 <div className="space-y-1.5">
@@ -190,7 +194,7 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
                   </p>
                 </div>
               )}
-              {payjoinSlot?.({ address, ...(sats !== undefined ? { amount: sats } : {}), ...(trimmed ? { label: trimmed } : {}) })}
+              {payjoinSlot?.({ address, ...(sats !== undefined ? { amount: sats } : {}), ...(trimmed ? { label: trimmed } : {}), hidePlain: setPlainHidden })}
             </>
           )}
         </div>

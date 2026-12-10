@@ -426,6 +426,9 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     signal.addEventListener("abort", onAbort, { once: true });
     inflight.set(id, cut);
     try {
+      // A Stop written before the request registered found nothing to cut: read it back now
+      const now = await call(loadReceive(store, id));
+      if (!now || now.lock.endKind === "stopped" || TERMINAL.includes(now.lock.state)) return null;
       const req = await call(engine.recvNextRequest(id, relay));
       const t0 = deps.now();
       const res = await untilAbort(deps.relayPost(req, cut.signal), cut.signal);
@@ -507,7 +510,10 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     await save(rec, { t: "check-failed" }, (r) => ({ lock: clearWatching(r), progress: withEvents(r, [...c.eventsAppended, ...posted]) }));
   }
 
-  /** Posts the error reply, a few relays at most; the events it produced. The sender falls back on its own if none gets through. */
+  /**
+   * Posts the error reply, a few relays at most; the events it produced. The sender falls back on its own if none gets through.
+   * Each try goes through exchange, which reads the record again: a Stop between replies ends the tries.
+   */
   async function postError(rec: ReceiveRecord): Promise<string[]> {
     const evs: string[] = [];
     for (let i = 0; i < ERROR_POST_TRIES; i++) {

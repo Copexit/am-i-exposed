@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, QrCode } from "lucide-react";
 import type { WalletAuditResult, WalletAddressInfo } from "@/lib/analysis/wallet-audit";
@@ -28,8 +28,11 @@ import { matchLabels } from "@/lib/wallet/labels";
 import type { Bip329Record } from "@/lib/wallet/bip329";
 import type { ScanOptions } from "@/lib/analysis/detect-input";
 import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
+import { receiveOpenRequest, registerReceiveWallet, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
+import { receiveWalletRefresh } from "@/lib/payjoin/receive/wallet-refresh";
 
 const ReceiveScreen = lazy(() => import("@/components/wallet/receive/ReceiveScreen").then(m => ({ default: m.ReceiveScreen })));
+const ReceivePayjoin = lazy(() => import("@/components/wallet/payjoin/receive/ReceivePayjoin").then(m => ({ default: m.ReceivePayjoin })));
 
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -94,7 +97,7 @@ const WRAP: Record<ScriptType, (k: string) => string> = {
 
 export function WalletResults({ descriptor, result, addressInfos, utxoTraces, onBack, onScan, durationMs, scriptTypeDetected, gapLimit, onRescanGap, labelRecords, onLabelsChange, saved, saveError, onFullRescan, onForget, query, snapshotKey }: WalletResultsProps) {
   const { t } = useTranslation();
-  const { network } = useNetwork();
+  const { network, config } = useNetwork();
   const [addressesOpen, setAddressesOpen] = useState(false);
   // A wallet opened from the vault keeps a placeholder in the query; the key itself is unlocked by then.
   const spend = useMemo(() => ({
@@ -104,7 +107,31 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   }), [query, descriptor.xpub, descriptor.scriptType, onScan]);
   /** Single-sig wallets only (the same check as "Create transaction"): a multisig or unparsable input has no Receive */
   const receiveKey = useMemo(() => { try { return walletKey(spend.query, spend.scriptType); } catch { return null; } }, [spend]);
-  const [receiving, setReceiving] = useState(false);
+  /** The Receive screen: a new address, or a receive session's (opened from the Payjoin pill) */
+  const [receiving, setReceiving] = useState<false | { address?: string }>(false);
+  const receiveId = receiveKey ? walletId(receiveKey) : null;
+  // Receive sessions of this wallet refresh through the view while it is loaded (fresh coins, key, frozen coins)
+  const viewData = useRef({ infos: addressInfos, labels: labelRecords });
+  useEffect(() => { viewData.current = { infos: addressInfos, labels: labelRecords }; }, [addressInfos, labelRecords]);
+  useEffect(() => {
+    if (!receiveKey || !receiveId) return;
+    return registerReceiveWallet(receiveId, receiveWalletRefresh({
+      query: spend.query, scriptType: spend.scriptType, network, config, gapLimit: gapLimit ?? null, current: () => viewData.current,
+    }));
+  }, [receiveKey, receiveId, spend, network, config, gapLimit]);
+  // The pill asks to open a receive session of this wallet: its screen opens here
+  const { receives } = usePayjoinSessions();
+  const openRequest = useSyncExternalStore(receiveOpenRequest.subscribe, receiveOpenRequest.get, () => null);
+  const requested = openRequest ? receives.find(v => v.lock.id === openRequest && v.lock.walletId === receiveId && v.lock.network === network) : undefined;
+  /** The request already acted on (until the signal clears): a render adjusts state once per request */
+  const [handled, setHandled] = useState<string | null>(null);
+  if (requested && handled !== requested.lock.id) {
+    setHandled(requested.lock.id);
+    setReceiving({ address: requested.lock.address });
+  } else if (!openRequest && handled !== null) {
+    setHandled(null);
+  }
+  useEffect(() => { if (requested) receiveOpenRequest.set(null); }, [requested]);
   /** A label typed on the Receive screen: the address's record, added or relabeled */
   const labelAddress = (ref: string, label: string) => onLabelsChange(labelRecords.some(r => r.type === "addr" && r.ref === ref)
     ? labelRecords.map(r => (r.type === "addr" && r.ref === ref ? { ...r, label } : r))
@@ -151,7 +178,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
             <SavedScanBar saved={saved ?? null} saveError={saveError ?? null} onFullRescan={onFullRescan} onForget={onForget} />
           )}
           {receiveKey && (
-            <button type="button" onClick={() => setReceiving(true)} data-testid="receive-open"
+            <button type="button" onClick={() => setReceiving({})} data-testid="receive-open"
               className="inline-flex items-center gap-1.5 min-h-[44px] px-2 -mx-2 rounded-md text-[13px] text-muted hover:text-foreground hover:bg-surface-2 transition-colors cursor-pointer">
               <QrCode size={13} aria-hidden="true" />
               {t("wallet.receive.open", { defaultValue: "Receive" })}
@@ -162,10 +189,15 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
           )}
         </div>
       </div>
-      {receiving && receiveKey && (
+      {receiving && receiveKey && receiveId && (
         <Suspense fallback={null}>
-          <ReceiveScreen walletId={walletId(receiveKey)} network={network} walletKey={receiveKey} infos={addressInfos}
-            onLabel={labelAddress} onClose={() => setReceiving(false)} />
+          <ReceiveScreen key={receiving.address ?? "new"} walletId={receiveId} network={network} walletKey={receiveKey} infos={addressInfos}
+            address={receiving.address} onLabel={labelAddress} onClose={() => setReceiving(false)}
+            payjoinSlot={IS_NATIVE ? ({ address, amount, hidePlain }) => (
+              <Suspense fallback={null}>
+                <ReceivePayjoin walletId={receiveId} network={network} address={address} amount={amount} hidePlain={hidePlain} />
+              </Suspense>
+            ) : undefined} />
         </Suspense>
       )}
       {IS_NATIVE && saved && snapshotKey && query && (

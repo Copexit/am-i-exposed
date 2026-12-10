@@ -579,10 +579,11 @@ export const SECURE_LOCAL_KEYS: readonly string[] = ["bookmarks", "recent-scans"
 /** "1" once a Payjoin session was created on this device: only then are its records opened at start-up. Reveals Payjoin use, so encrypted in the apps. */
 export const PAYJOIN_USED_KEY = "ami-payjoin-used";
 /**
- * Key prefixes kept there too: `ami-signer-<walletId>` (which device signs a wallet, src/lib/payjoin/signer.ts)
- * and `ami-fingerprint-<hash>` (a bare xpub's master fingerprint, src/lib/wallet/fingerprint-memory.ts).
+ * Key prefixes kept there too: `ami-signer-<walletId>` (which device signs a wallet, src/lib/payjoin/signer.ts),
+ * `ami-fingerprint-<hash>` (a bare xpub's master fingerprint, src/lib/wallet/fingerprint-memory.ts)
+ * and `ami-payjoin-receive-<walletId>` (the Payjoin receive consent, src/lib/payjoin/receive/consent.ts).
  */
-export const SECURE_LOCAL_PREFIXES: readonly string[] = ["ami-signer-", "ami-fingerprint-"];
+export const SECURE_LOCAL_PREFIXES: readonly string[] = ["ami-signer-", "ami-fingerprint-", "ami-payjoin-receive-"];
 /** "1" while the app lock is on (native). The key protection itself lives in Rust / the Android Keystore. */
 export const APP_LOCK_KEY = "ami-app-lock";
 
