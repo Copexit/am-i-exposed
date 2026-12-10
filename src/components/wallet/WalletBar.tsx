@@ -8,7 +8,7 @@ import type { SavedStatus } from "@/hooks/useWalletAnalysis";
 import type { Grade } from "@/lib/types";
 import { GRADE_COLORS } from "@/lib/constants";
 import { fmtN } from "@/lib/format";
-import { SheetPanel } from "@/components/native/SheetPanel";
+import { SheetDialog } from "@/components/native/SheetPanel";
 import { useModal } from "@/components/native/top-modal";
 import { ConnectionChip, ConnectionStep } from "@/components/connect/ConnectionStep";
 import { Chip } from "@/components/flows/FlowUi";
@@ -136,36 +136,26 @@ function ConnectionSheet({ onClose }: { onClose: () => void }) {
   useModal(ref, true, close);
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-background/80 backdrop-blur-sm sm:p-4 native-safe-top"
-      onClick={(e) => { if (e.target === e.currentTarget) close(); }}
-    >
-      <SheetPanel
-        ref={ref}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onDismiss={onClose}
-        closeRef={closeRef}
-        header={
-          <div className="flex items-center gap-2 px-5 sm:px-6 pt-1 sm:pt-4 pb-3">
-            <h2 id={titleId} className="flex-1 text-[20px] font-semibold text-foreground text-balance">
-              {t("connect.connection.title", { defaultValue: "Who sees this wallet" })}
-            </h2>
-            <button type="button" onClick={close} aria-label={t("common.close", { defaultValue: "Close" })}
-              className="shrink-0 -mr-2 h-11 w-11 flex items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none">
-              <X size={20} aria-hidden="true" />
-            </button>
-          </div>
-        }
-        className="glass w-full sm:max-w-[560px] max-h-[calc(100svh-24px)] flex flex-col rounded-t-2xl sm:rounded-2xl border border-card-border shadow-lg"
-      >
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-5">
-          <ConnectionStep readOnly />
+    <SheetDialog
+      panelRef={ref}
+      titleId={titleId}
+      onBackdrop={close}
+      onDismiss={onClose}
+      closeRef={closeRef}
+      header={
+        <div className="flex items-center gap-2 px-5 sm:px-6 pt-1 sm:pt-4 pb-3">
+          <h2 id={titleId} className="flex-1 text-[20px] font-semibold text-foreground text-balance">
+            {t("connect.connection.title", { defaultValue: "Who sees this wallet" })}
+          </h2>
+          <button type="button" onClick={close} aria-label={t("common.close", { defaultValue: "Close" })}
+            className="shrink-0 -mr-2 h-11 w-11 flex items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none">
+            <X size={20} aria-hidden="true" />
+          </button>
         </div>
-      </SheetPanel>
-    </div>,
+      }
+    >
+      <ConnectionStep readOnly />
+    </SheetDialog>,
     document.body,
   );
 }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Trans, useTranslation } from "react-i18next";
 import { FileUp } from "lucide-react";
 import { QrScanBody } from "@/components/QrScanner";
-import { readInputFile, InputFileError } from "@/lib/input/file";
+import { readFileTo } from "@/components/InputExtras";
 import { toWalletPayload, type WalletPayloadResult } from "@/lib/connect/payload";
 import type { DeviceSpec, ImportVia } from "@/lib/connect/devices";
 import type { ConnectError } from "@/lib/connect/state";
@@ -53,16 +53,10 @@ export function ImportStep({ spec, method, error, onMethod, onImported, onFileEr
     onImported(result);
   };
 
-  const readFile = async (file: File | undefined) => {
-    if (!file) return;
-    try {
-      submit(await readInputFile(file));
-    } catch (err) {
-      const reason = err instanceof InputFileError ? err.reason : "unreadable";
-      if (reason === "multisig") onImported({ kind: "multisig" });
-      else onFileError(reason === "too-large" ? "file-too-large" : "file-unreadable");
-    }
-  };
+  const readFile = (file: File | undefined) => readFileTo(file, submit, (reason) => {
+    if (reason === "multisig") onImported({ kind: "multisig" });
+    else onFileError(reason === "too-large" ? "file-too-large" : "file-unreadable");
+  });
 
   const label = (v: ImportVia) => {
     switch (v) {

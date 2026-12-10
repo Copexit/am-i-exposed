@@ -4,7 +4,7 @@ import { useEffect, useId, useReducer, useRef, useState, type JSX } from "react"
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, X } from "lucide-react";
-import { SheetPanel } from "@/components/native/SheetPanel";
+import { SheetDialog } from "@/components/native/SheetPanel";
 import { useModal } from "@/components/native/top-modal";
 import { useNetwork } from "@/context/NetworkContext";
 import { deviceById, type DeviceSpec } from "@/lib/connect/devices";
@@ -202,102 +202,92 @@ export function ConnectWalletSheet({ initialDevice, onClose, onFinish, onCancelS
   const iconBtn = "shrink-0 h-11 w-11 flex items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none";
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-background/80 backdrop-blur-sm sm:p-4 native-safe-top"
-      onClick={(e) => { if (e.target === e.currentTarget) close(); }}
+    <SheetDialog
+      panelRef={ref}
+      titleId={titleId}
+      onBackdrop={close}
+      onDismiss={dismissed}
+      closeRef={closeRef}
+      header={
+        <div className="px-5 sm:px-6 pt-1 sm:pt-4 pb-3">
+          <div className="flex items-center gap-1 -mx-2">
+            {canGoBack && (
+              <button type="button" onClick={() => dispatch({ type: "back" })} aria-label={t("connect.back", { defaultValue: "Back" })} className={iconBtn}>
+                <ArrowLeft size={20} aria-hidden="true" />
+              </button>
+            )}
+            <span className={`flex-1 font-mono text-[11px] text-muted ${canGoBack ? "" : "pl-2"}`}>
+              {t("connect.stepOf", { n: s.step, total: TOTAL_STEPS, defaultValue: "Step {{n}} of {{total}}" })}
+            </span>
+            <button type="button" onClick={close} aria-label={t("common.close", { defaultValue: "Close" })} className={iconBtn}>
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
+          <h2 id={titleId} className="text-[20px] font-semibold text-foreground text-balance">{title}</h2>
+          {s.step === 1 && (
+            <p className="mt-1 text-sm text-muted">{t("connect.subtitle", { defaultValue: "Watch-only: keys stay on the device." })}</p>
+          )}
+        </div>
+      }
     >
-      <SheetPanel
-        ref={ref}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onDismiss={dismissed}
-        closeRef={closeRef}
-        header={
-          <div className="px-5 sm:px-6 pt-1 sm:pt-4 pb-3">
-            <div className="flex items-center gap-1 -mx-2">
-              {canGoBack && (
-                <button type="button" onClick={() => dispatch({ type: "back" })} aria-label={t("connect.back", { defaultValue: "Back" })} className={iconBtn}>
-                  <ArrowLeft size={20} aria-hidden="true" />
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={s.step}
+          initial={{ opacity: 0, x: 12 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -12 }}
+          transition={{ duration: 0.18, ease: "easeOut" }}
+        >
+          {s.step === 6 ? (
+            <div className="space-y-4">
+              <SyncStep wallet={wallet} chains={s.parsed?.singleChain === undefined ? 2 : 1} />
+              {saveProblem === "locked" && (
+                <>
+                  <p role="alert" className="text-[13px] text-severity-high">
+                    {t("connect.sync.locked", { defaultValue: "The wallet lock was locked during the scan. Unlock it to save this wallet." })}
+                  </p>
+                  <UnlockWalletsPrompt onUnlocked={retrySave} onCancel={close} />
+                </>
+              )}
+              {saveProblem === "failed" && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p role="alert" className="text-[13px] text-severity-critical">
+                    {t("walletLock.failed", { defaultValue: "The wallet lock could not be updated. Browser storage may be full." })}
+                  </p>
+                  <button type="button" onClick={retrySave}
+                    className="min-h-[44px] px-4 rounded-lg border border-hairline-strong text-sm text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none">
+                    {t("connect.sync.retry", { defaultValue: "Try again" })}
+                  </button>
+                </div>
+              )}
+              {/* Not while the bookmark is written (complete, no problem); the unlock prompt has its own Cancel */}
+              {((wallet.phase !== "complete" && wallet.phase !== "error") || saveProblem === "failed") && (
+                <button type="button" onClick={cancelSync}
+                  className="min-h-[44px] px-4 rounded-lg border border-hairline-strong text-sm text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none">
+                  {t("common.cancel", { defaultValue: "Cancel" })}
                 </button>
               )}
-              <span className={`flex-1 font-mono text-[11px] text-muted ${canGoBack ? "" : "pl-2"}`}>
-                {t("connect.stepOf", { n: s.step, total: TOTAL_STEPS, defaultValue: "Step {{n}} of {{total}}" })}
-              </span>
-              <button type="button" onClick={close} aria-label={t("common.close", { defaultValue: "Close" })} className={iconBtn}>
-                <X size={20} aria-hidden="true" />
-              </button>
             </div>
-            <h2 id={titleId} className="text-[20px] font-semibold text-foreground text-balance">{title}</h2>
-            {s.step === 1 && (
-              <p className="mt-1 text-sm text-muted">{t("connect.subtitle", { defaultValue: "Watch-only: keys stay on the device." })}</p>
-            )}
-          </div>
-        }
-        className="glass w-full sm:max-w-[560px] max-h-[calc(100svh-24px)] flex flex-col rounded-t-2xl sm:rounded-2xl border border-card-border shadow-lg"
-      >
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 pb-5">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={s.step}
-              initial={{ opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.18, ease: "easeOut" }}
-            >
-              {s.step === 6 ? (
-                <div className="space-y-4">
-                  <SyncStep wallet={wallet} chains={s.parsed?.singleChain === undefined ? 2 : 1} />
-                  {saveProblem === "locked" && (
-                    <>
-                      <p role="alert" className="text-[13px] text-severity-high">
-                        {t("connect.sync.locked", { defaultValue: "The wallet lock was locked during the scan. Unlock it to save this wallet." })}
-                      </p>
-                      <UnlockWalletsPrompt onUnlocked={retrySave} onCancel={close} />
-                    </>
-                  )}
-                  {saveProblem === "failed" && (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p role="alert" className="text-[13px] text-severity-critical">
-                        {t("walletLock.failed", { defaultValue: "The wallet lock could not be updated. Browser storage may be full." })}
-                      </p>
-                      <button type="button" onClick={retrySave}
-                        className="min-h-[44px] px-4 rounded-lg border border-hairline-strong text-sm text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none">
-                        {t("connect.sync.retry", { defaultValue: "Try again" })}
-                      </button>
-                    </div>
-                  )}
-                  {/* Not while the bookmark is written (complete, no problem); the unlock prompt has its own Cancel */}
-                  {((wallet.phase !== "complete" && wallet.phase !== "error") || saveProblem === "failed") && (
-                    <button type="button" onClick={cancelSync}
-                      className="min-h-[44px] px-4 rounded-lg border border-hairline-strong text-sm text-foreground hover:bg-surface-inset cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none">
-                      {t("common.cancel", { defaultValue: "Cancel" })}
-                    </button>
-                  )}
-                </div>
-              ) : s.step === 5 ? (
-                <StorageStep onSubmit={storageChosen} />
-              ) : s.step === 4 ? (
-                <ConnectionStep onContinue={connectionOk} />
-              ) : s.step === 3 ? (
-                <ConfirmStep state={s} appNetwork={network} onConfirm={confirm} onBack={() => dispatch({ type: "back" })} />
-              ) : s.step > 3 ? null : spec ? (
-                <ImportStep
-                  spec={spec}
-                  method={s.method}
-                  error={s.error}
-                  onMethod={(via) => dispatch({ type: "method", via })}
-                  onImported={imported}
-                  onFileError={(error) => dispatch({ type: "fileError", error })}
-                />
-              ) : (
-                <DeviceGrid onPick={(id) => dispatch({ type: "device", id })} />
-              )}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </SheetPanel>
-    </div>
+          ) : s.step === 5 ? (
+            <StorageStep onSubmit={storageChosen} />
+          ) : s.step === 4 ? (
+            <ConnectionStep onContinue={connectionOk} />
+          ) : s.step === 3 ? (
+            <ConfirmStep state={s} appNetwork={network} onConfirm={confirm} onBack={() => dispatch({ type: "back" })} />
+          ) : s.step > 3 ? null : spec ? (
+            <ImportStep
+              spec={spec}
+              method={s.method}
+              error={s.error}
+              onMethod={(via) => dispatch({ type: "method", via })}
+              onImported={imported}
+              onFileError={(error) => dispatch({ type: "fileError", error })}
+            />
+          ) : (
+            <DeviceGrid onPick={(id) => dispatch({ type: "device", id })} />
+          )}
+        </motion.div>
+      </AnimatePresence>
+    </SheetDialog>
   );
 }
