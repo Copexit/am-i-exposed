@@ -57,6 +57,8 @@ describe("UpdateBanner", () => {
   it("shows the offered version, and its button installs the APK as the Settings entry does", async () => {
     await mount();
     expect(await screen.findByText("Version 0.46.0 is available")).toBeTruthy();
+    // Before the first install, as in Settings
+    expect(screen.getByText(/The first time, Android asks to allow installs from am-i.exposed/)).toBeTruthy();
     fireEvent.click(screen.getByTestId("update-banner-apply"));
     await waitFor(() => expect(native.installAndroidUpdate).toHaveBeenCalledTimes(1));
     expect(native.downloadAndroidUpdate).toHaveBeenCalledWith(`${DL}/${APK}`, SHA, expect.any(Function));

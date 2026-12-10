@@ -211,8 +211,12 @@ export function UpdateBanner() {
       <UpdateDot className="shrink-0" />
       <div className="flex-1 min-w-[12rem] space-y-1">
         <p className="font-medium text-foreground">{t("native.updates.available", { version, defaultValue: "Version {{version}} is available" })}</p>
-        {s.route === "android" && s.phase === "permission" && (
-          <p className="text-muted">{t("native.updates.permissionNow", { defaultValue: "Allow installs from am-i.exposed in the screen that opened, then come back and tap Install." })}</p>
+        {s.route === "android" && (
+          <p className="text-muted">
+            {s.phase === "permission"
+              ? t("native.updates.permissionNow", { defaultValue: "Allow installs from am-i.exposed in the screen that opened, then come back and tap Install." })
+              : t("native.updates.permissionFirst", { defaultValue: "The first time, Android asks to allow installs from am-i.exposed. Android installs the update only if it is signed with the same key as this app." })}
+          </p>
         )}
         {s.phase === "error" && (
           <p role="alert" className="text-severity-high">{t("native.updates.failed", { defaultValue: "The update could not be completed. The current version keeps running." })}</p>
@@ -339,7 +343,7 @@ export function UpdatesSetting() {
             type="button"
             onClick={() => void applyUpdate()}
             disabled={s.phase === "working"}
-            className="inline-flex items-center gap-2 rounded-lg px-4 min-h-[44px] text-sm font-semibold bg-bitcoin text-black hover:bg-bitcoin/90 disabled:opacity-70"
+            className="inline-flex items-center gap-2 rounded-lg px-4 min-h-[44px] text-sm font-semibold bg-bitcoin text-black hover:bg-bitcoin-hover disabled:opacity-70"
           >
             {s.phase === "working" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
             {label}

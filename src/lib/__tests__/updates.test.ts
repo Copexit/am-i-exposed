@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { CHECK_INTERVAL_MS, RESUME_CHECK_MS, startUpdateChecks, hashFromSums, isNewer, isStoreInstaller, parseLatestJson, scanActivity, updateRoute, type LatestRelease } from "../updates";
+import { CHECK_INTERVAL_MS, RESUME_ATTEMPT_MS, RESUME_CHECK_MS, RETRY_BACKOFF_MS, startUpdateChecks, hashFromSums, isNewer, isStoreInstaller, parseLatestJson, scanActivity, updateRoute, type LatestRelease } from "../updates";
 
 const DL = "https://github.com/Copexit/am-i-exposed/releases/download/v0.44.0";
 const HASH = "a".repeat(64);
@@ -174,19 +174,64 @@ describe("startUpdateChecks", () => {
     expect(check).toHaveBeenCalledTimes(2);
   });
 
-  it("retries on the next resume when a check got no answer (offline, proxy not ready)", async () => {
+  it("retries a check without an answer after 1, 5 and 15 min while visible, then leaves it to a resume", async () => {
     vi.useFakeTimers();
     const { doc, hide, show } = fakeDoc();
     const check = vi.fn(async () => false);
     startUpdateChecks(check, doc);
     await flush();
-    hide(); await vi.advanceTimersByTimeAsync(60_000); show(); await flush();
+    expect(check).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(RETRY_BACKOFF_MS[0] - 1);
+    expect(check).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(check).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(RETRY_BACKOFF_MS[1]);
+    expect(check).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(RETRY_BACKOFF_MS[2]);
+    expect(check).toHaveBeenCalledTimes(4);
+    // Backoff used up: nothing more until a resume
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(check).toHaveBeenCalledTimes(4);
+    hide(); show(); await flush();
+    expect(check).toHaveBeenCalledTimes(5);
+    // An answer ends the retries and starts the 6 h window
     check.mockResolvedValue(true);
-    hide(); show(); await flush();
-    expect(check).toHaveBeenCalledTimes(3);
-    hide(); show(); await flush();
-    expect(check).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(RETRY_BACKOFF_MS[0]);
+    expect(check).toHaveBeenCalledTimes(6);
+    hide(); await vi.advanceTimersByTimeAsync(RESUME_ATTEMPT_MS); show(); await flush();
+    expect(check).toHaveBeenCalledTimes(6);
+  });
+
+  it("a resume within 5 min of the last attempt does not check, even without an answer", async () => {
+    vi.useFakeTimers();
+    const { doc, hide, show } = fakeDoc();
+    const check = vi.fn(async () => false);
+    startUpdateChecks(check, doc);
+    await flush();
+    hide(); await vi.advanceTimersByTimeAsync(RESUME_ATTEMPT_MS - 1000); show(); await flush();
+    expect(check).toHaveBeenCalledTimes(1);
+    hide(); await vi.advanceTimersByTimeAsync(1000); show(); await flush();
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it("going hidden or stopping cancels a pending retry", async () => {
+    vi.useFakeTimers();
+    const { doc, hide } = fakeDoc();
+    const check = vi.fn(async () => false);
+    const stop = startUpdateChecks(check, doc);
+    await flush();
+    hide();
+    await vi.advanceTimersByTimeAsync(RETRY_BACKOFF_MS[0] * 2);
+    expect(check).toHaveBeenCalledTimes(1);
+
+    const { doc: doc2 } = fakeDoc();
+    const check2 = vi.fn(async () => false);
+    const stop2 = startUpdateChecks(check2, doc2);
+    await flush();
+    stop2();
+    await vi.advanceTimersByTimeAsync(RETRY_BACKOFF_MS[0] * 2);
+    expect(check2).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it("checks every 24 h while the app stays open, and never twice at once", async () => {
