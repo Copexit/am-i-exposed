@@ -55,13 +55,25 @@ describe("Read from device (USB)", () => {
     expect(onFingerprint).not.toHaveBeenCalled();
   });
 
-  it("without a known account path, fills the fingerprint without the xpub check", async () => {
+  it("is disabled without a path", async () => {
     device("unused");
+    const ReadFromDevice = await load();
+    render(<ReadFromDevice onFingerprint={vi.fn()} walletKey={KEY} accountPath={null} />);
+    expect((screen.getByTestId("create-tx-fingerprint-device") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Enter the account path first")).toBeTruthy();
+  });
+
+  it("changing the path clears the device-filled fingerprint", async () => {
+    device(KEY.hdKey.publicExtendedKey);
     const onFingerprint = vi.fn();
     const ReadFromDevice = await load();
-    render(<ReadFromDevice onFingerprint={onFingerprint} walletKey={KEY} accountPath={null} />);
+    const ui = (fp: string, path: string) => <ReadFromDevice onFingerprint={onFingerprint} fingerprint={fp} walletKey={KEY} accountPath={path} />;
+    const { rerender } = render(ui("", "m/84'/1'/0'"));
     fireEvent.click(screen.getByTestId("create-tx-fingerprint-device"));
     await waitFor(() => expect(onFingerprint).toHaveBeenCalledWith("aabbccdd"));
-    expect(invoke).not.toHaveBeenCalledWith("hw_xpub", expect.anything());
+    rerender(ui("aabbccdd", "m/84'/1'/0'"));
+    expect(onFingerprint).toHaveBeenCalledTimes(1);
+    rerender(ui("aabbccdd", "m/84'/1'/1'"));
+    await waitFor(() => expect(onFingerprint).toHaveBeenLastCalledWith(""));
   });
 });

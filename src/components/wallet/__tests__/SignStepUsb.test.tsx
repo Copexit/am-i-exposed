@@ -160,22 +160,53 @@ describe("SignStep Device (USB) tab", () => {
     expect((await screen.findByTestId("usb-error")).textContent).toBe("This device cannot sign for this wallet's account path.");
   });
 
-  it("a BitBox02 pairing code is shown while the device is opened", async () => {
+  it("a BitBox02 is not read on mount; its pairing code is shown while Sign reads and checks it", async () => {
     let answer: (fp: string) => void = () => {};
     invoke.mockImplementation(async (cmd: string) => {
       if (cmd === "hw_list") return [{ id: "hid:03eb:2403:z", kind: "bitbox02", model: "bitbox02", label: "BitBox02", needsUnlock: false }];
       if (cmd === "hw_fingerprint") return new Promise<string>(r => { answer = r; });
+      if (cmd === "hw_sign_psbt") return "c2lnbmVk";
       throw new Error(cmd);
     });
     const SignStep = await load(true);
     render(<SignStep {...base} />);
+    await screen.findByTestId("usb-device");
+    expect(invoke).not.toHaveBeenCalledWith("hw_fingerprint", expect.anything());
+    fireEvent.click(screen.getByTestId("usb-sign"));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("hw_fingerprint", expect.anything()));
     await waitFor(() => expect(pairingHandler).not.toBeNull());
     act(() => pairingHandler!({ payload: "1234 5678" }));
     expect((await screen.findByTestId("usb-pairing")).textContent).toContain("1234 5678");
     act(() => answer("aabbccdd"));
-    expect((await screen.findByTestId("usb-fingerprint")).textContent).toBe("aabbccdd");
-    expect(screen.queryByTestId("usb-pairing")).toBeNull();
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("hw_sign_psbt", expect.objectContaining({ fingerprint: "aabbccdd" })));
+  });
+
+  it("a BitBox02 holding another wallet is refused after the read on Sign, before signing", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "hw_list") return [{ id: "hid:03eb:2403:z", kind: "bitbox02", model: "bitbox02", label: "BitBox02", needsUnlock: false }];
+      if (cmd === "hw_fingerprint") return "11223344";
+      throw new Error(cmd);
+    });
+    const SignStep = await load(true);
+    render(<SignStep {...base} />);
+    await screen.findByTestId("usb-device");
+    fireEvent.click(screen.getByTestId("usb-sign"));
+    expect((await screen.findByTestId("usb-mismatch")).textContent).toContain("11223344");
+    expect(invoke).not.toHaveBeenCalledWith("hw_sign_psbt", expect.anything());
+  });
+
+  it("a signature the custom check refuses shows the mismatch and does not continue", async () => {
+    device("aabbccdd");
+    const onSigned = vi.fn();
+    const check = vi.fn(() => ({ ok: false as const, diffs: ["Different outputs"] }));
+    const SignStep = await load(true);
+    render(<SignStep {...base} onSigned={onSigned} check={check} />);
+    await screen.findByTestId("usb-fingerprint");
+    fireEvent.click(screen.getByTestId("usb-sign"));
+    expect(await screen.findByTestId("psbt-mismatch")).toBeTruthy();
+    expect(check).toHaveBeenCalledWith("c2lnbmVk");
+    expect(screen.queryByTestId("psbt-continue")).toBeNull();
+    expect(onSigned).not.toHaveBeenCalled();
   });
 
   it("a device swapped since the check is refused by the signer with mismatch", async () => {

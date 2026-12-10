@@ -64,7 +64,9 @@ export function UsbPanel({ psbt, network, payjoin, onSending, onSigned }: {
   const onList = useCallback((list: HwDevice[]) => {
     setDevices(list); setBusy(null);
     const first = list[0];
-    if (list.length === 1 && first) void readFp(first.id); else setId(null);
+    // A BitBox02 pairs on every read: its fingerprint is read on Sign instead
+    if (list.length === 1 && first?.kind === "bitbox02") { setId(first.id); setFp(null); }
+    else if (list.length === 1 && first) void readFp(first.id); else setId(null);
   }, [readFp]);
   const onListError = useCallback((e: unknown) => { const code = codeOf(e);
     setError(code); setBusy(null);
@@ -80,10 +82,18 @@ export function UsbPanel({ psbt, network, payjoin, onSending, onSigned }: {
   const mismatch = fp !== null && expected.length > 0 && !expected.includes(fp);
 
   async function sign() {
-    if (!device || !fp) return;
+    if (!device) return;
     setBusy("sign"); setError(null); setPairing(null);
-    onSending();
-    try { onSigned(await hwSignPsbt(device.id, toBase64(psbt), network, fp)); } catch (e) { setError(codeOf(e)); } finally { setBusy(null); }
+    try {
+      let f = fp;
+      if (!f) {
+        f = await hwFingerprint(device.id, network);
+        setFp(f);
+        if (expected.length > 0 && !expected.includes(f)) return;
+      }
+      onSending();
+      onSigned(await hwSignPsbt(device.id, toBase64(psbt), network, f));
+    } catch (e) { setError(codeOf(e)); } finally { setBusy(null); }
   }
 
   return (
@@ -141,7 +151,7 @@ export function UsbPanel({ psbt, network, payjoin, onSending, onSigned }: {
       {error && <p role="alert" data-testid="usb-error" className="text-[13px] text-severity-critical">{hwErrorText(error, t)}</p>}
 
       {device && (
-        <button type="button" data-testid="usb-sign" onClick={() => void sign()} disabled={busy !== null || !fp || mismatch || !!blocked}
+        <button type="button" data-testid="usb-sign" onClick={() => void sign()} disabled={busy !== null || (!fp && device.kind !== "bitbox02") || mismatch || !!blocked}
           className="h-11 px-5 rounded-lg bg-bitcoin/90 hover:bg-bitcoin text-black font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-default">
           {busy === "sign" ? t("wallet.psbt.usb.confirm", { defaultValue: "Confirm on your device..." }) : t("wallet.psbt.usb.sign", { defaultValue: "Sign on device" })}
         </button>

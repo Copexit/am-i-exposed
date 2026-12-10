@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createApiClient } from "@/lib/api/client";
 import { bookmarkFingerprint, setBookmarkFingerprint } from "@/hooks/useBookmarks";
@@ -131,7 +131,7 @@ export function KeyOriginFields({ o }: { o: ReturnType<typeof useKeyOrigin> }) {
           <input id="create-tx-fingerprint" value={o.fingerprint} onChange={e => o.setFingerprint(e.target.value.trim())} maxLength={8} spellCheck={false} autoComplete="off" placeholder="a1b2c3d4" data-testid="create-tx-fingerprint"
             aria-required="true" aria-invalid={fpBad} aria-describedby="create-tx-fingerprint-hint"
             className={`w-full h-10 bg-surface-inset border rounded-lg px-3 font-mono text-sm text-foreground focus:border-bitcoin/50 focus-visible:outline-none ${fpBad ? "border-severity-critical" : "border-card-border"}`} />
-          {IS_NATIVE && !IS_MOBILE_APP && <ReadFromDevice onFingerprint={o.setFingerprint} walletKey={o.key} accountPath={o.pathOk ? o.accountPath : null} />}
+          {IS_NATIVE && !IS_MOBILE_APP && <ReadFromDevice onFingerprint={o.setFingerprint} fingerprint={o.fingerprint} walletKey={o.key} accountPath={o.pathOk ? o.accountPath : null} />}
           {/* Says why Create stays disabled; empty is a hint, a wrong value an error */}
           <span id="create-tx-fingerprint-hint" className={`block text-[12px] ${fpBad ? "text-severity-critical" : "text-muted"}`}>
             {!o.fpOk && t("wallet.psbt.err.no-fingerprint", { defaultValue: ERR_EN["no-fingerprint"] })}
@@ -166,21 +166,32 @@ export function KeyOriginFields({ o }: { o: ReturnType<typeof useKeyOrigin> }) {
  * Desktop app: fills the master fingerprint from the one connected USB hardware wallet.
  * With a known account path, the device's xpub there must be the wallet's, or nothing is filled.
  */
-export function ReadFromDevice({ onFingerprint, walletKey, accountPath }: { onFingerprint: (fp: string) => void; walletKey: WalletKey | null; accountPath: string | null }) {
+export function ReadFromDevice({ onFingerprint, fingerprint, walletKey, accountPath }: { onFingerprint: (fp: string) => void; fingerprint?: string; walletKey: WalletKey | null; accountPath: string | null }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What the device filled and the path its xpub check passed for */
+  const filled = useRef<{ fp: string; path: string } | null>(null);
+  // The check no longer covers a fingerprint filled for another path
+  useEffect(() => {
+    const f = filled.current;
+    if (f && accountPath !== f.path) {
+      if (fingerprint === f.fp) onFingerprint("");
+      filled.current = null;
+    }
+  }, [accountPath, fingerprint, onFingerprint]);
   async function read() {
     setBusy(true); setError(null);
     try {
       const list = await hwList();
       const only = list.length === 1 ? list[0] : undefined;
       if (only && walletKey) {
+        // The device API knows mainnet and testnet4 only: testnet and signet use testnet4's coin type
         const network = walletKey.network === "mainnet" ? "mainnet" : "testnet4";
         const fp = await hwFingerprint(only.id, network);
         if (accountPath && !sameXpub(await hwXpub(only.id, accountPath, network), walletKey.hdKey)) {
           setError(t("wallet.psbt.usb.otherWallet", { defaultValue: "This device holds a different wallet." }));
-        } else onFingerprint(fp);
+        } else { onFingerprint(fp); filled.current = accountPath ? { fp, path: accountPath } : null; }
       } else if (only) setError(hwErrorText("unsupported", t));
       else setError(list.length === 0
         ? t("wallet.psbt.usb.none", { defaultValue: "No hardware wallet found." })
@@ -191,10 +202,11 @@ export function ReadFromDevice({ onFingerprint, walletKey, accountPath }: { onFi
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" data-testid="create-tx-fingerprint-device" onClick={() => void read()} disabled={busy}
+      <button type="button" data-testid="create-tx-fingerprint-device" onClick={() => void read()} disabled={busy || !accountPath}
         className="h-9 px-3 rounded-md border border-hairline-strong text-[13px] text-foreground hover:border-bitcoin/50 cursor-pointer disabled:opacity-50 disabled:cursor-default">
         {busy ? t("wallet.psbt.usb.reading", { defaultValue: "Reading the device..." }) : t("wallet.psbt.usb.readFp", { defaultValue: "Read from device (USB)" })}
       </button>
+      {!accountPath && <span className="text-[12px] text-muted">{t("wallet.psbt.usb.needPath", { defaultValue: "Enter the account path first" })}</span>}
       {error && <span role="alert" className="text-[12px] text-severity-critical">{error}</span>}
     </div>
   );
