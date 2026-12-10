@@ -7,7 +7,7 @@
  * when it comes back (checkReceiveSign). Only that checked copy (to_sign plus the own
  * input's final scripts) goes to the runner, which finalizes it in the engine.
  */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { INPUT_VB } from "@/lib/analysis/coin-selection";
@@ -71,7 +71,9 @@ async function prepare(input: ReceiveSignInput | null, lock: ReceiveLock, config
   const pre = preSignCheck(toSign, original, { outpoint: op, value: utxo.value }, sessionHex, ceiling);
   if (!pre.ok) return { status: "refused", reason: pre.reason };
 
-  const out = wallet.infos.find((i) => i.derived.address === lock.address && !i.derived.isChange);
+  // The index stored at start (past the scanned range too), else the scan's; neither (a session older than the field): no signing
+  const outIndex = lock.addressIndex ?? wallet.infos.find((i) => i.derived.address === lock.address && !i.derived.isChange)?.derived.index;
+  if (outIndex === undefined) return { status: "error", kind: "load" };
   const prevTxHex = new Map<string, string>();
   if (wallet.key.scriptType !== "p2tr") {
     try {
@@ -84,8 +86,7 @@ async function prepare(input: ReceiveSignInput | null, lock: ReceiveLock, config
   try {
     rebuilt = rebuildForReceive(
       toSign, wallet.key, { outpoint: op, chain: owner.derived.isChange ? 1 : 0, index: owner.derived.index, value: utxo.value },
-      // ponytail: a session address past the scanned range gets no derivation (index -1 never re-derives); the device then shows it as foreign
-      { address: lock.address, chain: 0, index: out?.derived.index ?? -1 }, prevTxHex,
+      { address: lock.address, chain: 0, index: outIndex }, prevTxHex,
     );
   } catch (e) {
     const m = e instanceof Error ? e.message : "";
@@ -119,6 +120,8 @@ export function ReceiveSign({ id }: { id: string }) {
   const compat = compatChosen || getSignerCompat(walletId);
   const [submit, setSubmit] = useState<"idle" | "busy" | "failed">("idle");
   const [stopFailed, setStopFailed] = useState(false);
+  /** A refused proposal ends the session once (the machine broadcasts the Original): never signed, never left waiting */
+  const stopped = useRef(false);
   const config = useMemo(() => (lock ? configFor(lock.network) : null), [configFor, lock?.network]); // eslint-disable-line react-hooks/exhaustive-deps -- the network of the session only
 
   useEffect(() => {
@@ -126,10 +129,16 @@ export function ReceiveSign({ id }: { id: string }) {
     let live = true;
     void receiveSignInput(id)
       .then((input) => prepare(input, lock, config), (): Prep => ({ status: "error", kind: "load" }))
-      .then((p) => { if (live) setPrep(p); });
+      .then((p) => {
+        if (p.status === "refused" && !stopped.current) {
+          stopped.current = true;
+          stopReceive(id).catch(() => setStopFailed(true));
+        }
+        if (live) setPrep(p);
+      });
     return () => { live = false; };
     // The lock's later writes (seen marks, updatedAt) do not change what is signed
-  }, [id, inSign, loaded, config, receiveSignInput, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, inSign, loaded, config, receiveSignInput, stopReceive, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = prep.status === "ok" ? prep : null;
   const copy = useMemo(() => (ready ? (compat ? compatibilityCopy(ready.rebuilt, ready.originalPsbtB64) : ready.rebuilt) : null), [ready, compat]);
@@ -146,7 +155,8 @@ export function ReceiveSign({ id }: { id: string }) {
   };
   const refused = () => { setSignerCompat(walletId); setCompatChosen(true); };
 
-  if (!lock || !inSign) return null;
+  // A refusal stays readable after its Stop moved the session on
+  if (!lock || (!inSign && prep.status !== "refused")) return null;
   const sats = t("common.sats", { defaultValue: "sats" });
   const countdown = left !== null && <SignWithin left={left} />;
 
@@ -155,8 +165,8 @@ export function ReceiveSign({ id }: { id: string }) {
       <div className="space-y-1">
         <h3 id={`${id}-sign-title`} className="text-[15px] font-medium text-foreground">{t("wallet.payjoin.receive.signTitle", { defaultValue: "Payment arriving" })}</h3>
         {ready && <p className="text-[13px] text-foreground num">{t("wallet.payjoin.receive.fromSender", { amount: fmtN(ready.payment), defaultValue: "{{amount}} sats from the sender" })}</p>}
-        <p className="text-[13px] text-severity-medium">{t("wallet.payjoin.receive.signNeeded", { defaultValue: "Signature needed." })}</p>
-        {!(ready && built) && countdown}
+        {inSign && <p className="text-[13px] text-severity-medium">{t("wallet.payjoin.receive.signNeeded", { defaultValue: "Signature needed." })}</p>}
+        {inSign && !(ready && built) && countdown}
       </div>
 
       {!loaded ? (
@@ -170,20 +180,23 @@ export function ReceiveSign({ id }: { id: string }) {
         </p>
       ) : prep.status === "refused" ? (
         <div role="alert" data-testid="pj-receive-refused" className="rounded-lg border border-severity-critical/40 bg-severity-critical/10 px-4 py-3 space-y-1.5 text-[13px]">
-          <p className="font-medium text-foreground">{t("wallet.payjoin.receive.refused", { defaultValue: "This Payjoin is not the payment that was checked. Do not sign it; receive without Payjoin." })}</p>
+          <p className="font-medium text-foreground">{t("wallet.payjoin.receive.refused", { defaultValue: "This Payjoin is not the payment that was checked, so it was not signed. The sender's normal payment is broadcast instead." })}</p>
           <p className="text-foreground">{t(`wallet.payjoin.receive.refusedWhy.${prep.reason}`, { defaultValue: REFUSED_EN[prep.reason] ?? REFUSED_EN.unreadable })}</p>
         </div>
       ) : prep.status === "error" || prep.status === "gone" ? (
         <div role="alert" data-testid="pj-receive-sign-error" className="space-y-2 text-[13px]">
           <p className="text-severity-high leading-relaxed">
             {prep.status === "error" && prep.kind === "origin"
-              ? t("wallet.payjoin.receive.signOrigin", { defaultValue: "The signer needs this wallet's master fingerprint. Enter it once in Create transaction, then try again." })
+              ? t("wallet.payjoin.receive.signOrigin", { defaultValue: "The signer needs this wallet's master fingerprint. Enter it once in Create transaction; this payment arrives without Payjoin." })
               : t("wallet.payjoin.receive.signLoadFailed", { defaultValue: "The transaction could not be prepared for the signer." })}
           </p>
-          <button type="button" data-testid="pj-receive-sign-retry" onClick={() => { setPrep({ status: "loading" }); setAttempt((n) => n + 1); }}
-            className="min-h-[44px] px-4 rounded-lg border border-card-border text-foreground hover:border-bitcoin/50 cursor-pointer">
-            {t("errors.try_again", { defaultValue: "Try again" })}
-          </button>
+          {/* A missing fingerprint is not fixed by retrying here */}
+          {!(prep.status === "error" && prep.kind === "origin") && (
+            <button type="button" data-testid="pj-receive-sign-retry" onClick={() => { setPrep({ status: "loading" }); setAttempt((n) => n + 1); }}
+              className="min-h-[44px] px-4 rounded-lg border border-card-border text-foreground hover:border-bitcoin/50 cursor-pointer">
+              {t("errors.try_again", { defaultValue: "Try again" })}
+            </button>
+          )}
         </div>
       ) : built && (
         <>
@@ -236,12 +249,12 @@ export function ReceiveSign({ id }: { id: string }) {
       )}
 
       {stopFailed && <p role="alert" className="text-[13px] text-severity-high">{t("wallet.payjoin.actFailed", { defaultValue: "This change could not be saved on this device. Try again." })}</p>}
-      <div className="flex justify-end">
+      {inSign && <div className="flex justify-end">
         <button type="button" data-testid="pj-receive-without" onClick={() => { setStopFailed(false); stopReceive(id).catch(() => setStopFailed(true)); }}
           className="min-h-[44px] px-4 rounded-lg border border-card-border text-[13px] text-foreground hover:border-severity-high/50 hover:text-severity-high transition-colors cursor-pointer">
           {t("wallet.payjoin.receive.withoutPayjoin", { defaultValue: "Receive without Payjoin" })}
         </button>
-      </div>
+      </div>}
     </section>
   );
 }

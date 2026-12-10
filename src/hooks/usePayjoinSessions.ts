@@ -54,7 +54,7 @@ export interface PayjoinSessionsValue {
    */
   chainCheck(id: string): Promise<ChainCheck>;
   /** Opens a receive session (runner startReceive) and starts its runner; rejects with the runner's reason. */
-  startReceive(p: { walletId: string; network: BitcoinNetwork; address: string; amount?: number }): Promise<string>;
+  startReceive(p: { walletId: string; network: BitcoinNetwork; address: string; amount?: number; addressIndex?: number }): Promise<string>;
   /** Stop from the UI: the machine decides, the runner (here or in the holder tab) acts at once. */
   stopReceive(id: string): Promise<void>;
   /** The checked signed copy for a receive in `sign` (runner submitSigned). */
@@ -74,7 +74,7 @@ export type ReceiveSignInput = {
   original: OriginalInfo;
   /** A fresh refresh of the loaded wallet; null when it failed or the wallet is not loaded */
   wallet: ReceiveWalletData | null;
-  /** The fee rate ceiling the coin was priced at (feeCeiling of today's fastest estimate) */
+  /** The fee rate ceiling the coin was contributed at (stored with the contribution; 50 when missing) */
   maxFeeRate: number;
 };
 
@@ -459,7 +459,7 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
       }
       throw new Error("payjoin-transition-contended");
     },
-    async startReceive(p: { walletId: string; network: BitcoinNetwork; address: string; amount?: number }): Promise<string> {
+    async startReceive(p: { walletId: string; network: BitcoinNetwork; address: string; amount?: number; addressIndex?: number }): Promise<string> {
       armed = true;
       const d = await getDeps();
       const [m, engine] = await Promise.all([rxRunnerMod(), d.loadReceiveEngine()]);
@@ -503,8 +503,9 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
         original = await engine.recvOriginal(id);
       }
       const { walletId, network } = rec.lock;
-      const [wallet, fastest] = await Promise.all([d.refreshWallet(walletId, network).catch(() => null), d.fastest(network).catch(() => null)]);
-      return { toSign, original, wallet, maxFeeRate: feeCeiling(fastest) };
+      const wallet = await d.refreshWallet(walletId, network).catch(() => null);
+      // The ceiling the coin was contributed at, not today's: a rate that fell since must not refuse a valid proposal
+      return { toSign, original, wallet, maxFeeRate: progress.maxFeeRate ?? feeCeiling(null) };
     },
     async markReceiveSeen(id: string): Promise<void> {
       const d = await getDeps();

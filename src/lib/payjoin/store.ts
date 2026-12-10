@@ -78,6 +78,8 @@ export interface ReceiveLock {           // no xpub, derivations or labels
   role: "receive"; id: string; network: BitcoinNetwork;
   walletId: string;               // psbt-builder reservation id, to find the wallet and its signer answer
   address: string; amount?: number;
+  /** The session address's external index (nextReceiveAddress), so the signer sees it as this wallet's even past the scanned range */
+  addressIndex?: number;
   directory: string; uri: string; mailboxHash: string;   // the URI is public (shown as QR); no secret in it
   state: "open" | "checking" | "contribute" | "sign" | "posting" | "posted" | "fallback" | "confirming"
        | "received-payjoin" | "received-plain" | "ended" | "expired";
@@ -98,6 +100,7 @@ export interface ReceiveProgress {       // protocol state
   id: string; events: string[]; engineVersion: string;
   seenAnswer?: boolean[];         // cached per session
   toSign?: string;                // engine output, without own derivations
+  maxFeeRate?: number;            // the fee rate ceiling the coin was contributed at (sat/vB): the sign screen's fee-share limit
 }
 
 const RECEIVE_STATES = [

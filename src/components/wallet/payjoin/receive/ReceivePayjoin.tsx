@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
 import { Check, Copy } from "lucide-react";
@@ -15,7 +15,9 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { SignerQuestion } from "../SignerQuestion";
 import { when } from "../ui";
 import { ReceiveConsent } from "./ReceiveConsent";
-import { ReceiveSign } from "./ReceiveSign";
+
+// The sign screen (and its PSBT code) loads only when a signature is needed
+const ReceiveSign = lazy(() => import("./ReceiveSign").then((m) => ({ default: m.ReceiveSign })));
 
 // Inlined per module: the bundler folds the env check (the website gets receiving in Phase 3)
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -25,6 +27,8 @@ export interface ReceivePayjoinProps {
   network: BitcoinNetwork;
   /** The address the Receive screen shows: the session pays to it */
   address: string;
+  /** Its external index (stored with the session: the signer needs the derivation even past the scanned range) */
+  addressIndex?: number;
   amount?: number;
   /** Hides the screen's plain QR while this shows the session's request in its place */
   hidePlain: (hidden: boolean) => void;
@@ -37,7 +41,7 @@ export function ReceivePayjoin(props: ReceivePayjoinProps) {
 
 type Problem = "cap" | "unreachable" | "addressGiven" | "blocked" | "stopFailed";
 
-function PayjoinOption({ walletId, network, address, amount, hidePlain }: ReceivePayjoinProps) {
+function PayjoinOption({ walletId, network, address, addressIndex, amount, hidePlain }: ReceivePayjoinProps) {
   const { t, i18n } = useTranslation();
   const id = useId();
   const { receives, startReceive, stopReceive, receiveGap } = usePayjoinSessions();
@@ -53,6 +57,9 @@ function PayjoinOption({ walletId, network, address, amount, hidePlain }: Receiv
   const live = running !== undefined;
   const active = live || (step === "starting" && !session);
   const sessionId = session?.lock.id;
+  // Once its sign screen showed, it stays mounted (a refusal's reason outlives the move to fallback; it renders nothing otherwise)
+  const [signFor, setSignFor] = useState<string | null>(null);
+  if (running?.screen === "sign" && signFor !== running.lock.id) setSignFor(running.lock.id);
 
   // Starting ends once the session shows (a record removed later must not bring "Connecting..." back)
   if (step === "starting" && session) setStep("off");
@@ -82,7 +89,7 @@ function PayjoinOption({ walletId, network, address, amount, hidePlain }: Receiv
     }
     setStep("starting");
     try {
-      await startReceive({ walletId, network, address, ...(amount !== undefined ? { amount } : {}) });
+      await startReceive({ walletId, network, address, ...(addressIndex !== undefined ? { addressIndex } : {}), ...(amount !== undefined ? { amount } : {}) });
       setStep("off");
     } catch (e) {
       setStep("off");
@@ -174,7 +181,7 @@ function PayjoinOption({ walletId, network, address, amount, hidePlain }: Receiv
           {t("wallet.payjoin.receive.connecting", { defaultValue: "Connecting to a Payjoin server..." })}
         </p>
       )}
-      {running && running.screen === "sign" && <ReceiveSign id={running.lock.id} />}
+      {sessionId !== undefined && signFor === sessionId && <Suspense fallback={null}><ReceiveSign id={sessionId} /></Suspense>}
       {running && running.screen !== "connecting" && running.screen !== "sign" && (
         <div className="space-y-3">
           <div className="flex justify-center">

@@ -362,6 +362,8 @@ describe("happy path", () => {
     const stored = RawPSBTV0.decode(Uint8Array.from(atob(r.progress!.toSign!), (x) => x.charCodeAt(0)));
     expect(stored.inputs[0]!.bip32Derivation).toBeUndefined();
     expect(stored.inputs).toHaveLength(2);
+    // The contribute-time ceiling (fastest 20), kept for the sign screen's fee-share check
+    expect(r.progress!.maxFeeRate).toBe(20);
     expect(broadcasts(h)).toEqual([]);
     expect(h.calls).not.toContain("recvClassify");
     backendClean(h);
@@ -638,9 +640,9 @@ describe("startReceive, stopReceive, receiveGap", () => {
     const h = harness((c) => (s = sim({}, c)).engine);
     const create = s!.engine.recvCreate;
     h.deps.engine = { ...s!.engine, recvCreate: async (id, a) => { if (a.ohttpKeysB64 === "KEYS-relay") throw new PayjoinEngineError("invalid-options", "ohttp keys"); return create(id, a); } };
-    const id = await startReceive({ walletId: "w1", network: "mainnet", address: ADDRESS, amount: 120_000 }, h.deps);
+    const id = await startReceive({ walletId: "w1", network: "mainnet", address: ADDRESS, amount: 120_000, addressIndex: 7 }, h.deps);
     const r = (await loadReceive(store, id))!;
-    expect(r.lock).toMatchObject({ role: "receive", state: "open", keySource: "repo", walletId: "w1", address: ADDRESS, amount: 120_000, network: "mainnet" });
+    expect(r.lock).toMatchObject({ role: "receive", state: "open", keySource: "repo", walletId: "w1", address: ADDRESS, addressIndex: 7, amount: 120_000, network: "mainnet" });
     expect(RELAYS).toContain(r.lock.directory);
     expect(r.lock.openedAt).toBeUndefined();
     expect(s!.log.create[0]![1]).toMatchObject({ expirySecs: SESSION_SECS, amountSat: 120_000, ohttpKeysB64: "KEYS-repo" });

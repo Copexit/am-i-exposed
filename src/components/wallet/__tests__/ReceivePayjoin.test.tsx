@@ -282,6 +282,17 @@ describe("Receive screen with the Payjoin slot", () => {
     expect((screen.getByTestId("receive-amount") as HTMLInputElement).readOnly).toBe(false);
   });
 
+  it("a new address starts its session with its external index (the signer derives it even past the scanned range)", async () => {
+    ready();
+    const ReceivePayjoin = await load();
+    const { ReceiveScreen } = await import("../receive/ReceiveScreen");
+    render(<ReceiveScreen walletId="w1" network="signet" walletKey={KEY} infos={[]} onClose={() => {}}
+      payjoinSlot={({ address: a, addressIndex, hidePlain }) => <ReceivePayjoin walletId="w1" network="signet" address={a} addressIndex={addressIndex} hidePlain={hidePlain} />} />);
+    expect((await screen.findByTestId("receive-address")).textContent).toBe(addr(0));
+    toggle();
+    expect(pj.start).toHaveBeenCalledWith({ walletId: "w1", network: "signet", address: addr(0), addressIndex: 0 });
+  });
+
   it("opened for a session (from the pill): its address, not a new one", async () => {
     pj.receives = [view(lock({ address: addr(9), uri: `bitcoin:${addr(9)}?pj=x`, openedAt: T0 }))];
     expect(await screenWith(addr(9))).toBe(addr(9));
@@ -329,10 +340,15 @@ describe("receiveWalletRefresh (the wallet view's registerReceiveWallet refresh)
 
   it("a bare xpub's key carries the fingerprint remembered for it (the signer needs one)", async () => {
     const { storeFingerprint } = await import("@/lib/wallet/fingerprint-memory");
+    const { rememberedFingerprint } = await import("@/hooks/useBookmarks");
     rf.quick.mockResolvedValue({ infos: [info(0, [])], pending: [], tipHeight: null, coins: 0, frontier: [] });
-    expect((await refresh()("signet"))!.key.fingerprint).toBeNull();
+    const withMemory = () => receiveWalletRefresh({
+      query: TPUB, scriptType: "p2wpkh", network: "signet", config: NETWORK_CONFIG.signet, gapLimit: 20,
+      current: () => ({ infos: [], labels: [] }), rememberedFingerprint: () => rememberedFingerprint(TPUB),
+    });
+    expect((await withMemory()("signet"))!.key.fingerprint).toBeNull();
     storeFingerprint(TPUB, "0badf00d");
-    expect((await refresh()("signet"))!.key.fingerprint).toBe("0badf00d");
+    expect((await withMemory()("signet"))!.key.fingerprint).toBe("0badf00d");
   });
 
   it("another network or a failed refresh gives null (the session then never answers its checks)", async () => {

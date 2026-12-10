@@ -201,7 +201,7 @@ function nap(id: string, deps: ReceiveDeps, ms: number, signal: AbortSignal): Pr
  * the runner's first gateway answer sets openedAt.
  */
 export async function startReceive(
-  p: { walletId: string; network: BitcoinNetwork; address: string; amount?: number }, deps: ReceiveDeps,
+  p: { walletId: string; network: BitcoinNetwork; address: string; amount?: number; addressIndex?: number }, deps: ReceiveDeps,
 ): Promise<string> {
   if (!receiveAddressOnNetwork(p.address, p.network)) throw new Error("address-wrong-network");
   const open = (await deps.store.openReceive()).records.filter((r) => r.lock.walletId === p.walletId && !TERMINAL.includes(r.lock.state));
@@ -223,6 +223,7 @@ export async function startReceive(
       lock: {
         role: "receive", id, network: p.network, walletId: p.walletId, address: p.address,
         ...(p.amount !== undefined ? { amount: p.amount } : {}),
+        ...(p.addressIndex !== undefined ? { addressIndex: p.addressIndex } : {}),
         directory, uri: created.uri, mailboxHash: created.mailboxHash, state: "open", keySource: source,
         createdAt: now, expiresAt: created.expiresAt * 1000, updatedAt: now,
       },
@@ -566,7 +567,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     const toSign = stripForPayjoin(c.toSignB64);
     ok();
     const payjoinTxid = proposalTxid(toSign, lock.originalTx ?? "", candidates.find((x) => x.outpoint === c.chosen));
-    await save(rec, { t: "contributed", outpoint: c.chosen, payjoinTxid }, (r) => ({ progress: { ...withEvents(r, c.eventsAppended), toSign } }));
+    await save(rec, { t: "contributed", outpoint: c.chosen, payjoinTxid }, (r) => ({ progress: { ...withEvents(r, c.eventsAppended), toSign, maxFeeRate } }));
   }
 
   async function post(rec: ReceiveRecord): Promise<void> {

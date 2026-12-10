@@ -29,6 +29,7 @@ import type { Bip329Record } from "@/lib/wallet/bip329";
 import type { ScanOptions } from "@/lib/analysis/detect-input";
 import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
 import { receiveOpenRequest, registerReceiveWallet, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
+import { rememberedFingerprint } from "@/hooks/useBookmarks";
 import { receiveWalletRefresh } from "@/lib/payjoin/receive/wallet-refresh";
 
 const ReceiveScreen = lazy(() => import("@/components/wallet/receive/ReceiveScreen").then(m => ({ default: m.ReceiveScreen })));
@@ -117,6 +118,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
     if (!receiveKey || !receiveId) return;
     return registerReceiveWallet(receiveId, receiveWalletRefresh({
       query: spend.query, scriptType: spend.scriptType, network, config, gapLimit: gapLimit ?? null, current: () => viewData.current,
+      rememberedFingerprint: () => rememberedFingerprint(spend.query),
     }));
   }, [receiveKey, receiveId, spend, network, config, gapLimit]);
   // The pill asks to open a receive session of this wallet: its screen opens here
@@ -193,9 +195,9 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
         <Suspense fallback={null}>
           <ReceiveScreen key={receiving.address ?? "new"} walletId={receiveId} network={network} walletKey={receiveKey} infos={addressInfos}
             address={receiving.address} onLabel={labelAddress} onClose={() => setReceiving(false)}
-            payjoinSlot={IS_NATIVE ? ({ address, amount, hidePlain }) => (
+            payjoinSlot={IS_NATIVE ? ({ address, addressIndex, amount, hidePlain }) => (
               <Suspense fallback={null}>
-                <ReceivePayjoin walletId={receiveId} network={network} address={address} amount={amount} hidePlain={hidePlain} />
+                <ReceivePayjoin walletId={receiveId} network={network} address={address} addressIndex={addressIndex} amount={amount} hidePlain={hidePlain} />
               </Suspense>
             ) : undefined} />
         </Suspense>

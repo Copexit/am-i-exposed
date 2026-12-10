@@ -123,9 +123,9 @@ const info = (chain: 0 | 1, index: number, utxos: { txid: string; vout: number; 
   utxos: utxos.map((u) => ({ ...u, status: { confirmed: true } })),
 }) as unknown as WalletAddressInfo;
 
-function input(s: ReturnType<typeof scenario>, coinValue = COIN): ReceiveSignInput {
-  const infos = [info(0, COIN_INDEX, [{ txid: s.cf.txid, vout: 0, value: coinValue }]), info(0, SESSION_INDEX)];
-  return { toSign: s.toSign, original: s.original, wallet: { infos, utxos: infos.flatMap((i) => i.utxos), key: KEY, frozen: new Set() }, maxFeeRate: MAX_FEE_RATE };
+function input(s: ReturnType<typeof scenario>, coinValue = COIN, o: { maxFeeRate?: number; sessionScanned?: boolean } = {}): ReceiveSignInput {
+  const infos = [info(0, COIN_INDEX, [{ txid: s.cf.txid, vout: 0, value: coinValue }]), ...(o.sessionScanned === false ? [] : [info(0, SESSION_INDEX)])];
+  return { toSign: s.toSign, original: s.original, wallet: { infos, utxos: infos.flatMap((i) => i.utxos), key: KEY, frozen: new Set() }, maxFeeRate: o.maxFeeRate ?? MAX_FEE_RATE };
 }
 
 const lock = (s: ReturnType<typeof scenario>, over: Partial<ReceiveLock> = {}): ReceiveLock => ({
@@ -135,11 +135,11 @@ const lock = (s: ReturnType<typeof scenario>, over: Partial<ReceiveLock> = {}): 
 });
 const setReceives = (l: ReceiveLock[]) => act(() => { pj.receives = l.map((x) => ({ lock: x, screen: receiveScreenOf(x) })); for (const f of pj.listeners) f(); });
 
-async function show(s = scenario(), o: { coinValue?: number; loaded?: boolean } = {}) {
+async function show(s = scenario(), o: { coinValue?: number; loaded?: boolean; maxFeeRate?: number; sessionScanned?: boolean; lock?: Partial<ReceiveLock> } = {}) {
   if (o.loaded !== false) pj.loaded.add("w1");
   api.txHex.set(s.cf.txid, s.cf.hex);
-  pj.input.mockResolvedValue(input(s, o.coinValue));
-  pj.receives = [{ lock: lock(s), screen: "sign" }];
+  pj.input.mockResolvedValue(input(s, o.coinValue, o));
+  pj.receives = [{ lock: lock(s, o.lock), screen: "sign" }];
   render(<ReceiveSign id="r1" />);
   return s;
 }
@@ -220,16 +220,57 @@ describe("ReceiveSign", () => {
     expect(vi.mocked(preSignCheck).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(rebuildForReceive).mock.invocationCallOrder[0]!);
   });
 
-  it("a refused proposal (locktime changed) shows the reason and is never rebuilt or offered to the signer", async () => {
-    await show(scenario({ lockTime: 200_001 }));
+  it("a refused proposal (locktime changed) shows the reason, is never rebuilt or offered to the signer, and ends the session once on its own", async () => {
+    const s = await show(scenario({ lockTime: 200_001 }));
     await waitFor(() => expect(screen.getByTestId("pj-receive-refused")).toBeTruthy());
+    expect(screen.getByTestId("pj-receive-refused").textContent).toContain("so it was not signed. The sender's normal payment is broadcast instead.");
     expect(screen.getByTestId("pj-receive-refused").textContent).toContain("The transaction version, locktime or sequences differ from the sender's payment.");
     expect(rebuildForReceive).not.toHaveBeenCalled();
     expect(screen.queryByTestId("psbt-tab-copy")).toBeNull();
     expect(api.asked).toEqual([]);
-    // The way out stays
-    fireEvent.click(screen.getByTestId("pj-receive-without"));
+    // Stop (the machine moves sign to fallback and broadcasts the Original), once
+    expect(pj.stop).toHaveBeenCalledTimes(1);
     expect(pj.stop).toHaveBeenCalledWith("r1");
+    // The session moved on: the reason stays, the sign controls go
+    setReceives([lock(s, { state: "fallback", sent: "original", endKind: "stopped" })]);
+    expect(screen.getByTestId("pj-receive-refused")).toBeTruthy();
+    expect(screen.queryByTestId("pj-receive-without")).toBeNull();
+    expect(screen.queryByTestId("sign-countdown")).toBeNull();
+    expect(pj.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("the fee-share limit is the contribute-time rate: a rate that fell since does not refuse a valid proposal", async () => {
+    // Share 100 sats: within one p2wpkh input at the stored 2 sat/vB (136), above it at today's 1 sat/vB (68)
+    await show(scenario(), { maxFeeRate: 2 });
+    await ready();
+    expect(screen.getByTestId("pj-receive-amounts").textContent).toContain("100 sats (limit 136)");
+    expect(pj.stop).not.toHaveBeenCalled();
+    cleanup();
+    await show(scenario(), { maxFeeRate: 1 });
+    await waitFor(() => expect(screen.getByTestId("pj-receive-refused").textContent).toContain("Your share of the fee is above the limit."));
+  });
+
+  it("a session address past the scanned range is derived from the index stored at start", async () => {
+    await show(scenario(), { sessionScanned: false, lock: { addressIndex: SESSION_INDEX } });
+    await ready();
+    const exported = (screen.getByLabelText("PSBT (base64)") as HTMLTextAreaElement).value;
+    expect(raw(exported).outputs[0]!.bip32Derivation![0]![1].path.slice(-2)).toEqual([0, SESSION_INDEX]);
+    cleanup();
+    // Neither stored nor scanned: not signable here, never a wrong derivation
+    await show(scenario(), { sessionScanned: false });
+    await waitFor(() => expect(screen.getByTestId("pj-receive-sign-error")).toBeTruthy());
+    expect(screen.getByTestId("pj-receive-sign-retry")).toBeTruthy();
+  });
+
+  it("a missing master fingerprint says so, with no Try again", async () => {
+    const s = scenario();
+    pj.loaded.add("w1");
+    const i = input(s);
+    pj.input.mockResolvedValue({ ...i, wallet: { ...i.wallet!, key: { ...KEY, fingerprint: null } } });
+    pj.receives = [{ lock: lock(s), screen: "sign" }];
+    render(<ReceiveSign id="r1" />);
+    await waitFor(() => expect(screen.getByTestId("pj-receive-sign-error").textContent).toContain("master fingerprint"));
+    expect(screen.queryByTestId("pj-receive-sign-retry")).toBeNull();
   });
 
   it("a coin whose value in the wallet differs is refused as inputs", async () => {

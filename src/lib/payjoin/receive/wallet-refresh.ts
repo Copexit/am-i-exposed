@@ -22,6 +22,8 @@ export function receiveWalletRefresh(o: {
   query: string; scriptType: ScriptType; network: BitcoinNetwork; config: NetworkConfig; gapLimit: number | null;
   /** The view's data as it is now (read at each refresh) */
   current: () => { infos: readonly WalletAddressInfo[]; labels: readonly Bip329Record[] };
+  /** A bare xpub's fingerprint as remembered for Create transaction (useBookmarks rememberedFingerprint): src/lib stays framework-free */
+  rememberedFingerprint?: () => string | null;
 }): (network: BitcoinNetwork) => Promise<ReceiveWalletData | null> {
   return async (network) => {
     // The wallet's data is for the view's network: a session of another network gets nothing
@@ -29,10 +31,10 @@ export function receiveWalletRefresh(o: {
     try {
       const [
         { quickRefresh, verifyCoins, REFRESH_WINDOW }, { walletChains }, { parseXpub }, { createApiClient, isLocalApi }, { walletKey },
-        { lastUsedIndex, SNAPSHOT_VERSION }, { bookmarkFingerprint }, { storedFingerprint },
+        { lastUsedIndex, SNAPSHOT_VERSION },
       ] = await Promise.all([
         import("@/lib/wallet/refresh"), import("@/lib/wallet/scan"), import("@/lib/bitcoin/descriptor"), import("@/lib/api/client"),
-        import("@/lib/wallet/psbt-builder"), import("@/lib/wallet/saved-wallets"), import("@/hooks/useBookmarks"), import("@/lib/wallet/fingerprint-memory"),
+        import("@/lib/wallet/psbt-builder"), import("@/lib/wallet/saved-wallets"),
       ]);
       const { infos, labels } = o.current();
       const parsed = parseXpub(o.query, o.scriptType);
@@ -48,7 +50,7 @@ export function receiveWalletRefresh(o: {
       return {
         infos: fresh,
         utxos: fresh.flatMap((i) => i.utxos),
-        key: withFingerprint(walletKey(o.query, o.scriptType), () => bookmarkFingerprint(o.query) ?? storedFingerprint(o.query)),
+        key: withFingerprint(walletKey(o.query, o.scriptType), () => o.rememberedFingerprint?.() ?? null),
         frozen: new Set(labels.filter((l) => l.type === "output" && l.spendable === false).map((l) => l.ref)),
       };
     } catch {

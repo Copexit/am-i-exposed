@@ -456,10 +456,10 @@ describe("usePayjoinSessions", () => {
       expect(got).toBeNull();
     });
 
-    it("receiveSignInput: to_sign, the engine's Original (resumed when this engine lost it), the wallet's refresh and the fee ceiling", async () => {
+    it("receiveSignInput: to_sign, the engine's Original (resumed when this engine lost it), the wallet's refresh and the contribute-time fee ceiling", async () => {
       rx.fake = (_id, _d, signal) => untilAborted(signal);
       const toSign = btoa(String.fromCharCode(...new btc.Transaction().toPSBT()));
-      await payjoinStore().createReceive({ ...receiveRec("r7", { state: "sign", address: "bc1qsign7" }), progress: { id: "r7", events: ["e1", "e2"], engineVersion: "1", toSign } });
+      await payjoinStore().createReceive({ ...receiveRec("r7", { state: "sign", address: "bc1qsign7" }), progress: { id: "r7", events: ["e1", "e2"], engineVersion: "1", toSign, maxFeeRate: 30 } });
       const info = { originalPsbtB64: "orig" } as OriginalInfo;
       let lost = true;
       const recvResume = vi.fn(async () => ({ state: "sign" as const, fallbackTxHex: null }));
@@ -473,9 +473,10 @@ describe("usePayjoinSessions", () => {
       const off = registerReceiveWallet("w1", vi.fn(async () => data));
       expect(hasReceiveWallet("w1")).toBe(true);
       expect(changed).toHaveBeenCalledTimes(1);
-      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ loadReceiveEngine: async () => engine, fastest: async () => 30 })) });
+      const { result } = renderHook(() => usePayjoinSessions(), { wrapper: wrap(deps({ loadReceiveEngine: async () => engine, fastest: async () => 1 })) });
       let got: Awaited<ReturnType<typeof result.current.receiveSignInput>> = null;
       await act(async () => { got = await result.current.receiveSignInput("r7"); });
+      // The rate stored at contribute (30), not today's fastest (1): a fallen rate never refuses a valid proposal
       expect(got).toEqual({ toSign, original: info, wallet: data, maxFeeRate: 30 });
       expect(recvResume).toHaveBeenCalledWith("r7", ["e1", "e2"]);
       off();

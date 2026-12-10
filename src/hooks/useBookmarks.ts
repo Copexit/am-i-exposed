@@ -9,7 +9,7 @@ import type { SavedGraph } from "@/lib/graph/saved-graph-types";
 import { parseXpub } from "@/lib/bitcoin/descriptor";
 import { downloadJson } from "@/lib/download";
 import { isLockOn, isPlaceholder, placeholderFor } from "@/lib/backup/wallet-vault";
-import { forgetFingerprint } from "@/lib/wallet/fingerprint-memory";
+import { forgetFingerprint, storedFingerprint } from "@/lib/wallet/fingerprint-memory";
 
 export interface Bookmark {
   /** txid, address, or (type "wallet") the raw xpub/descriptor, stored only after an explicit opt-in */
@@ -138,6 +138,16 @@ export function mergeGraphs(items: unknown[]): number | null {
 export function bookmarkFingerprint(input: string): string | null {
   const fp = store.getSnapshot().find((b) => b.type === "wallet" && matchesInput(b, input))?.fingerprint;
   return typeof fp === "string" && /^[0-9a-f]{8}$/.test(fp) ? fp : null;
+}
+
+/**
+ * A bare xpub's master fingerprint, remembered per wallet: in memory only while the
+ * wallet lock is on; else on its wallet bookmark when one exists, otherwise in the
+ * hashed fallback entry (src/lib/wallet/fingerprint-memory.ts). `query` is the wallet as scanned.
+ * Read by Create transaction and by the receive sessions' wallet refresh.
+ */
+export function rememberedFingerprint(query: string): string | null {
+  return bookmarkFingerprint(query) ?? storedFingerprint(query);
 }
 
 /** A removed wallet bookmark takes its remembered fingerprint's fallback entry with it. */

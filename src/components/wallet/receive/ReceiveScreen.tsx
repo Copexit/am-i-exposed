@@ -60,7 +60,8 @@ export interface ReceiveScreenProps {
   /** A receive session's address (opened from the Payjoin pill): shown instead of a new one */
   address?: string;
   /** The Payjoin option (Connect wallet leaves it out); `hidePlain(true)` while it shows its own request in place of the plain QR */
-  payjoinSlot?: (p: { address: string; amount?: number; label?: string; hidePlain: (hidden: boolean) => void }) => ReactNode;
+  /** `addressIndex`: the new address's external index (absent for a session's fixed address) */
+  payjoinSlot?: (p: { address: string; addressIndex?: number; amount?: number; label?: string; hidePlain: (hidden: boolean) => void }) => ReactNode;
 }
 
 /** The shared minimal Receive screen: a fresh external address, its QR and payment request, an optional amount and local label. */
@@ -69,6 +70,7 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
   const id = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [address, setAddress] = useState<string | null>(null);
+  const [addressIndex, setAddressIndex] = useState<number | undefined>(undefined);
   const [failed, setFailed] = useState<"records" | "network" | null>(null);
   const [amount, setAmount] = useState("");
   const [label, setLabel] = useState("");
@@ -86,11 +88,14 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
     given.then(g => {
       if (!live) return;
       const mine = shown.get(walletId) ?? new Set<string>();
-      const a = initial.current.fixed ?? nextReceiveAddress(initial.current.walletKey, initial.current.infos, new Set([...g, ...mine])).address;
+      const { fixed: f } = initial.current;
+      const next: { address: string; index?: number } = f ? { address: f } : nextReceiveAddress(initial.current.walletKey, initial.current.infos, new Set([...g, ...mine]));
+      const a = next.address;
       // A key of another network (mainnet xpub on a signet scan): its address cannot be paid here
       if (!receiveAddressOnNetwork(a, network)) { setFailed("network"); return; }
       shown.set(walletId, mine.add(a));
       setAddress(a);
+      setAddressIndex(next.index);
     }, () => { if (live) setFailed("records"); });
     return () => { live = false; };
   }, [walletId, network]);
@@ -194,7 +199,7 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
                   </p>
                 </div>
               )}
-              {payjoinSlot?.({ address, ...(sats !== undefined ? { amount: sats } : {}), ...(trimmed ? { label: trimmed } : {}), hidePlain: setPlainHidden })}
+              {payjoinSlot?.({ address, ...(addressIndex !== undefined ? { addressIndex } : {}), ...(sats !== undefined ? { amount: sats } : {}), ...(trimmed ? { label: trimmed } : {}), hidePlain: setPlainHidden })}
             </>
           )}
         </div>

@@ -112,17 +112,19 @@ describe("ReceiveScreen", () => {
     await waitFor(() => expect(copied).toEqual([a]));
   });
 
-  it("no Payjoin UI without payjoinSlot; with it, the slot gets address, amount and label", async () => {
+  it("no Payjoin UI without payjoinSlot; with it, the slot gets address (with its index), amount and label", async () => {
     show();
     await shownAddress();
     expect(screen.queryByText(/payjoin/i)).toBeNull();
     cleanup();
-    const slot = vi.fn((p: { address: string; amount?: number; label?: string }) => <p data-testid="slot">{JSON.stringify(p)}</p>);
+    const slot = vi.fn((p: { address: string; addressIndex?: number; amount?: number; label?: string }) => <p data-testid="slot">{JSON.stringify(p)}</p>);
     show({ payjoinSlot: slot, onLabel: vi.fn() });
     const a = await shownAddress();
     fireEvent.change(screen.getByTestId("receive-amount"), { target: { value: "5000" } });
     fireEvent.change(screen.getByTestId("receive-label"), { target: { value: "x" } });
-    expect(JSON.parse(screen.getByTestId("slot").textContent!)).toEqual({ address: a, amount: 5000, label: "x" });
+    const got = JSON.parse(screen.getByTestId("slot").textContent!) as { addressIndex: number };
+    expect(got).toEqual({ address: a, addressIndex: got.addressIndex, amount: 5000, label: "x" });
+    expect(addr(got.addressIndex)).toBe(a);
   });
 
   it("closes with the button and Escape", async () => {
