@@ -767,3 +767,14 @@ describe("effective fee rate", () => {
     expect(effectiveFeeRate(changeless)).toBe(127.3);
   });
 });
+
+describe("fee rates below 1 sat/vB", () => {
+  it("are honoured down to 0.1 sat/vB (Bitcoin Core 30's relay minimum), not raised to 1", () => {
+    // One P2WPKH coin with change: a 141 vB transaction
+    const fee = (rate: number) => plans(adviseCoinSelection([coin(100_000)], 50_000, rate, NO_ABSORB)).plans[0]!.fee;
+    expect(fee(1)).toBe(141);
+    expect(fee(0.5)).toBe(71);
+    expect(fee(0.1)).toBe(15);
+    expect(fee(0.01)).toBe(15);
+  });
+});

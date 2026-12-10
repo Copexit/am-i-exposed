@@ -4083,6 +4083,7 @@
   "wallet.psbt.title": "Criar transação",
   "wallet.psbt.warnFeeRate": "A taxa ({{rate}} sat/vB) é {{factor}}x a estimativa mais rápida.",
   "wallet.psbt.warnFeeShare": "A taxa é {{percent}}% do valor enviado.",
+  "wallet.psbt.warnFeeLow": "Abaixo de 1 sat/vB: alguns nós não a retransmitirão.",
   "wallet.psbt.warnOwn": "O destinatário é um endereço desta carteira.",
   "wallet.psbt.warnFrozen": "Uma moeda congelada está incluída.",
   "wallet.psbt.errStale": "Uma moeda deste plano foi gasta ou alterada desde o escaneamento. Atualize a carteira e tente novamente.",

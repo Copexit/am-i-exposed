@@ -4083,6 +4083,7 @@
   "wallet.psbt.title": "Crear transacción",
   "wallet.psbt.warnFeeRate": "La tasa de comisión ({{rate}} sat/vB) es {{factor}}x la estimación más rápida.",
   "wallet.psbt.warnFeeShare": "La comisión es el {{percent}}% del importe enviado.",
+  "wallet.psbt.warnFeeLow": "Por debajo de 1 sat/vB: algunos nodos no la retransmitirán.",
   "wallet.psbt.warnOwn": "El destinatario es una dirección de esta billetera.",
   "wallet.psbt.warnFrozen": "Se incluye una moneda congelada.",
   "wallet.psbt.errStale": "Una moneda de este plan se gastó o cambió desde el escaneo. Actualiza la billetera e inténtalo de nuevo.",

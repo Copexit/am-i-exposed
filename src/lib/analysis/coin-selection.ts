@@ -276,8 +276,8 @@ export const INPUT_VB = { p2tr: 58, p2wpkh: 68, p2sh: 91, p2pkh: 148 } as const;
  * (a legacy-only transaction, without the marker, is 0.5 vB over).
  */
 const BASE_VB = 10.5;
-/** Lowest fee rate a plan pays: nodes with the classic default relay nothing below 1 sat/vB. */
-const MIN_RELAY_RATE = 1;
+/** Lowest fee rate a plan pays: Bitcoin Core 30's default minimum relay fee (older nodes relay nothing below 1 sat/vB). */
+const MIN_RELAY_RATE = 0.1;
 /** Vbytes per output by address type (getAddressType); an unknown type is sized as P2WPKH. */
 const OUTPUT_VB: Record<AddressType, number> = { p2pkh: 34, p2sh: 32, p2wpkh: 31, p2wsh: 43, p2tr: 43, unknown: 31 };
 

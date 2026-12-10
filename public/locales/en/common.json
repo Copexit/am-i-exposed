@@ -4077,6 +4077,7 @@
   "wallet.psbt.title": "Create transaction",
   "wallet.psbt.warnFeeRate": "The fee rate ({{rate}} sat/vB) is {{factor}}x the fastest estimate.",
   "wallet.psbt.warnFeeShare": "The fee is {{percent}}% of the amount sent.",
+  "wallet.psbt.warnFeeLow": "Below 1 sat/vB: some nodes will not relay it.",
   "wallet.psbt.warnOwn": "The recipient is an address of this wallet.",
   "wallet.psbt.warnFrozen": "A frozen coin is included.",
   "wallet.psbt.errStale": "A coin in this plan was spent or changed since the scan. Refresh the wallet and try again.",

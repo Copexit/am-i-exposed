@@ -4077,6 +4077,7 @@
   "wallet.psbt.title": "Transaktion erstellen",
   "wallet.psbt.warnFeeRate": "Die Gebührenrate ({{rate}} sat/vB) ist {{factor}}x so hoch wie die schnellste Schätzung.",
   "wallet.psbt.warnFeeShare": "Die Gebühr beträgt {{percent}}% des gesendeten Betrags.",
+  "wallet.psbt.warnFeeLow": "Unter 1 sat/vB: Manche Nodes leiten sie nicht weiter.",
   "wallet.psbt.warnOwn": "Der Empfänger ist eine Adresse dieser Wallet.",
   "wallet.psbt.warnFrozen": "Eine gesperrte Münze ist enthalten.",
   "wallet.psbt.errStale": "Eine Münze dieses Plans wurde seit dem Scan ausgegeben oder geändert. Aktualisiere die Wallet und versuche es erneut.",

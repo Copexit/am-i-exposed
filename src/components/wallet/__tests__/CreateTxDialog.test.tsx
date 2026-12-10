@@ -74,6 +74,16 @@ async function buildAndCopy(): Promise<string> {
 }
 
 describe("CreateTxDialog", () => {
+  it("warns when the fee pays below 1 sat/vB", async () => {
+    const low = { ...plan, fee: 71, change: 39_929 } as CoinSelectionPlan;
+    getRecommendedFees.mockResolvedValueOnce({ fastestFee: 4 });
+    open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`, vi.fn(), low);
+    expect(screen.getByText("Below 1 sat/vB: some nodes will not relay it.")).toBeTruthy();
+    cleanup();
+    open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
+    expect(screen.queryByText("Below 1 sat/vB: some nodes will not relay it.")).toBeNull();
+  });
+
   it("shows the rate the fee actually pays: a changeless plan's leftover included, and warns on that rate", async () => {
     // Asked 5 sat/vB on 141 vB (705 sats); no change, so 1,305 sats of leftover go to miners too.
     const changeless = { ...plan, fee: 2_010, change: 0, absorbed: 1_305, absorbsChange: true, vsize: 141 - 31 } as CoinSelectionPlan;

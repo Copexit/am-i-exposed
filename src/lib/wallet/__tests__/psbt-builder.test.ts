@@ -223,7 +223,7 @@ describe("advisor fee estimate vs the signed transaction", () => {
     p2wsh: btc.p2wsh(btc.p2pk(pub), NET).address!,
   };
 
-  it("never underpays: at 1 sat/vB (and a rate typed below it) the fee covers the signed vsize, change or not", () => {
+  it("never underpays: the fee covers the signed vsize x rate (1 sat/vB and 0.5, honoured), change or not", () => {
     for (const type of ["p2wpkh", "p2tr", "p2sh-p2wpkh"] as const) {
       const { key } = wallet(type);
       for (const n of [1, 2, 3]) {
@@ -238,7 +238,8 @@ describe("advisor fee estimate vs the signed transaction", () => {
           const signed = btc.Transaction.fromPSBT(psbt);
           signed.sign(MASTER as unknown as Parameters<btc.Transaction["sign"]>[0]);
           signed.finalize();
-          expect(plan.fee, `${type} ${n} inputs, ${amount} at ${rate}`).toBeGreaterThanOrEqual(signed.vsize);
+          expect(plan.fee, `${type} ${n} inputs, ${amount} at ${rate}`).toBeGreaterThanOrEqual(Math.ceil(signed.vsize * rate));
+          if (rate < 1) expect(plan.fee).toBeLessThan(signed.vsize); // honoured, not raised to 1
         }
       }
     }
