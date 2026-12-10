@@ -1,9 +1,11 @@
 "use client";
 
-import { useId, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
+import { useEffect, useId, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Info, ShieldCheck } from "lucide-react";
-import { enableLock, unlock, useWalletLock } from "@/hooks/walletVault";
+import { addPasskey, enableLock, unlock, unlockWithPasskey, usePasskeys, useWalletLock } from "@/hooks/walletVault";
+import { PasskeyError, passkeyPossible } from "@/lib/crypto/passkey";
+import { noPrfMessage } from "@/components/history/UnlockWalletsPrompt";
 import { WrongPasswordError } from "@/lib/crypto/envelope";
 import { DamagedVaultError } from "@/lib/backup/wallet-vault";
 import { getAnalysisSettings } from "@/lib/analysis/settings";
@@ -46,7 +48,11 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"wrong" | "damaged" | "failed" | null>(null);
+  const [error, setError] = useState<"wrong" | "damaged" | "failed" | "passkey" | "passkey-add" | "no-prf" | null>(null);
+  const [canPasskey, setCanPasskey] = useState(false);
+  const [withPasskey, setWithPasskey] = useState(false);
+  const keys = usePasskeys();
+  useEffect(() => { void passkeyPossible().then(setCanPasskey); }, []);
 
   const web = !IS_NATIVE;
   const remember = kind === "remember";
@@ -62,10 +68,32 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
     const label = remember ? name.trim() : "";
     try {
       if (newLock && !(await enableLock(pw))) throw new Error("enableLock");
+      if (newLock && canPasskey && withPasskey) {
+        // The lock is on with the password either way; a passkey that did not take stays here to say so (Save again continues)
+        const r = await addPasskey(pw, t("walletLock.passkeyLabel", { defaultValue: "Passkey" }));
+        if (r !== "ok") {
+          setError(r === "no-prf" ? "no-prf" : "passkey-add");
+          setBusy(false);
+          return;
+        }
+      }
       if (askUnlock) await unlock(pw);
       onSubmit(remember ? { kind: "remember", encrypt: web && (lock.on || encrypt), name: label } : { kind: "session", name: label });
     } catch (e) {
       setError(e instanceof WrongPasswordError ? "wrong" : e instanceof DamagedVaultError ? "damaged" : "failed");
+      setBusy(false);
+    }
+  };
+
+  const submitWithPasskey = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await unlockWithPasskey();
+      onSubmit({ kind: "remember", encrypt: true, name: name.trim() });
+    } catch (e) {
+      setError(e instanceof PasskeyError ? "passkey" : e instanceof DamagedVaultError ? "damaged" : "failed");
       setBusy(false);
     }
   };
@@ -119,10 +147,22 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
                             ? t("backup.passwordMin", { min: MIN_PASSWORD_LENGTH, defaultValue: "At least {{min}} characters" })
                             : null}
                       </p>
+                      {canPasskey && (
+                        <label className="flex items-center gap-3 min-h-[44px] cursor-pointer text-sm text-foreground">
+                          <input type="checkbox" checked={withPasskey} onChange={(e) => setWithPasskey(e.target.checked)} className="accent-bitcoin w-4 h-4" />
+                          {t("connect.storage.passkey", { defaultValue: "Also unlock with a passkey" })}
+                        </label>
+                      )}
                     </div>
                   )}
                   {lock.on && lock.unlocked && <p className="text-sm text-foreground">{t("connect.storage.underLock", { defaultValue: "Saved under your wallet lock." })}</p>}
                   {askUnlock && passwordField(t("connect.storage.lockPassword", { defaultValue: "Wallet lock password" }), pw, setPw, { autoComplete: "current-password", invalid: error === "wrong" })}
+                  {askUnlock && keys.length > 0 && (
+                    <button type="button" onClick={() => void submitWithPasskey()} disabled={busy}
+                      className="min-h-[44px] px-1 -mx-1 text-sm text-bitcoin hover:underline underline-offset-4 cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none rounded disabled:opacity-50">
+                      {t("walletLock.unlockPasskey", { defaultValue: "Unlock with passkey" })}
+                    </button>
+                  )}
                   {(lock.on || encrypt) ? (
                     <p className={note}>{t("connect.storage.encryptedNote", { defaultValue: "Encrypted with your password. While unlocked, the key stays in this tab's memory and cannot be copied out, but code running on this page can still use it. Reloading the page locks it again." })}</p>
                   ) : (
@@ -172,7 +212,13 @@ export function StorageStep({ onSubmit }: { onSubmit: (choice: StorageChoice) =>
             ? t("backup.wrongPassword", { defaultValue: "Wrong password. Try again." })
             : error === "damaged"
               ? t("walletLock.damaged", { defaultValue: "The wallet lock data is damaged. \"Forgot password\" in the settings resets it." })
-              : t("walletLock.failed", { defaultValue: "The wallet lock could not be updated. Browser storage may be full." })}
+              : error === "passkey"
+                ? t("walletLock.passkeyFailed", { defaultValue: "Passkey unlock did not work. Use the password." })
+                : error === "no-prf"
+                  ? noPrfMessage(t)
+                  : error === "passkey-add"
+                    ? t("walletLock.passkeyAddFailed", { defaultValue: "The passkey could not be added. The password still works." })
+                    : t("walletLock.failed", { defaultValue: "The wallet lock could not be updated. Browser storage may be full." })}
         </p>
       )}
 

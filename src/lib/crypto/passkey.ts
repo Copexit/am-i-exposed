@@ -117,6 +117,9 @@ export async function createPasskeyWrap(raw: Uint8Array, kid: string, label: str
   }
 }
 
+/** Whether signalUnknownPasskey can reach the password manager here (else the copy says to delete the passkey by hand). */
+export const canSignalUnknownPasskey = (): boolean => typeof pkc()?.signalUnknownCredential === "function";
+
 /** Best effort: tells the passkey's password manager the credential is no longer used here (where supported). Never throws. */
 export async function signalUnknownPasskey(credId: string): Promise<void> {
   try {

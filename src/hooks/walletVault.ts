@@ -19,7 +19,7 @@
  * its saved scan is sealed with the data key (sealAllClearRecords).
  */
 
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { createLocalStorageStore } from "./createLocalStorageStore";
 import { bookmarkStore, forgetWalletFingerprints, isValidBookmark, matchesInput, type Bookmark } from "./useBookmarks";
 import {
@@ -598,8 +598,7 @@ export function updateVaultEntry(ph: string, patch: Omit<Partial<VaultEntry>, "i
 }
 
 /** The stored vault's passkeys (readable while locked: the unlock prompt offers them). */
-export function passkeys(): { credId: string; label: string; createdAt: number }[] {
-  const v = vaultStore.getSnapshot();
+export function passkeys(v: StoredVault | null = vaultStore.getSnapshot()): { credId: string; label: string; createdAt: number }[] {
   if (v?.format !== "am-i-exposed-vault") return [];
   return v.wraps.flatMap((w) => (w.kind === "passkey" ? [{ credId: w.credId, label: w.label, createdAt: w.createdAt }] : []));
 }
@@ -638,6 +637,12 @@ export async function removePasskey(credId: string): Promise<"ok" | "failed"> {
   if (r !== "ok") return "failed";
   await signalUnknownPasskey(credId);
   return "ok";
+}
+
+/** passkeys() for React: a new list only when the stored vault changes. */
+export function usePasskeys(): ReturnType<typeof passkeys> {
+  const v = useSyncExternalStore(vaultStore.subscribe, vaultStore.getSnapshot, vaultStore.getServerSnapshot);
+  return useMemo(() => passkeys(v), [v]);
 }
 
 /** Lock status for the UI: on = a vault is stored, unlocked = opened in this tab. */

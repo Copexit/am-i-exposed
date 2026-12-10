@@ -12,10 +12,21 @@ vi.mock("react-i18next", async () => {
 const lock = { on: false, unlocked: false };
 const enableLock = vi.fn(async (_pw: string) => true);
 const unlock = vi.fn(async (_pw: string) => {});
+const addPasskey = vi.fn(async (_pw: string, _label: string): Promise<"ok" | "no-prf" | "locked" | "failed"> => "ok");
+const unlockWithPasskey = vi.fn(async () => {});
+let keys: { credId: string; label: string; createdAt: number }[] = [];
 vi.mock("@/hooks/walletVault", () => ({
   useWalletLock: () => lock,
+  usePasskeys: () => keys,
   enableLock: (pw: string) => enableLock(pw),
   unlock: (pw: string) => unlock(pw),
+  addPasskey: (pw: string, label: string) => addPasskey(pw, label),
+  unlockWithPasskey: () => unlockWithPasskey(),
+}));
+let possible = false;
+vi.mock("@/lib/crypto/passkey", async (orig) => ({
+  ...(await orig<typeof import("@/lib/crypto/passkey")>()),
+  passkeyPossible: async () => possible,
 }));
 const settings = { enableCache: true };
 vi.mock("@/lib/analysis/settings", async (orig) => ({
@@ -28,6 +39,7 @@ import { StorageStep, isSafariBrowser } from "../StorageStep";
 const CLEAR_WARNING = "Anyone using this browser profile can open this wallet and see its addresses and balance.";
 const SAFARI_NOTE = "Safari deletes this site's stored data after 7 days without a visit. To keep this wallet longer, use the app or add this site to the Home Screen.";
 const CACHE_LINE = "Saved wallets need 'Persist cache' for instant reopening; it is off, so each open rescans.";
+const NO_PRF = "This passkey cannot unlock wallets here (its password manager does not support it). The password still works.";
 const SAFARI_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15";
 const CHROME_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
 
@@ -38,6 +50,10 @@ beforeEach(() => {
   settings.enableCache = true;
   enableLock.mockClear();
   unlock.mockClear();
+  addPasskey.mockClear();
+  unlockWithPasskey.mockClear();
+  possible = false;
+  keys = [];
   setUa(CHROME_UA);
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
 });
@@ -128,6 +144,54 @@ describe("StorageStep (web)", () => {
     fireEvent.click(save());
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ kind: "remember", encrypt: true, name: "" }));
     expect(unlock).toHaveBeenCalledTimes(2);
+  });
+
+  it("the passkey checkbox is hidden when passkeyPossible is false", async () => {
+    render(<StorageStep onSubmit={vi.fn()} />);
+    await screen.findByLabelText("Repeat the password");
+    await Promise.resolve();
+    expect(screen.queryByRole("checkbox", { name: "Also unlock with a passkey" })).toBeNull();
+  });
+
+  it("Also unlock with a passkey: the lock is turned on, then the passkey is added with the same password", async () => {
+    possible = true;
+    const onSubmit = vi.fn();
+    render(<StorageStep onSubmit={onSubmit} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Also unlock with a passkey" }));
+    pw("Password", "correct horse");
+    pw("Repeat the password", "correct horse");
+    fireEvent.click(save());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ kind: "remember", encrypt: true, name: "" }));
+    expect(enableLock).toHaveBeenCalledWith("correct horse");
+    expect(addPasskey).toHaveBeenCalledWith("correct horse", "Passkey");
+  });
+
+  it("a passkey without PRF keeps the password lock and stays on the step with the message", async () => {
+    possible = true;
+    addPasskey.mockResolvedValueOnce("no-prf");
+    const onSubmit = vi.fn();
+    render(<StorageStep onSubmit={onSubmit} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Also unlock with a passkey" }));
+    pw("Password", "correct horse");
+    pw("Repeat the password", "correct horse");
+    fireEvent.click(save());
+    expect((await screen.findByRole("alert")).textContent).toContain(NO_PRF);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("lock on and locked with a passkey: Unlock with passkey starts the scan; a failure keeps the password field", async () => {
+    Object.assign(lock, { on: true, unlocked: false });
+    keys = [{ credId: "c1", label: "Passkey", createdAt: 0 }];
+    const { PasskeyError } = await import("@/lib/crypto/passkey");
+    unlockWithPasskey.mockRejectedValueOnce(new PasskeyError("cancelled"));
+    const onSubmit = vi.fn();
+    render(<StorageStep onSubmit={onSubmit} />);
+    fireEvent.click(screen.getByRole("button", { name: "Unlock with passkey" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Passkey unlock did not work. Use the password.");
+    expect(screen.getByLabelText("Wallet lock password")).toBeTruthy();
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Unlock with passkey" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ kind: "remember", encrypt: true, name: "" }));
   });
 
   it("Safari UA shows the 7-day note", () => {
