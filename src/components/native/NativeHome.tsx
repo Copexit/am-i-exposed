@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Wallet, X } from "lucide-react";
 import { openConnect } from "@/lib/hash-nav";
+import { storage } from "@/lib/platform";
 import { AddressInput } from "@/components/AddressInput";
 import { ScanHistory } from "@/components/ScanHistory";
 import { EXAMPLES, truncateId } from "@/lib/constants";
@@ -30,7 +31,10 @@ export function NativeHome({
   const [allExamples, setAllExamples] = useState(false);
   const examples = allExamples ? EXAMPLES : EXAMPLES.slice(0, 5);
   // First launch: offer the guided import until a wallet is saved or the card is closed
-  const [connectDismissed, setConnectDismissed] = useState(() => typeof window === "undefined" || localStorage.getItem(CONNECT_CARD_KEY) === "1");
+  const [connectDismissed, setConnectDismissed] = useState(() => {
+    if (typeof window === "undefined") return true;
+    try { return storage.getItem(CONNECT_CARD_KEY) === "1"; } catch { return false; }
+  });
   const showConnectCard = !connectDismissed && !bookmarks.some((b) => b.type === "wallet");
 
   return (
@@ -50,7 +54,7 @@ export function NativeHome({
         <aside className="relative rounded-xl border border-hairline bg-surface-1/60 p-4 pr-11" aria-labelledby="connect-card-title">
           <button
             type="button"
-            onClick={() => { localStorage.setItem(CONNECT_CARD_KEY, "1"); setConnectDismissed(true); }}
+            onClick={() => { try { storage.setItem(CONNECT_CARD_KEY, "1"); } catch { /* storage off: closed for this session */ } setConnectDismissed(true); }}
             aria-label={t("connect.card.dismiss", { defaultValue: "Dismiss" })}
             className={`absolute top-1.5 right-1.5 grid place-items-center size-11 rounded-lg text-muted hover:text-foreground hover:bg-surface-inset cursor-pointer ${FOCUS}`}
           >
