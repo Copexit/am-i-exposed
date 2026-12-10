@@ -1,6 +1,6 @@
 # Receive a Payjoin into a watch-only wallet
 
-Status: design, 2026-12-10, written against rust-payjoin rev 4cb8471 (the pin of `payjoin-send-rs`, crate `payjoin` 1.3.0 plus the unreleased `changelog.d` fixes) and this repo at e3a9b91 (v0.46.0). Builds on Payjoin sending (`2026-12-09-payjoin-send-design.md`), the Payjoin view (`2026-12-09-payjoin-view-design.md`) and Create transaction (`2026-12-09-psbt-builder-design.md`). Desktop and Android apps first; the website is a later phase. Builder questions settled 2026-12-10 (marked "builder's call settled 2026-12-10").
+Status: design, 2026-12-10, written against rust-payjoin rev 4cb8471 (the pin of `payjoin-send-rs`, crate `payjoin` 1.3.0 plus the unreleased `changelog.d` fixes) and this repo at e3a9b91 (v0.46.0). Builds on Payjoin sending (`2026-12-09-payjoin-send-design.md`), the Payjoin view (`2026-12-09-payjoin-view-design.md`) and Create transaction (`2026-12-09-psbt-builder-design.md`). Desktop and Android apps first; the website is a later phase. Builder questions settled 2026-12-10 (marked "builder's call settled 2026-12-10"). Owner decisions 2026-12-10 (marked "owner decision 2026-12-10"): bundled OHTTP keys plus the repo JSON, no app-run endpoint; the shared Receive screen built here; Android polls only while open.
 
 ## Intent
 
@@ -15,7 +15,8 @@ The receive in progress survives leaving the screen, reloads and restarts, and a
 - The receiver checklist answered from wallet data, one privacy-preserving coin contributed, a real fee ceiling.
 - One signing round trip on the user's signer, reusing `SignStep` with a countdown, and a strict check of what comes back.
 - The Original broadcast by the app whenever the Payjoin cannot happen (timeouts, Stop, no coin, fee ceiling), so the receiver is always paid.
-- Desktop app (Phase 1), Android app (Phase 2), website (Phase 3, with an OHTTP bootstrap the browser can do).
+- Desktop app (Phase 1), Android app (Phase 2), website (Phase 3, with OHTTP keys from the bundled file and the repo JSON, no server of the app's own).
+- A shared minimal Receive screen (next unused address, QR, Payjoin switch), built by this track and reusable by Connect wallet (owner decision 2026-12-10).
 
 ## Non-goals
 
@@ -23,7 +24,8 @@ The receive in progress survives leaving the screen, reloads and restarts, and a
 - Receiving BIP78 (v1) directly (a v1 endpoint needs a public server). A v1 sender can still pay the v2 URI through the directory (rust-payjoin supports it, with output substitution forced off).
 - Output substitution, batching, or contributing more than one coin. The URI carries `pjos=0`.
 - A self-hosted directory setting (the built-in list only; the custom relay setting applies).
-- Polling while the app is closed, or while hidden on Android (Phase 2 decides, see open questions).
+- Polling while the app is closed, or while hidden on Android: Android polls only while the app is open, no foreground service (owner decision 2026-12-10).
+- An app-run endpoint for anything Payjoin (owner decision 2026-12-10: OHTTP keys come bundled or from the repo's raw GitHub file).
 - Pre-reserving a URI and testing the connection in the background before the receive screen opens (reviewer suggestion upstream; later).
 
 ## Anti-goals
@@ -49,6 +51,7 @@ All paths are in the rust-payjoin checkout at rev 4cb8471 (`~/.cargo/git/checkou
 - **Sizes.** Messages are padded to 7168 bytes (`hpke.rs`; plaintext B is 7168 minus 48), the OHTTP envelope is 8192. A proposal over the limit fails `create_post_request`.
 - **OHTTP keys.** `io::fetch_ohttp_keys(relay, directory)` (feature `io`) is `reqwest` with `Proxy::all(relay)`, i.e. an HTTP CONNECT tunnel through the relay, GET `/.well-known/ohttp-gateway`, `Accept: application/ohttp-keys`, 10 s timeout, body cap `MAX_OHTTP_KEYS_BODY_LEN` (`1 + 2 + 65 + 2 + u16::MAX - 3` = 65,602 bytes). The `io` feature pulls rustls with aws-lc-rs (C compiler, CMake on some targets). `OhttpKeys::decode(bytes)` is available without `io`.
 - **Mailroom relay bootstrap** (`payjoin-mailroom/src/ohttp_relay/`): features `connect-bootstrap` and `ws-bootstrap` are on by default. A `CONNECT host:port` request or a WebSocket upgrade on `GET /<gateway>` is tunnelled as raw TCP to that gateway, only if the gateway passes the relay's opt-in probe; at most 1024 tunnels, 60 s each. Responses carry CORS `*`; preflight allows `CONNECT, GET, OPTIONS, POST`. A browser cannot send CONNECT; it can open the WebSocket, but then has to run TLS to the directory itself.
+- **Key rejection.** A mailroom gateway that does not know the key ID answers before decapsulation with HTTP 400, `application/problem+json`, type `https://iana.org/assignments/http-problem-types#ohttp-key` (`payjoin-mailroom/src/directory.rs`, `HandlerError::OhttpKeyRejection`); the relay forwards status, headers and body unchanged (`ohttp_relay/mod.rs` returns the gateway response parts).
 - **This repo.** `payjoin-send-rs` is no-I/O JSON in/out (`json_api.rs` `{"ok"}` / `{"error": {kind, message}}`), with Tauri commands in `src-tauri/src/payjoin.rs` and a worker for the web. `src-tauri` already has `reqwest` 0.12 (rustls with ring, `socks`), `tokio-rustls`, `socks5_connect` (`electrum.rs`), built-in Tor (`tor.rs`, `tor::proxy_url`) and `tauri-plugin-notification`. `store.ts` gives atomic create, compare-and-set transitions and corrupt-row isolation; `machine.ts` / `runner.ts` / `lease.ts` / `usePayjoinSessions.ts` drive sender sessions; `psbt.ts` has `rebuildMetadata`, `checkSign2`, `verifyRecipientInputs`, `rawToFinalizedPsbt`; `signer.ts` holds the per-wallet signer answer; `relays.ts` the mailroom list and `operatorOf`. A plain Receive screen (wallet roadmap Phase 1 item 5) does not exist yet.
 - **Upstream practice** (Coconut Wallet, PDK lead as author; read as untrusted data, patterns only): directory random per session, relay random per request, never the same operator; request timeout 60 s over a 30 s long poll; signing window and proposal window 15 min each; the Original broadcast on every failure path to deter probing; close at 1 confirmation; never query the payjoin or original txid; one universal QR shown only after the session opened; copy "may join" and "less reliably"; sender patience about 2 min in their sender.
 
@@ -66,7 +69,7 @@ All paths are in the rust-payjoin checkout at rev 4cb8471 (`~/.cargo/git/checkou
 2. `payjoin` feature `io`. Pulls aws-lc-rs (CMake, Android cross-compiles) and cannot chain the user's SOCKS proxy in front of the relay (reqwest takes one proxy).
 3. `reqwest` with `Proxy::all(relay)`. Works without a user proxy only; the Tor case would still need option 1.
 
-**OHTTP key bootstrap (web, Phase 3)** in section 4.
+**Key sources and their order** in section 4 (owner decision 2026-12-10: bundled file, repo JSON, relay bootstrap in the apps; the `/svc` route and the WebSocket bootstrap are dropped).
 
 ## Design
 
@@ -122,27 +125,48 @@ recv_resume(id, events) -> { state: "polling"|"checking"|"contribute"|"sign"|"po
 - **Candidates for the contributed coin**, in this order (the order is the fallback when `try_preserving_privacy` finds no UIH2-safe coin): in the refreshed UTXO set, confirmed (1+ confirmation), not frozen, not reserved by another receive session or a send session (`lockedOutpoints` extended to receive sessions), not in the Original, of the sender's (majority) input script type, value above dust plus its fee at the ceiling; sorted by closeness to the payment amount (a coin much larger than the payment tells the sender more about the wallet), at most 10 passed. With no candidate: no Payjoin, the Original is broadcast.
 - Underpayment, overpayment and a v1 sender are shown, never blocking.
 
-### 4. OHTTP key bootstrap
+### 4. OHTTP keys: sources, order, staleness
 
-**Native (Phases 1 and 2): `payjoin_ohttp_keys(relay, directory, proxy)` in `src-tauri/src/payjoin.rs`.**
+Owner decision 2026-12-10: no app-run endpoint. Keys come from three sources, all ending in the same check (`OhttpKeys::decode` in the engine, then the first poll must be answered by the directory's gateway).
 
-- Opens TCP to the relay host on 443: direct, or `socks5_connect` through the configured SOCKS proxy or built-in Tor (`tor::proxy_url`), the same choice `http_fetch` makes. Never direct to the directory.
+**Bundled keys (every build).** `src/lib/payjoin/ohttp-keys.json`, checked in:
+
+```json
+{ "version": 1, "fetchedAt": "2026-12-10",
+  "directories": [ { "url": "https://pj.bobspacebkk.com", "keys": "<base64 of the key config bytes>" }, ... ] }
+```
+
+One entry per built-in directory (the three mailroom hosts). `scripts/update-ohttp-keys.mjs` rewrites it: for each directory it GETs `/.well-known/ohttp-gateway` with `Accept: application/ohttp-keys` (directly, or through a relay with `--relay`; it runs on a developer machine or in CI, never on a user's device), checks status 200 and the size cap, writes the base64 and today's date, and exits non-zero on any failure without touching the file. Run before every release (added to the release checklist in `CLAUDE.md` and to the `/deploy` steps); the test build points the file at the local stack instead (a test fixture written by `scripts/payjoin-test-stack.sh`).
+
+**Fresh keys from the repo (no server of the app's own).** The same JSON at `https://raw.githubusercontent.com/Copexit/am-i-exposed/main/src/lib/payjoin/ohttp-keys.json`, a fixed URL in `src/lib/payjoin/receive/keys.ts`:
+
+- Fetched only when a receive session is about to start (never at app start-up, so users who never receive make no request), at most once per 24 h; the result is cached in local storage (`ami-payjoin-ohttp-keys`, the JSON plus the time fetched), cleared with "Clear all data".
+- Used only if it parses, has `version` 1, is under 16 KiB, every `url` is one of the built-in directories (unknown entries ignored, so the file cannot add a server), and the chosen directory's `keys` decode in the engine. Otherwise ignored, and the next source is used.
+- Requested with plain `fetch` (web) or through `http_fetch` with the configured proxy or built-in Tor (apps, as every other app request). The web CSP already allows `https:` in `connect-src`.
+- Privacy: GitHub sees the IP address that fetches it (the proxy's or Tor's in the apps when set), and learns only that a receive is about to start somewhere. The consent sheet says so (section 10).
+
+**Order.**
+
+- **Apps:** relay bootstrap (below), then the cached or freshly fetched repo JSON, then the bundled file. The relay bootstrap goes first because it returns the directory's live key and involves no third party besides the relay.
+- **Website:** cached or freshly fetched repo JSON, then the bundled file. The browser cannot send CONNECT; the WebSocket bootstrap (TLS to the directory inside WASM) is not built.
+- The directory is never contacted directly from a user's device.
+
+**Relay bootstrap (apps): `payjoin_ohttp_keys(relay, directory, proxy)` in `src-tauri/src/payjoin.rs`.**
+
+- Opens TCP to the relay host on 443: direct, or `socks5_connect` through the configured SOCKS proxy or built-in Tor (`tor::proxy_url`), the same choice `http_fetch` makes.
 - TLS to the relay with `tokio-rustls` (ring, webpki roots, the config `electrum.rs` builds without pinning), then `CONNECT <directory host>:443 HTTP/1.1` with `Host` of the same value; anything but a 2xx is an error naming the relay.
 - TLS to the directory host inside the tunnel, then `GET /.well-known/ohttp-gateway HTTP/1.1`, `Accept: application/ohttp-keys`, `Connection: close`; status 200 required; no redirects; body capped at the library's bound (`MAX_OHTTP_KEYS_BODY_LEN`, 65,602 bytes); whole exchange 15 s.
-- Returns the body as base64; `recv_create` decodes it with `OhttpKeys::decode`, so a bad key config fails in the engine. A failure on one relay retries once on the other relay, then the receive screen shows the plain address with "Payjoin servers cannot be reached right now. This request works as a normal payment."
+- Returns the body as base64. A failure on one relay retries once on the other relay, then the next source in the order is used.
 - Test builds: `http://` relay and directory on localhost are allowed (plain CONNECT and plain HTTP inside), never in release builds (`NEXT_PUBLIC_PAYJOIN_TEST`-gated on the TS side, a `debug_assertions` or test-env check on the Rust side).
-- Keys are fetched per session (cheap; a stale cache would break both sides).
 
-**Web (Phase 3): options.**
+**When the session counts as open.** The QR is shown only after the first poll got an answer from the directory's gateway (an encapsulated "nothing yet" response), so a wrong key is caught before anyone sees the request.
 
-| Option | What the browser does | Privacy | Cost | Verdict |
-|---|---|---|---|---|
-| A. WebSocket bootstrap | `wss://relay/https://directory`, then TLS to the directory in WASM (rustls + webpki roots) and one GET | Same as native: relay sees IP, directory sees the relay | rustls in WASM (several hundred KB more), TLS-over-WebSocket glue, a second TLS stack to maintain | Viable later, purist path |
-| B. Direct GET to the directory | `fetch(directory/.well-known/ohttp-gateway)` | Directory sees the user's IP right before a mailbox appears | none | Rejected (breaks the relay rule) |
-| C. Keys bundled at build | read `public/payjoin/ohttp-keys.json` written by CI | no request at all; every visitor uses the same keys | key rotation breaks receiving until a redeploy | Fallback only |
-| D. Keys through the app's own `/svc` route | GET `/svc/payjoin-keys/<directory>` on the coinjoin-stats worker (public site) or the tor-proxy sidecar (self-hosted), an `aggregate` route, cached | the worker sees the IP, but it is the same party that serves the site; the directory never sees the user | one registry entry, no new client code | **Recommended** |
+**Stale key.** When the directory does not know the key ID, the mailroom gateway answers before decapsulation with an unencapsulated **HTTP 400**, `Content-Type: application/problem+json`, body `{"type":"https://iana.org/assignments/http-problem-types#ohttp-key", "title": "key identifier unknown"}` (`payjoin-mailroom/src/directory.rs`, `HandlerError::OhttpKeyRejection`, RFC 9458 key-rejection problem type), and the relay passes status, headers and body through. The library never sees it as such (a non-200 never reaches it; its body would count as `InvalidSize`, transient). So `recv_process_response` checks it first: status 400 and a body containing `http-problem-types#ohttp-key` -> outcome `key-rejected`. A relay could forge that answer, so it counts only when a second relay returns it too. Then:
 
-Recommendation: **D, with C as the offline fallback.** The keys are public and identical for everyone; the integrity risk (a wrong key lets whoever holds it read OHTTP metadata) is no larger than trusting the code served by the same origin. On Umbrel and StartOS the sidecar fetches over Tor. Option A stays open if self-hosters ask for a path without the app's own server. The web phase also needs the `recv_*` WASM exports and a decision on storing the HPKE secret in IndexedDB (section 8).
+1. if a source later in the order has not been tried for this session, the session is recreated with the next source's keys (a new mailbox; nothing was shown yet);
+2. otherwise the session ends (`endKind: "key-rejected"`) and the screen shows the plain address with "The Payjoin server's key changed. Update the app or try again later. This request works as a normal payment."
+
+A decapsulation failure of a 200 answer stays transient (`relay_suspect`), as for sending.
 
 ### 5. Receive state machine
 
@@ -229,7 +253,7 @@ interface ReceiveLock {           // no xpub, derivations or labels
   sent?: "original";              // written before the broadcast request
   watching?: string;              // while confirming: the Payjoin or Original txid the address history shows last
   paidBy?: string;                // the txid that confirmed first (Payjoin or Original)
-  endKind?: "stopped" | "check-failed" | "unreachable";
+  endKind?: "stopped" | "check-failed" | "unreachable" | "key-rejected";
   createdAt: number; expiresAt: number; updatedAt: number; seenAt?: number;
 }
 interface ReceiveProgress {       // protocol state
@@ -249,7 +273,7 @@ interface ReceiveProgress {       // protocol state
 ### 8. Privacy rules
 
 - The backend sees only what a wallet refresh already sends: the session address (a wallet address), own coins' parent transactions, and the Original at broadcast if it comes to that. Never a lookup of the Payjoin txid, the Original's txid, or the sender's outpoints or parent transactions.
-- Relay random per request, never run by the directory's operator; the directory never sees the user's IP (key bootstrap included); built-in servers are exactly the payjoin.org/mailroom list (`https://pj.bobspacebkk.com`, `https://pj.pow.plan-b.foundation`, `https://payjoin.lab.vinteum.org`), so a client using them cannot be told apart from other wallets that do.
+- Relay random per request, never run by the directory's operator; the directory never sees the user's IP (key bootstrap included); the only other party is GitHub, which sees the IP that fetches the repo key file (fetched only when a receive is about to start, through the proxy or Tor in the apps); built-in servers are exactly the payjoin.org/mailroom list (`https://pj.bobspacebkk.com`, `https://pj.pow.plan-b.foundation`, `https://payjoin.lab.vinteum.org`), so a client using them cannot be told apart from other wallets that do.
 - The URI never enters the URL hash or a share link; the local label never enters the URI.
 - The coin offered is chosen to say as little as possible (closeness to the payment, UIH2 avoidance); frozen coins are never offered.
 - After the outcome, the existing Payjoin view can open the Payjoin with an ownership claim (`#tx=<txid>&pj=...`, "You" on the receiver side), built from the session; it never reaches a request or storage.
@@ -258,7 +282,7 @@ interface ReceiveProgress {       // protocol state
 
 **Consent** (once per wallet, from the Payjoin switch on the receive screen; stored with the wallet's local settings, encrypted in the apps like the signer answer): text in section 10. Turning on asks the signer question if the wallet has none (`SignerQuestion`); Trezor and BitBox02 cannot turn it on.
 
-**Receive screen** (desktop and Android apps; the plain Receive screen is a dependency, see phases):
+**Receive screen** (desktop and Android apps; the shared minimal Receive screen, `src/components/wallet/receive/ReceiveScreen.tsx`, built here and reused by Connect wallet; the Payjoin parts plug into it):
 
 ```text
 Receive                                              [x]
@@ -313,11 +337,13 @@ Keys under `wallet.payjoin.receive.*`, six locales (Castilian tuteo), no "we/us/
 - "The sender sees the coin that joins. Freeze any coin you do not want a sender to see."
 - "The sender pays the extra fee for that coin up to the limit their wallet allows; any rest comes out of the amount you receive, never more than spending that coin would cost at today's fast rate."
 - "Payjoin servers pass encrypted messages between both wallets for up to 24 hours. They cannot read the transaction, and a relay keeps your IP address from the server that holds the messages."
+- "To start a Payjoin request, an up-to-date list of Payjoin server keys may be downloaded from GitHub (raw.githubusercontent.com), which sees your IP address, or your proxy's or Tor's in the apps when set. The list is kept on this device for a day."
 - "Keep am-i.exposed open while the sender pays. Your signing device has 15 minutes to sign once the payment arrives. Some sender wallets wait only about 2 minutes and then send a normal payment."
 - "If the Payjoin does not happen, the payment arrives as a normal payment."
 - Buttons: "Turn on", "Not now".
 - About Payjoin: "A Payjoin looks like a payment of a larger amount. Your coin goes in and comes back together with the payment, so the amounts on chain no longer show what was paid. It is not a CoinJoin: only the sender and you take part. The relay sees your IP address but not where the message goes; the server sees the message box but not your IP address. If anything fails, it is a normal payment."
 - Unreachable: "Payjoin servers cannot be reached right now. This request works as a normal payment."
+- Key changed: "The Payjoin server's key changed. Update the app or try again later. This request works as a normal payment."
 - No coin: "No coin can join right now (it needs a confirmed coin that is not frozen). The payment was received without Payjoin."
 - Window over: "The signature window passed. The sender's normal payment was broadcast."
 - Device refused: "Some devices refuse a transaction with inputs from another wallet. Try the compatibility copy, or receive without Payjoin."
@@ -327,7 +353,8 @@ Keys under `wallet.payjoin.receive.*`, six locales (Castilian tuteo), no "we/us/
 ### 11. Docs
 
 - `docs/wallet-roadmap.md` Phase 4: Payjoin receiving (v2), with the phase reached.
-- `docs/development-guide.md`: a "Payjoin receiving" section (engine functions, bootstrap command, records, timers, test stack).
+- `docs/development-guide.md`: a "Payjoin receiving" section (engine functions, key sources and order, `scripts/update-ohttp-keys.mjs`, bootstrap command, records, timers, test stack).
+- `CLAUDE.md` release process: run `node scripts/update-ohttp-keys.mjs` and commit the file before tagging.
 - `CLAUDE.md`: no new build step (same crate).
 - Help entry: receiving, signer table for receiving (updated from the signet test). CHANGELOG.
 
@@ -345,6 +372,7 @@ Keys under `wallet.payjoin.receive.*`, six locales (Castilian tuteo), no "we/us/
 - `recv_finalize` refuses a sender input with placeholder finals, partial sigs or taproot sigs; accepts the stripped copy; refuses a changed ntxid.
 - `recv_classify` / `recv_close` for payjoin, fallback, unrecognized, and a tx spending nothing of the sender.
 - `src-tauri`: `payjoin_ohttp_keys` against a local mailroom relay (plain CONNECT) and through a SOCKS test server; non-2xx CONNECT, redirect, oversize body and timeout are errors; release builds refuse `http://`.
+- Engine: `recv_process_response` with status 400 and the `#ohttp-key` problem body -> `key-rejected`; a 400 with any other body stays transient.
 
 **Unit (TS)**
 - Checklist answers from a wallet fixture (owned by outpoint, by script, unconfirmed and frozen coins counted; seen set and cached answer).
@@ -361,8 +389,10 @@ Keys under `wallet.payjoin.receive.*`, six locales (Castilian tuteo), no "we/us/
 
 **E2E (Playwright)**
 - Native wiring, every phase (`e2e/native/payjoin-receive.spec.ts`, tauri-mock): `payjoin_recv_*` answered by a scripted fake receive engine, `payjoin_ohttp_keys` answered in Node, relay requests through `http_fetch`, sessions in the in-memory store: consent, QR only after open, signature countdown, USB sign (tauri-mock `hw`), outcome, reload resume in each state, Stop.
-- Real engine against the real stack: the test web build (`NEXT_PUBLIC_PAYJOIN_TEST=1`) exposes receiving with `recv_*` WASM exports and a direct key fetch from the localhost directory (test builds only), so `e2e/payjoin-receive.spec.ts` runs the Rust receiver in the browser against two mailrooms and the sender bot: happy path at 1440 and 390 (Original -> sign in Node -> posted -> Payjoin on the chain mock -> 1 confirmation -> received with Payjoin); `give-up` -> received without Payjoin, coin released; signature window via `page.clock` -> Original broadcast (backend mock receives it); proposal window -> Original broadcast; `reuse` -> refused, no broadcast; `own-input` -> refused; `high-minfee` -> no Payjoin, Original broadcast; no candidate coin -> Original broadcast; reload in `sign` -> countdown resumes with the remaining time; compatibility copy round trip.
-- Leak checks: no request carries the xpub or a derivation; no backend request for the Original's or the Payjoin's txid or the sender's outpoints; no request to the directory host except through the relay; the URI never in the hash.
+- Real engine against the real stack: the test web build (`NEXT_PUBLIC_PAYJOIN_TEST=1`) exposes receiving with `recv_*` WASM exports and the bundled key file replaced by the local stack's keys (written by `scripts/payjoin-test-stack.sh`; the repo fetch is pointed at a local stub in test builds), so `e2e/payjoin-receive.spec.ts` runs the Rust receiver in the browser against two mailrooms and the sender bot: happy path at 1440 and 390 (Original -> sign in Node -> posted -> Payjoin on the chain mock -> 1 confirmation -> received with Payjoin); `give-up` -> received without Payjoin, coin released; signature window via `page.clock` -> Original broadcast (backend mock receives it); proposal window -> Original broadcast; `reuse` -> refused, no broadcast; `own-input` -> refused; `high-minfee` -> no Payjoin, Original broadcast; no candidate coin -> Original broadcast; reload in `sign` -> countdown resumes with the remaining time; compatibility copy round trip.
+- Keys (unit, TS): repo JSON accepted only with `version` 1, size under 16 KiB, known directory URLs and keys that decode; an unknown URL entry ignored; a bad file falls back to the bundled copy; fetched only when a session starts and at most once per 24 h (no request at app start-up); order apps relay -> repo -> bundled, web repo -> bundled; `key-rejected` on one relay alone does not end the session, on two it moves to the next source, with none left it ends with the "key changed" copy and the plain address.
+- `scripts/update-ohttp-keys.mjs` (`node --test scripts/__tests__/update-ohttp-keys.test.mjs` against a local HTTP stub): writes the file on success, leaves it untouched and exits non-zero on a failed or oversized answer.
+- Leak checks: no request carries the xpub or a derivation; no backend request for the Original's or the Payjoin's txid or the sender's outpoints; no request to the directory host except through the relay; no request to raw.githubusercontent.com at app start-up or on a wallet scan; the URI never in the hash.
 - `bundle-split.spec.ts`: home, tx scan and wallet scan never load the receive engine.
 
 **Native, manual before each phase ships:** desktop (Linux, macOS, Windows) and Android on signet against payjoin-cli as sender and am-i.exposed as sender; built-in Tor on and off; the signet tester with his device; record each signer's behaviour (plain copy, compatibility copy) in the help table. Ledger: check whether it asks for full previous transactions of the sender's segwit v0 inputs (they cannot be fetched without a lookup this design forbids).
@@ -370,9 +400,9 @@ Keys under `wallet.payjoin.receive.*`, six locales (Castilian tuteo), no "we/us/
 ## Phases (each shippable on its own)
 
 0. **Spike (no UI):** `receive.rs` with the JSON API, the round-trip test against two mailrooms, `payjoin_ohttp_keys` against the local relay with an `http` directory and against a public mailroom over Tor. Record the proposal sizes and the P2SH-P2WPKH input weight path. Gate for everything below.
-1. **Desktop app:** store role, machine, runner, provider integration, receive screen with Payjoin, sign step with countdown, chip, pill and banner, copy in six locales, tests, help. Marked Experimental. Needs the plain Receive screen (wallet roadmap Phase 1 item 5); if it has not shipped, this phase ships a minimal one (next unused external address, QR, copy, local label, the given-out address skipped by the next request).
-2. **Android app:** the same code plus lifecycle: polling and timers resume on foreground (timers are wall-clock, so an overdue window fires on resume), QR signing with the camera, OS notification. Decide the background question first (open questions).
-3. **Website:** OHTTP keys per section 4 (D plus C), `recv_*` WASM exports, the hosted-site warning used for spending, IndexedDB records (the HPKE secret is stored unencrypted there unless the Connect wallet lock has shipped, in which case under that lock).
+1. **Desktop app:** store role, machine, runner, provider integration, receive screen with Payjoin, sign step with countdown, chip, pill and banner, copy in six locales, tests, help. Marked Experimental. Includes the shared minimal Receive screen (owner decision 2026-12-10; wallet roadmap Phase 1 item 5): next unused external address not given out, QR, copy, local label, the Payjoin switch; a component Connect wallet reuses as is. Also the key sources of section 4 (bundled file, update script, repo JSON, relay bootstrap).
+2. **Android app:** the same code plus lifecycle: polling and timers resume on foreground (timers are wall-clock, so an overdue window fires on resume), QR signing with the camera, OS notification. Polls only while the app is open, no foreground service (owner decision 2026-12-10).
+3. **Website:** no server needed (owner decision 2026-12-10): keys from the repo JSON then the bundled file (section 4, already built in Phase 1), `recv_*` WASM exports, the hosted-site warning used for spending, IndexedDB records (the HPKE secret is stored unencrypted there unless the Connect wallet lock has shipped, in which case under that lock).
 4. **Later, not designed here:** background URI pre-reservation and connection test, more than one contributed coin, output substitution for batching.
 
 ## Risks
@@ -389,16 +419,17 @@ Keys under `wallet.payjoin.receive.*`, six locales (Castilian tuteo), no "we/us/
 
 | Part | Estimate |
 |---|---|
-| Phase 0 spike (engine module, round-trip test, bootstrap command) | 3 days |
+| Phase 0 spike (engine module, round-trip test, bootstrap command, key rejection on the local stack) | 3 days |
+| Key sources (bundled JSON, update script, repo fetch and validation, order, key-rejected path) | 2 days |
 | Engine completion and Rust tests | 3 days |
 | Store role, machine, runner, provider | 4 days |
 | PSBT preparation, compatibility copy, `checkReceiveSign` | 2 days |
 | UI (consent, receive, sign with countdown, outcomes, chip, pill, banner) and copy | 4 days |
 | Sender bot, Playwright and native e2e | 4 days |
-| Minimal plain Receive screen, if needed | 2 days |
-| Phase 1 total | about 4 weeks |
+| Shared minimal Receive screen | 2 days |
+| Phase 1 total | about 4.5 weeks |
 | Phase 2 Android lifecycle and testing | 1 week |
-| Phase 3 web (svc route, WASM exports, storage) | 1 week |
+| Phase 3 web (WASM exports, storage, hosted-site warning; no server) | 3 to 4 days |
 
 ## Calls made in this design (check these)
 
@@ -409,6 +440,7 @@ Keys under `wallet.payjoin.receive.*`, six locales (Castilian tuteo), no "we/us/
 - The Original is broadcast by the app on its own on every failure path after the checks passed, never after a failed owned or seen check.
 - Plain PSBT by default; placeholder finals only as a remembered compatibility copy; Trezor and BitBox02 blocked.
 - Relay random per request for receiving (the sender keeps per-session relays).
+- OHTTP keys: apps relay bootstrap, then repo JSON, then bundled; web repo JSON, then bundled; no app-run endpoint (owner decision 2026-12-10).
 - Up to 5 receive sessions may be open per wallet, each with its own never-reused address and at most one reserved coin (builder's call settled 2026-12-10).
 
 ## Left to the builder
@@ -421,6 +453,4 @@ Keys under `wallet.payjoin.receive.*`, six locales (Castilian tuteo), no "we/us/
 
 ## Open questions
 
-1. **Web bootstrap:** is serving the directories' OHTTP keys through am-i.exposed's own `/svc` route (option D, with bundled keys as fallback) acceptable, or should Phase 3 wait for the WebSocket and TLS-in-WASM path (option A) so that no app-run server is involved?
-2. **Plain Receive dependency:** should Phase 1 build the minimal plain Receive screen itself, or wait for the Connect wallet track to ship Receive (wallet roadmap Phase 1 item 5) first?
-3. **Android background:** keep polling only in the foreground (sessions pause when the app is hidden, senders fall back), or add a foreground service with a persistent notification while a receive session is open?
+None left: the three earlier questions (web bootstrap, plain Receive, Android background) were settled by owner decision 2026-12-10 (sections 4, 9 and Phases).
