@@ -119,7 +119,7 @@ export function CreateTxDialog({ plan, recipient, amount, query, scriptType, inf
     typeof fastest === "number" && feeRate > HIGH_FEE_FACTOR * fastest
       ? t("wallet.psbt.warnFeeRate", { rate: fmtN(feeRate), factor: (feeRate / fastest).toFixed(1), defaultValue: "The fee rate ({{rate}} sat/vB) is {{factor}}x the fastest estimate." }) : null,
     plan.fee < plan.vsize
-      ? t("wallet.psbt.warnFeeLow", { defaultValue: "Below 1 sat/vB: some nodes will not relay it." }) : null,
+      ? t("wallet.psbt.warnFeeLow", { defaultValue: "Below 1 sat/vB: the broadcast may be rejected, and some nodes will not relay it." }) : null,
     plan.fee > HIGH_FEE_SHARE * amount
       ? t("wallet.psbt.warnFeeShare", { percent: ((plan.fee / amount) * 100).toFixed(1), defaultValue: "The fee is {{percent}}% of the amount sent." }) : null,
     isOwnAddress(infos, recipient)

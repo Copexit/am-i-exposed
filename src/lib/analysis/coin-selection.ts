@@ -239,6 +239,8 @@ export interface CoinSelectionPlan {
 export interface SpendContext {
   known?: ReadonlySet<string>;
   recipientType?: string;
+  /** The wallet's own address type (its change output); left out: the commonest among its coins */
+  changeType?: AddressType;
 }
 
 interface Excluded {
@@ -289,7 +291,7 @@ interface Fees { rate: number; pay: number; change: number }
  * when unknown), the change output by the wallet's own type (the commonest
  * among its coins: change goes to one of its own addresses).
  */
-function feesOf(coins: readonly CoinSelectionInput[], rate: number, recipientType?: string): Fees {
+function feesOf(coins: readonly CoinSelectionInput[], rate: number, recipientType?: string, changeType?: AddressType): Fees {
   const counts = new Map<AddressType, number>();
   let wallet: AddressType = "unknown";
   for (const c of coins) {
@@ -298,7 +300,7 @@ function feesOf(coins: readonly CoinSelectionInput[], rate: number, recipientTyp
     counts.set(t, n);
     if (n > (counts.get(wallet) ?? 0)) wallet = t;
   }
-  return { rate: Math.max(rate, MIN_RELAY_RATE), pay: OUTPUT_VB[recipientType as AddressType] ?? OUTPUT_VB.unknown, change: OUTPUT_VB[wallet] };
+  return { rate: Math.max(rate, MIN_RELAY_RATE), pay: OUTPUT_VB[recipientType as AddressType] ?? OUTPUT_VB.unknown, change: OUTPUT_VB[changeType ?? wallet] };
 }
 
 const EMPTY: ReadonlySet<string> = new Set();
@@ -453,8 +455,9 @@ function fewestCoins(cands: Candidate[], amount: number, f: Fees, budget: { left
  * least fee; up to ALTERNATIVES sets. `budget.left` is shared and decremented.
  */
 function changelessSets(cands: Candidate[], amount: number, f: Fees, budget: { left: number }): Candidate[][] {
-  const lo = amount + (BASE_VB + f.pay) * f.rate;
-  const hi = lo + f.change * f.rate + CHANGELESS_TOLERANCE;
+  // As settle() prices them (input vbytes are whole): the fee without and with a change output.
+  const lo = amount + Math.ceil(BASE_VB + f.pay) * f.rate;
+  const hi = amount + Math.ceil(BASE_VB + f.pay + f.change) * f.rate + CHANGELESS_TOLERANCE;
   const ev = (c: Candidate) => c.value - c.vb * f.rate;
   const cs = cands.filter(c => ev(c) <= hi).sort((a, b) => ev(a) - ev(b));
   const e = cs.map(ev);
@@ -526,7 +529,8 @@ export const CLOSE_RATIO = 0.1;
  * counted as `absorbed` is (above a 1-output tx's fee): the change plus the
  * change output it no longer pays for. The max extra fee is compared with this.
  */
-const absorbedIf = (change: number, f: Fees) => change + Math.ceil(f.change * f.rate);
+const absorbedIf = (change: number, inVb: number, f: Fees) =>
+  change + feeFor(inVb + BASE_VB + f.pay + f.change, f) - feeFor(inVb + BASE_VB + f.pay, f);
 
 /** Default max extra fee to leave no change: change at or below it can go to miners instead (the tester's 5,000 sats). */
 export const DEFAULT_MAX_ABSORB = 5_000;
@@ -638,11 +642,12 @@ interface DetectContext { round: boolean; recipientType?: string }
  * when the set leaves change of at most `absorbMax` (the change goes to the fee).
  */
 function score(picked: Candidate[], amount: number, f: Fees, absorbMax: number, knownSet: ReadonlySet<string>, detect: DetectContext): Scored | null {
-  let s = settle(picked.reduce((t, c) => t + c.value, 0), picked.reduce((t, c) => t + c.vb, 0), amount, f);
+  const inVb = picked.reduce((t, c) => t + c.vb, 0);
+  let s = settle(picked.reduce((t, c) => t + c.value, 0), inVb, amount, f);
   if (!s) return null;
   const absorbs = absorbMax > 0;
   if (absorbs) {
-    if (s.change === 0 || absorbedIf(s.change, f) > absorbMax) return null;
+    if (s.change === 0 || absorbedIf(s.change, inVb, f) > absorbMax) return null;
     s = { fee: s.fee + s.change, change: 0 };
   }
   const coins = picked.map(c => c.coin);
@@ -948,16 +953,16 @@ export function evaluateSelection(
   outpoints: ReadonlySet<string>,
   paymentAmount: number,
   feeRate: number,
-  { maxAbsorb = DEFAULT_MAX_ABSORB, absorb = false, includeFrozen = false, known = EMPTY, recipientType }: { maxAbsorb?: number; absorb?: boolean; includeFrozen?: boolean } & SpendContext = {},
+  { maxAbsorb = DEFAULT_MAX_ABSORB, absorb = false, includeFrozen = false, known = EMPTY, recipientType, changeType }: { maxAbsorb?: number; absorb?: boolean; includeFrozen?: boolean } & SpendContext = {},
 ): SelectionEvaluation {
   if (!Number.isSafeInteger(paymentAmount) || paymentAmount <= 0 || !Number.isFinite(feeRate) || feeRate <= 0) return { kind: "invalid" };
   // The advisor's coin set (frozen coins left out unless included), plus the picked coins themselves.
   const pool = includeFrozen ? utxos : utxos.filter(u => !u.frozen || outpoints.has(outpointOf(u)));
-  const all = candidatesOf(pool, feeRate, outpoints).cands;
+  const f = feesOf(pool, feeRate, recipientType, changeType);
+  const all = candidatesOf(pool, f.rate, outpoints).cands;
   const picked = all.filter(c => outpoints.has(outpointOf(c.coin)));
   if (picked.length === 0) return { kind: "invalid" };
   const detect = { round: isRoundAmount(paymentAmount), ...(recipientType ? { recipientType } : {}) };
-  const f = feesOf(pool, feeRate, recipientType);
   const x = score(picked, paymentAmount, f, 0, known, detect);
   if (!x) {
     const total = picked.reduce((s, c) => s + c.value, 0);
@@ -1063,14 +1068,14 @@ export function adviseCoinSelection(
   paymentAmount: number,
   feeRate = 5,
   maxAbsorb = DEFAULT_MAX_ABSORB,
-  { known = EMPTY, recipientType }: SpendContext = {},
+  { known = EMPTY, recipientType, changeType }: SpendContext = {},
 ): CoinSelectionAdvice {
   if (!Number.isSafeInteger(paymentAmount) || paymentAmount <= 0 || !Number.isFinite(feeRate) || feeRate <= 0) {
     return { kind: "invalid" };
   }
 
-  const { cands, ...excluded } = candidatesOf(utxos, feeRate);
-  const f = feesOf(utxos, feeRate, recipientType);
+  const f = feesOf(utxos, feeRate, recipientType, changeType);
+  const { cands, ...excluded } = candidatesOf(utxos, f.rate);
   const spendable = cands.reduce((s, c) => s + c.value, 0);
   const allVb = cands.reduce((s, c) => s + c.vb, 0);
   if (!settle(spendable, allVb, paymentAmount, f)) {

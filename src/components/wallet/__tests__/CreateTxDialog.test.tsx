@@ -78,10 +78,10 @@ describe("CreateTxDialog", () => {
     const low = { ...plan, fee: 71, change: 39_929 } as CoinSelectionPlan;
     getRecommendedFees.mockResolvedValueOnce({ fastestFee: 4 });
     open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`, vi.fn(), low);
-    expect(screen.getByText("Below 1 sat/vB: some nodes will not relay it.")).toBeTruthy();
+    expect(screen.getByText("Below 1 sat/vB: the broadcast may be rejected, and some nodes will not relay it.")).toBeTruthy();
     cleanup();
     open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
-    expect(screen.queryByText("Below 1 sat/vB: some nodes will not relay it.")).toBeNull();
+    expect(screen.queryByText("Below 1 sat/vB: the broadcast may be rejected, and some nodes will not relay it.")).toBeNull();
   });
 
   it("shows the rate the fee actually pays: a changeless plan's leftover included, and warns on that rate", async () => {

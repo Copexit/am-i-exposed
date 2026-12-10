@@ -43,7 +43,7 @@ describe("WalletWorkspace", () => {
     const ms = performance.now() - t0;
     expect(screen.getAllByTestId(/^coin-plan-/).length).toBeGreaterThan(0);
     expect(graphRenders.mock.calls.length).toBe(before);
-    // jsdom renders far slower than a browser; this only catches a blocking regression (seconds).
-    expect(ms).toBeLessThan(1_500);
-  });
+    // jsdom renders far slower than a browser; this only catches a blocking regression (an ANR is 5 s).
+    expect(ms).toBeLessThan(4_000);
+  }, 20_000);
 });

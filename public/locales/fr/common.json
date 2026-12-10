@@ -4083,7 +4083,7 @@
   "wallet.psbt.title": "Créer une transaction",
   "wallet.psbt.warnFeeRate": "Le taux de frais ({{rate}} sat/vB) vaut {{factor}}x l'estimation la plus rapide.",
   "wallet.psbt.warnFeeShare": "Les frais représentent {{percent}} % du montant envoyé.",
-  "wallet.psbt.warnFeeLow": "Sous 1 sat/vB : certains nœuds ne la relaieront pas.",
+  "wallet.psbt.warnFeeLow": "Sous 1 sat/vB : la diffusion peut être refusée, et certains nœuds ne la relaieront pas.",
   "wallet.psbt.warnOwn": "Le destinataire est une adresse de ce portefeuille.",
   "wallet.psbt.warnFrozen": "Une pièce gelée est incluse.",
   "wallet.psbt.errStale": "Une pièce de ce plan a été dépensée ou modifiée depuis l'analyse. Actualisez le portefeuille et réessayez.",

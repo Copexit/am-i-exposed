@@ -778,3 +778,41 @@ describe("fee rates below 1 sat/vB", () => {
     expect(fee(0.01)).toBe(15);
   });
 });
+
+describe("review fixes", () => {
+  it("the changeless window matches settle(): the smallest pair that pays is found, not one a few sats short", () => {
+    // 100,000 at 10 sat/vB, 2 P2WPKH inputs: a 1-output tx is 178 vB (1,780 sats), so 50,000 + 51,776 is 4 sats short.
+    const a = plans(adviseCoinSelection([coin(50_000), coin(51_776), coin(51_900)], 100_000, 10, NO_ABSORB));
+    const p = a.plans.find(x => x.change === 0)!;
+    expect(values(p)).toEqual([51_900, 50_000]);
+    expect(p.fee).toBe(1_900);
+    expect(a.plans.some(x => values(x).join() === "51776,50000")).toBe(false);
+  });
+
+  it("a no-change variant never shows more extra fee than the max, at whole and fractional rates", () => {
+    let checked = 0;
+    for (const rate of [0.3, 0.7, 1, 1.5, 2.25, 5, 12.5]) {
+      for (const value of [52_000, 53_333, 54_321, 55_555]) {
+        for (const max of [2_000, 3_000, 4_000, 5_000]) {
+          for (const p of plans(adviseCoinSelection([coin(value)], 50_000, rate, max)).plans) {
+            if (!p.absorbsChange) continue;
+            checked++;
+            expect(p.absorbed).toBeLessThanOrEqual(max);
+            // The max set exactly at what it shows still offers it
+            expect(plans(adviseCoinSelection([coin(value)], 50_000, rate, p.absorbed)).plans.some(x => x.absorbsChange)).toBe(true);
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
+  });
+
+  it("sizes the change from the wallet's own type when given, not the commonest coin type", () => {
+    const w = [coin(100_000), coin(5_000)];
+    const fee = (ctx: object) => plans(adviseCoinSelection(w, 50_000, 1, NO_ABSORB, ctx)).plans.find(p => p.selected.length === 1)!.fee;
+    expect(fee({})).toBe(141);
+    expect(fee({ changeType: "p2tr" })).toBe(153);
+    const e = evaluateSelection(w, new Set([outpointOf(w[0]!)]), 50_000, 1, { changeType: "p2tr" });
+    expect(e.kind === "plan" && e.plan.fee).toBe(153);
+  });
+});

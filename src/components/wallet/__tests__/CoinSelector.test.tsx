@@ -278,6 +278,37 @@ describe("CoinSelector: create transaction flow", () => {
   const spend = { query: XPUB, scriptType: "p2wpkh" as const, onSigned: () => {} };
   const createButtons = () => screen.getAllByTestId("plan-create-tx") as HTMLButtonElement[];
 
+  /** Each plan's coins and fee */
+  const planFees = () => screen.getAllByTestId(/^coin-plan-/).map(p => `${within(p).getByTestId("plan-coins").textContent} ${p.textContent?.match(/Fee[\d,]+ sats/)?.[0]}`);
+
+  it("an address entered after edits keeps the submitted amount: plans unchanged, Create still blocked as stale", () => {
+    const { infos, utxos } = recipientWallet();
+    render(<CoinSelector utxos={utxos} history={infos} spend={spend} />);
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "500000" } });
+    fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT } });
+    const refreshed = planFees();
+    expect(createButtons().every(b => b.disabled)).toBe(true);
+    expect(screen.getAllByText(/The recipient, amount or fee rate changed/).length).toBeGreaterThan(0);
+    // The refresh was for 50,000 (the submitted amount) and this recipient: the same as suggesting that
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "50000" } });
+    expect(createButtons().every(b => !b.disabled)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
+    expect(planFees()).toEqual(refreshed);
+  });
+
+  it("an address entered with the amount cleared keeps the plans", () => {
+    const { infos, utxos } = recipientWallet();
+    render(<CoinSelector utxos={utxos} history={infos} spend={spend} />);
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "50000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Suggest selection" }));
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT } });
+    expect(planFees().length).toBeGreaterThan(0);
+    expect(screen.queryByText("Enter a whole amount in sats and a fee rate above zero.")).toBeNull();
+  });
+
   it("entering the address after Suggest refreshes the plans, so Create is available without a second Suggest", () => {
     const { infos, utxos } = recipientWallet();
     render(<CoinSelector utxos={utxos} history={infos} spend={spend} />);

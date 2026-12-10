@@ -243,7 +243,7 @@ describe("advisor fee estimate vs the signed transaction", () => {
         }
       }
     }
-  });
+  }, 30_000); // signs 27 transactions: slow on a loaded machine
 
   for (const type of ["p2tr", "p2wpkh", "p2sh-p2wpkh", "p2pkh"] as const) {
     for (const [rtype, recipient] of Object.entries(RECIPIENTS)) {

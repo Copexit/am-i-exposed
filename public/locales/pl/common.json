@@ -4343,7 +4343,7 @@
   "wallet.psbt.title": "Utwórz transakcję",
   "wallet.psbt.warnFeeRate": "Stawka opłaty ({{rate}} sat/vB) to {{factor}}x najszybszej prognozy.",
   "wallet.psbt.warnFeeShare": "Opłata wynosi {{percent}}% wysyłanej kwoty.",
-  "wallet.psbt.warnFeeLow": "Poniżej 1 sat/vB: niektóre węzły jej nie przekażą.",
+  "wallet.psbt.warnFeeLow": "Poniżej 1 sat/vB: rozgłoszenie może zostać odrzucone, a niektóre węzły jej nie przekażą.",
   "wallet.psbt.warnOwn": "Odbiorca to adres tego portfela.",
   "wallet.psbt.warnFrozen": "Uwzględniono zamrożoną monetę.",
   "wallet.psbt.errStale": "Moneta z tego planu została wydana lub zmieniona od czasu skanowania. Odśwież portfel i spróbuj ponownie.",

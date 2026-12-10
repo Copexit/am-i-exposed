@@ -94,6 +94,8 @@ export function CoinSelector({ utxos, control, history, spend }: {
   const reuseState = reuse?.address === recipient ? reuse.state : null;
   const host = apiHost(config.mempoolBaseUrl);
   /** Single-sig wallets only: a multisig or unparsable input cannot build a PSBT here */
+  /** The wallet's own address type, for the change output's size (the commonest coin type otherwise) */
+  const changeType = spend ? (spend.scriptType === "p2sh-p2wpkh" ? "p2sh" : spend.scriptType) : undefined;
   const singleSig = useMemo(() => { if (!spend) return false; try { walletKey(spend.query, spend.scriptType); return true; } catch { return false; } }, [spend]);
   /** The plan being turned into a transaction, with the inputs it was computed for (a snapshot: a refresh does not change it) */
   const [creating, setCreating] = useState<{ plan: CoinSelectionPlan; recipient: string; amount: number } | null>(null);
@@ -119,12 +121,15 @@ export function CoinSelector({ utxos, control, history, spend }: {
     setSubmitted(null);
   }
 
-  function run(input: { amount: number; feeRate: number }, withFrozen: boolean, to: string | null = recipientOk ? recipient : null) {
+  /** `input.maxAbsorb` left out: the form's (a new Suggest); given: a re-run of submitted inputs */
+  function run(input: { amount: number; feeRate: number; maxAbsorb?: number }, withFrozen: boolean, to: string | null = recipientOk ? recipient : null) {
     const coins = withFrozen ? utxos : utxos.filter(u => !u.frozen);
     const known = to && history ? recipientHistory(history, utxos, to) : null;
-    const next: Submitted = { ...input, maxAbsorb: parseMaxAbsorb(c.maxAbsorb), recipient: to, history: known };
+    const next: Submitted = { amount: input.amount, feeRate: input.feeRate, maxAbsorb: input.maxAbsorb ?? parseMaxAbsorb(c.maxAbsorb), recipient: to, history: known };
     setSubmitted(next);
-    setAdvice(adviseCoinSelection(coins, input.amount, input.feeRate, next.maxAbsorb, { known: new Set(known?.known.keys()), ...(to ? { recipientType: getAddressType(to) } : {}) }));
+    setAdvice(adviseCoinSelection(coins, input.amount, input.feeRate, next.maxAbsorb, {
+      known: new Set(known?.known.keys()), ...(changeType ? { changeType } : {}), ...(to ? { recipientType: getAddressType(to) } : {}),
+    }));
   }
 
   // "Compare with suggestions" (from the UTXO list): run with the shared inputs.
@@ -135,9 +140,10 @@ export function CoinSelector({ utxos, control, history, spend }: {
   }
 
   // Entering or editing the recipient after a Suggest refreshes the plans: the address is what
-  // "Create transaction" waits for, so a second Suggest is not needed.
+  // "Create transaction" waits for, so a second Suggest is not needed. Only the recipient changes:
+  // the submitted amount, fee rate and max extra fee are kept (unsubmitted edits still block Create).
   if (submitted !== null && (recipientOk ? recipient : null) !== submitted.recipient) {
-    run(parseInputs(c.amount, c.feeRate), includeFrozen);
+    run(submitted, includeFrozen);
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -149,10 +155,10 @@ export function CoinSelector({ utxos, control, history, spend }: {
   const comparing = c.compareSeq > 0 && c.selected.size > 0 && advice?.kind === "plans" && submitted !== null;
   const manual = useMemo(
     () => (comparing ? evaluateSelection(c.utxos, c.selected, submitted.amount, submitted.feeRate, {
-      maxAbsorb: submitted.maxAbsorb, absorb: c.absorb, includeFrozen, known: new Set(submitted.history?.known.keys()),
+      maxAbsorb: submitted.maxAbsorb, absorb: c.absorb, includeFrozen, known: new Set(submitted.history?.known.keys()), ...(changeType ? { changeType } : {}),
       ...(submitted.recipient ? { recipientType: getAddressType(submitted.recipient) } : {}),
     }) : null),
-    [comparing, c.utxos, c.selected, submitted, c.absorb, includeFrozen],
+    [comparing, c.utxos, c.selected, submitted, c.absorb, includeFrozen, changeType],
   );
   const entries = useMemo(() => {
     if (advice?.kind !== "plans") return [];
