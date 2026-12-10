@@ -257,7 +257,7 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
     body = <StopScreen lock={lock} busy={busy} onSendOriginal={() => void sendOriginal()}
       onKeepWaiting={() => void actOn({ t: "keep-waiting" })} onCancelInWallet={() => void actOn({ t: "cancel-in-wallet" })} onClose={p.onClose} />;
   } else {
-    body = <Outcome screen={shown} rec={rec ?? { lock, progress: null }} appNetwork={appNetwork} onClose={p.onClose} />;
+    body = <Outcome screen={shown} rec={{ progress: rec?.progress ?? null, lock }} appNetwork={appNetwork} onClose={p.onClose} />;
   }
 
   return createPortal(

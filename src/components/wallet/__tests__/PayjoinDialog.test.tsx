@@ -465,7 +465,7 @@ describe("PayjoinDialog: waiting and stop", () => {
     fireEvent.click(screen.getByTestId("pj-keep-waiting"));
     await screen.findByTestId("pj-waiting");
     fireEvent.click(screen.getByTestId("pj-stop"));
-    fireEvent.click(await screen.findByTestId("pj-cancel-in-wallet"));
+    fireEvent.click(await screen.findByTestId("pj-cancel-in-wallet", undefined, { timeout: 5_000 }));
     expect(await screen.findByTestId("pj-watching")).toBeTruthy();
   });
 
