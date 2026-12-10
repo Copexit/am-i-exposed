@@ -25,9 +25,17 @@ describe("UrDecoder", () => {
     const parts = Array.from({ length: enc.fragmentsLength * 3 }, () => enc.nextPart().toUpperCase());
     const shuffled = parts.filter((_, i) => i % 3 !== 1).reverse(); // drop a third, reverse order
     const d = new UrDecoder();
-    let last: ReturnType<UrDecoder["receive"]> = { kind: "progress", percent: 0 };
+    let last: ReturnType<UrDecoder["receive"]> = { kind: "progress", percent: 0, received: 0, total: 0 };
     for (const p of shuffled) { last = d.receive(p); if (last.kind === "done") break; }
     expect(last).toEqual({ kind: "done", payload: bytesToHex(psbtBytes) });
+  });
+
+  it("progress reports the parts received of the expected count", () => {
+    const enc = encoderFor(new CryptoPSBT(Buffer.from(psbtBytes)).toUR());
+    const d = new UrDecoder();
+    const first = d.receive(enc.nextPart());
+    expect(first).toEqual({ kind: "progress", percent: Math.round(100 / enc.fragmentsLength), received: 1, total: enc.fragmentsLength });
+    expect(d.receive(enc.nextPart())).toMatchObject({ received: 2, total: enc.fragmentsLength });
   });
 
   it("resets when a different sequence starts (Review Focus 5)", () => {
@@ -36,7 +44,7 @@ describe("UrDecoder", () => {
     const b = encoderFor(new CryptoPSBT(Buffer.from(other)).toUR());
     const d = new UrDecoder();
     d.receive(a.nextPart()); d.receive(a.nextPart());
-    let last: ReturnType<UrDecoder["receive"]> = { kind: "progress", percent: 0 };
+    let last: ReturnType<UrDecoder["receive"]> = { kind: "progress", percent: 0, received: 0, total: 0 };
     for (let i = 0; i < b.fragmentsLength * 3 && last.kind !== "done"; i++) last = d.receive(b.nextPart());
     expect(last).toEqual({ kind: "done", payload: bytesToHex(other) });
   });

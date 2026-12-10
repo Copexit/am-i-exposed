@@ -66,8 +66,9 @@ export class FountainDecoder {
     }
   }
 
-  get progress(): number {
-    return this.seqLen ? this.simple.size / this.seqLen : 0;
+  /** Fragments recovered so far and the expected count (0 before the first part). */
+  get parts(): { received: number; total: number } {
+    return { received: this.simple.size, total: this.seqLen };
   }
 
   private add(idx: Set<number>, data: Uint8Array) {
