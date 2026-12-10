@@ -3763,6 +3763,8 @@
   "backup.useCustomApi": "Utiliser le serveur personnalisé : {{host}}",
   "backup.restoreFailed": "La restauration a échoué. Réessayez.",
   "walletLock.clearCache": "Vider aussi le cache des réponses",
+  "walletLock.clearCacheFailed": "Le cache des réponses n'a pas pu être vidé. Videz-le dans Cache API, dans les paramètres.",
+  "walletLock.sealPending": "Certaines données enregistrées n'ont pas encore pu être chiffrées. Déverrouillez à nouveau pour terminer.",
   "walletLock.title": "Verrouiller les clés de portefeuille enregistrées par mot de passe",
   "walletLock.statusOff": "Désactivé : les clés (xpubs) des favoris de portefeuille sont stockées en clair dans ce navigateur.",
   "walletLock.statusLocked": "Activé : les clés des favoris de portefeuille sont chiffrées. Le mot de passe est demandé avant d'ouvrir un portefeuille verrouillé.",

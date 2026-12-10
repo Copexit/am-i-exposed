@@ -3763,6 +3763,8 @@
   "backup.useCustomApi": "Usar servidor personalizado: {{host}}",
   "backup.restoreFailed": "A restauração falhou. Tente novamente.",
   "walletLock.clearCache": "Limpar também o cache de respostas",
+  "walletLock.clearCacheFailed": "Não foi possível limpar o cache de respostas. Limpe-o em Cache de API, nas configurações.",
+  "walletLock.sealPending": "Alguns dados salvos ainda não puderam ser criptografados. Desbloqueie novamente para concluir.",
   "walletLock.title": "Bloquear com senha as chaves de carteiras salvas",
   "walletLock.statusOff": "Desativado: as chaves (xpubs) dos favoritos de carteira ficam sem criptografia neste navegador.",
   "walletLock.statusLocked": "Ativado: as chaves dos favoritos de carteira estão criptografadas. A senha é pedida antes de abrir uma carteira bloqueada.",

@@ -15,7 +15,7 @@ import { getSigner, setSigner } from "@/lib/payjoin/signer";
 import { walletId, walletKey as psbtWalletKey } from "@/lib/wallet/psbt-builder";
 import { addr } from "@/lib/wallet/__tests__/fake-chain";
 import {
-  disableLock, enableLock, forgetLockedWallets, isUnlocked, lockNow, resolveBookmarkInput, saveWalletBookmark, snapshotDek, unlock, updateVaultEntry, vaultEntry,
+  disableLock, enableLock, forgetLockedWallets, isUnlocked, lockNow, resolveBookmarkInput, saveWalletBookmark, sealPassPending, snapshotDek, unlock, updateVaultEntry, vaultEntry,
   vaultStore,
 } from "../walletVault";
 import { buildBackup, restoreBackup } from "../backup";
@@ -424,6 +424,46 @@ describe("wallet key lock", () => {
       expect(await saved.loadSnapshot(SNAP_KEY, ZPUB, snapshotDek())).toMatchObject({ infos: [{ derived: { address: ADDRESS } }] });
     });
 
+    it("disable interrupted after the open pass (the re-seal fails too): the next unlock seals again", async () => {
+      await seedClear();
+      await enableLock(PW);
+      const actual = await vi.importActual<typeof import("@/lib/wallet/saved-wallets")>("@/lib/wallet/saved-wallets");
+      vi.mocked(saved.openSealedSnapshots).mockImplementationOnce(async (dek) => {
+        await actual.openSealedSnapshots(dek);
+        throw new Error("tab closing");
+      });
+      vi.mocked(saved.sealClearSnapshots).mockRejectedValueOnce(new Error("storage error"));
+      await expect(disableLock(PW)).rejects.toThrow("tab closing");
+      expect(localStorage.getItem(VAULT_KEY)).not.toBeNull();
+      expect(await leaks()).toEqual([ADDRESS]);
+      expect(sealPassPending()).toBe(true);
+      lockNow();
+      await unlock(PW);
+      expect(await leaks()).toEqual([]);
+      expect(sealPassPending()).toBe(false);
+    });
+
+    it("unlock resumes the pass when fingerprint or signer keys are still in storage (no pass marker)", async () => {
+      await seedClear();
+      await enableLock(PW);
+      lockNow();
+      localStorage.setItem("ami-signer-0123456789abcdef", "jade");
+      expect(sealPassPending()).toBe(true);
+      await unlock(PW);
+      expect(localStorage.getItem("ami-signer-0123456789abcdef")).toBeNull();
+      expect(getSigner("0123456789abcdef")).toBe("jade");
+    });
+
+    it("disable writes back the signer answer of a bare xpub without a bookmark", async () => {
+      await seedClear();
+      localStorage.setItem("ami-signer-fedcba9876543210", "keepkey");
+      await enableLock(PW);
+      expect(localStorage.getItem("ami-signer-fedcba9876543210")).toBeNull();
+      expect(await disableLock(PW)).toBe(true);
+      expect(localStorage.getItem("ami-signer-fedcba9876543210")).toBe("keepkey");
+      expect(localStorage.getItem(`ami-signer-${SID}`)).toBe("coldcard");
+    });
+
     it("forget deletes sealed snapshots and their meta", async () => {
       await seedClear();
       await enableLock(PW);
@@ -465,8 +505,10 @@ describe("wallet key lock", () => {
       expect(bookmarkStore.getSnapshot()[0]).not.toHaveProperty("label");
       expect(vaultEntry(placeholderFor(ZPUB))).toMatchObject({ label: "Savings", fingerprint: FP, signer: "coldcard" });
       expect(saved.sealClearSnapshots).not.toHaveBeenCalled();
+      expect(sealPassPending()).toBe(true);
       lockNow();
       await unlock(PW);
+      expect(sealPassPending()).toBe(false);
       expect(await leaks()).toEqual([]);
       expect(vaultEntry(placeholderFor(ZPUB))).toEqual({ input: ZPUB, label: "Savings", scriptType: "p2wpkh", network: "mainnet", fingerprint: FP, signer: "coldcard" });
       // Sealed once: it opens to the snapshot itself, not to another sealed record

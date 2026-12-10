@@ -30,7 +30,7 @@ import type { DataKey } from "@/lib/crypto/envelope";
 import { storage } from "@/lib/platform";
 import { parseXpub, type ScriptType } from "@/lib/bitcoin/descriptor";
 import { FINGERPRINT_PREFIX, fingerprintStorageKey, primeFingerprint } from "@/lib/wallet/fingerprint-memory";
-import { SIGNER_DEVICES, SIGNER_PREFIX, primeSigner, setSigner, type SignerDevice } from "@/lib/payjoin/signer";
+import { SIGNER_DEVICES, SIGNER_PREFIX, primeSigner, storeSignerMemory } from "@/lib/payjoin/signer";
 import { isFingerprint, walletId, walletKey } from "@/lib/wallet/psbt-builder";
 import { forgetSealedSnapshots, openSealedSnapshots, sealClearSnapshots } from "@/lib/wallet/saved-wallets";
 
@@ -133,8 +133,18 @@ function openFields(b: Bookmark, e: VaultEntry): Bookmark {
 const hasClearFields = (b: Bookmark) =>
   b.locked === true && (b.label !== undefined || b.scriptType !== undefined || b.network !== undefined || b.fingerprint !== undefined);
 
-/** Set while a sealing pass is unfinished: the next unlock runs it again. */
+/** Set while a sealing pass (or a turn-off that opened scans) is unfinished: the next unlock seals again. */
 const PASS_KEY = "ami-wallet-lock-pass";
+const isClearKey = (k: string) => k.startsWith(FINGERPRINT_PREFIX) || k.startsWith(SIGNER_PREFIX);
+
+/** Records may still be in clear beside the lock: a pass left unfinished, or fingerprint/signer keys in storage. */
+export function sealPassPending(): boolean {
+  try {
+    return storage.getItem(PASS_KEY) !== null || storage.keys().some(isClearKey);
+  } catch {
+    return false;
+  }
+}
 
 type Result = "ok" | "conflict" | "failed";
 interface Base { vault: string; bookmarks: string; list: Bookmark[] }
@@ -217,7 +227,6 @@ async function withUnlocked(f: (u: Unlocked, base: Base) => Promise<Result>): Pr
 export async function sealAllClearRecords(): Promise<"ok" | "locked" | "failed"> {
   try {
     storage.setItem(PASS_KEY, "1");
-    const isClearKey = (k: string) => k.startsWith(FINGERPRINT_PREFIX) || k.startsWith(SIGNER_PREFIX);
     let moved = new Set<string>();
     const r = await withUnlocked((u, base) => {
       moved = new Set();
@@ -314,7 +323,7 @@ export async function unlock(password: string): Promise<void> {
     });
     // Rewritten by another tab meanwhile: open what it wrote. Lock now pressed meanwhile wins.
     if (r === "locked" && gen === lockGen && vaultRaw() !== rawOf(stored)) continue;
-    if (r === "ok" && (migrated || storage.getItem(PASS_KEY) !== null)) await sealAllClearRecords();
+    if (r === "ok" && (migrated || sealPassPending())) await sealAllClearRecords();
     return;
   }
   throw new Error("Wallet vault keeps changing");
@@ -329,50 +338,64 @@ export async function unlock(password: string): Promise<void> {
  */
 export async function disableLock(password: string): Promise<boolean> {
   let opened: DataKey | null = null;
-  // The lock stays on: nothing opened stays in clear
+  const hadPass = storage.getItem(PASS_KEY) !== null;
+  // The lock stays on: nothing opened stays in clear (else PASS_KEY stays and the next unlock seals)
   const refuse = async () => {
-    if (opened) await sealClearSnapshots(opened).catch(() => 0);
+    if (!opened) return false;
+    try {
+      await sealClearSnapshots(opened);
+      if (!hadPass) storage.removeItem(PASS_KEY);
+    } catch { /* PASS_KEY stays set */ }
     return false;
   };
   for (let i = 0; i < 3; i++) {
-    const stored = vaultStore.getSnapshot();
-    if (!stored) return true;
-    const { entries, dek, migrated } = await openVault(stored, password);
-    if (vaultRaw() !== rawOf(stored)) continue; // rewritten while opening: open the new one
-    if (bookmarkStore.getSnapshot().some((b) => b.locked === true && entries[b.input] === undefined)) return refuse();
-    // A v1 vault's fresh data key sealed nothing
-    if (!migrated) {
-      opened = dek;
-      try { await openSealedSnapshots(dek); } catch { return refuse(); }
-    }
-    // Synchronous from here
-    if (vaultRaw() !== rawOf(stored)) continue;
-    const list = bookmarkStore.getSnapshot();
-    const byInput = new Map<string, Bookmark>();
-    const signers: [string, SignerDevice][] = [];
-    for (const b of list) {
-      let e = b;
-      if (b.locked === true) {
-        const entry = entries[b.input];
-        if (entry === undefined) return refuse();
-        const { locked: _locked, ...rest } = b;
-        e = openFields(rest, entry);
-        const id = entry.signer ? signerIdOf(entry) : null;
-        if (id && entry.signer) signers.push([id, entry.signer]);
+    try {
+      const stored = vaultStore.getSnapshot();
+      if (!stored) return true;
+      const { entries, dek, migrated } = await openVault(stored, password);
+      if (vaultRaw() !== rawOf(stored)) continue; // rewritten while opening: open the new one
+      if (bookmarkStore.getSnapshot().some((b) => b.locked === true && entries[b.input] === undefined)) return await refuse();
+      // A v1 vault's fresh data key sealed nothing
+      if (!migrated) {
+        // Set before any scan is opened: a tab closed before the vault goes is sealed again at the next unlock
+        storage.setItem(PASS_KEY, "1");
+        opened = dek;
+        await openSealedSnapshots(dek);
       }
-      const cur = byInput.get(e.input);
-      if (!cur || e.savedAt > cur.savedAt) byInput.set(e.input, e);
+      // Synchronous from here
+      if (vaultRaw() !== rawOf(stored)) continue;
+      const list = bookmarkStore.getSnapshot();
+      const byInput = new Map<string, Bookmark>();
+      for (const b of list) {
+        let e = b;
+        if (b.locked === true) {
+          const entry = entries[b.input];
+          if (entry === undefined) return await refuse();
+          const { locked: _locked, ...rest } = b;
+          e = openFields(rest, entry);
+          const id = entry.signer ? signerIdOf(entry) : null;
+          if (id && entry.signer) primeSigner(id, entry.signer);
+        }
+        const cur = byInput.get(e.input);
+        if (!cur || e.savedAt > cur.savedAt) byInput.set(e.input, e);
+      }
+      if (!bookmarkStore.set([...byInput.values()].sort((a, b) => b.savedAt - a.savedAt))) return await refuse();
+      vaultStore.remove();
+      setMem(null);
+      // The lock is off now: every signer answer in memory (vault entries, bare xpubs) is stored
+      storeSignerMemory();
+      storage.removeItem(PASS_KEY);
+      // A sealed save that took the data key before the vault went may have landed after the first
+      // pass: opened here. None lands after this one (saveSnapshot refuses a sealed write once the
+      // lock is off). Narrow window left: this pass failing (or the tab closing during it) leaves such
+      // a record sealed under a key that is gone; that wallet then rescans (its BIP329 labels are lost).
+      if (!migrated) await openSealedSnapshots(dek).catch(() => 0);
+      return true;
+    } catch (e) {
+      // A throw after scans were opened (a retry's WrongPassword or DamagedVault included): sealed again
+      await refuse();
+      throw e;
     }
-    if (!bookmarkStore.set([...byInput.values()].sort((a, b) => b.savedAt - a.savedAt))) return refuse();
-    vaultStore.remove();
-    setMem(null);
-    // The lock is off now: stored, not kept in memory
-    for (const [id, d] of signers) setSigner(id, d);
-    storage.removeItem(PASS_KEY);
-    // A sealed save that took the data key before the vault went may have landed after the first
-    // pass: opened here. None lands after this one (saveSnapshot refuses a sealed write once the lock is off).
-    if (!migrated) await openSealedSnapshots(dek).catch(() => 0);
-    return true;
   }
   return refuse();
 }

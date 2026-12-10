@@ -27,7 +27,6 @@ import {
   walletKey, loadSnapshot, saveSnapshot, forgetWallet, fullRescanReason, lastUsedIndex, savedEpoch, onSavedWalletsChanged,
   SavedWalletError, SNAPSHOT_VERSION, type WalletSnapshot,
 } from "@/lib/wallet/saved-wallets";
-import { isLockOn } from "@/lib/backup/wallet-vault";
 import { snapshotDek } from "@/hooks/walletVault";
 
 export type { UtxoTraceResult } from "@/lib/wallet/scan";
@@ -262,8 +261,8 @@ export function useWalletAnalysis() {
         }
 
         // Session only, or wallet lock on (responses would sit unsealed in the cache): no response cache
-        // The lock asked per request: turned on mid-scan (any tab), no response lands in the clear cache
-        const api = createApiClient(cfg, controller.signal, { fresh: !persist, skipCache: isLockOn });
+        // createApiClient skips the response cache while the wallet lock is on, asked per request
+        const api = createApiClient(cfg, controller.signal, { fresh: !persist });
         const backend = cfg.mempoolBaseUrl;
         found ??= await findSaved(backend);
         if (controller.signal.aborted) return;

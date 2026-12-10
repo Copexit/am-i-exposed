@@ -233,11 +233,11 @@ describe("useWalletAnalysis saved wallets", () => {
       expect(r.current.phase).toBe("complete");
       expect(r.current.saved).toBeNull();
       expect(await listSavedWallets()).toEqual([]);
-      // Every client bypasses the response cache: fresh, or skipping it while the lock is on
+      // Every client bypasses the response cache: fresh, or createApiClient's default (skipped while the lock is on)
       expect(clientOpts().length).toBeGreaterThan(0);
       expect(clientOpts().every((o) => {
         const x = o as { fresh?: boolean; skipCache?: () => boolean } | undefined;
-        return x?.fresh === true || x?.skipCache?.() === true;
+        return x?.fresh === true || x?.skipCache === undefined;
       })).toBe(true);
     });
 

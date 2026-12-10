@@ -31,7 +31,7 @@ const withIdbCache = (skip?: () => boolean): WithCache => async (key, fn, ttlFn)
     const ttl = ttlFn ? ttlFn(value) : undefined;
     // Negative TTL signals "don't cache this result"
     if (ttl === undefined || ttl >= 0) {
-      idbPut(key, value, ttl).catch((e) => console.warn("cache write failed:", e));
+      idbPut(key, value, ttl, skip).catch((e) => console.warn("cache write failed:", e));
     }
   }
   return value;

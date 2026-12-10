@@ -3757,6 +3757,8 @@
   "backup.useCustomApi": "Use custom server: {{host}}",
   "backup.restoreFailed": "The restore failed. Try again.",
   "walletLock.clearCache": "Also clear the response cache",
+  "walletLock.clearCacheFailed": "The response cache could not be cleared. Clear it under API Cache in the settings.",
+  "walletLock.sealPending": "Some saved data could not be encrypted yet. Unlock again to finish.",
   "walletLock.title": "Lock saved wallet keys with a password",
   "walletLock.statusOff": "Off: the keys (xpubs) of wallet bookmarks are stored unencrypted in this browser.",
   "walletLock.statusLocked": "On: wallet bookmark keys are encrypted. The password is asked before a locked wallet opens.",

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Lock, LockOpen } from "lucide-react";
 import { useBookmarks } from "@/hooks/useBookmarks";
-import { disableLock, enableLock, forgetLockedWallets, lockNow, useWalletLock } from "@/hooks/walletVault";
+import { disableLock, enableLock, forgetLockedWallets, lockNow, sealPassPending, useWalletLock } from "@/hooks/walletVault";
 import { WrongPasswordError } from "@/lib/crypto/envelope";
 import { idbClear } from "@/lib/api/idb-cache";
 import { UnlockWalletsPrompt } from "@/components/history/UnlockWalletsPrompt";
@@ -32,6 +32,7 @@ export function WalletLockSettings() {
   const [busy, setBusy] = useState(false);
   /** Enable: also delete the response cache (past lookups of the wallets' addresses, kept in clear) */
   const [clearCache, setClearCache] = useState(true);
+  const [clearCacheFailed, setClearCacheFailed] = useState(false);
   const lockedCount = bookmarks.filter((b) => b.locked === true).length;
   const plainCount = bookmarks.filter((b) => b.type === "wallet" && b.locked !== true).length;
 
@@ -95,6 +96,16 @@ export function WalletLockSettings() {
             : t("walletLock.statusLocked", { defaultValue: "On: wallet bookmark keys are encrypted. The password is asked before a locked wallet opens." })}
         {on && plainCount > 0 && ` ${t("walletLock.notLocked", { count: plainCount, defaultValue: "{{count}} wallet bookmarks are not locked yet. Unlock to lock them." })}`}
       </p>
+      {on && !busy && sealPassPending() && (
+        <p role="status" className="text-[11px] text-severity-medium" data-testid="wallet-lock-seal-pending">
+          {t("walletLock.sealPending", { defaultValue: "Some saved data could not be encrypted yet. Unlock again to finish." })}
+        </p>
+      )}
+      {clearCacheFailed && (
+        <p role="alert" className="text-[11px] text-severity-medium" data-testid="wallet-lock-clear-cache-failed">
+          {t("walletLock.clearCacheFailed", { defaultValue: "The response cache could not be cleared. Clear it under API Cache in the settings." })}
+        </p>
+      )}
 
       {mode === "idle" && (
         <div className="flex flex-wrap gap-2">
@@ -116,7 +127,7 @@ export function WalletLockSettings() {
             if (tooShort || pw !== pw2) return;
             void run(async () => {
               const ok = await enableLock(pw);
-              if (ok && clearCache) await idbClear().catch(() => {});
+              if (ok && clearCache) setClearCacheFailed(await idbClear().then(() => false, () => true));
               return ok;
             });
           }}>
@@ -135,7 +146,7 @@ export function WalletLockSettings() {
               ? t("backup.passwordMismatch", { defaultValue: "The passwords do not match." })
               : t("backup.passwordMin", { min: MIN_PASSWORD_LENGTH, defaultValue: "At least {{min}} characters" })}
           </p>
-          <label className="flex items-center gap-2 min-h-[32px] cursor-pointer">
+          <label className="flex items-center gap-2 min-h-[44px] cursor-pointer">
             <input type="checkbox" checked={clearCache} onChange={(e) => setClearCache(e.target.checked)} className="accent-bitcoin" data-testid="wallet-lock-clear-cache" />
             <span className="text-muted">{t("walletLock.clearCache", { defaultValue: "Also clear the response cache" })}</span>
           </label>

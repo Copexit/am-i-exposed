@@ -32,6 +32,11 @@ export function primeSigner(walletId: string, d: SignerDevice): void {
   memory.set(walletId, d);
 }
 
+/** Lock turned off: every answer kept in memory goes back to storage (bare xpubs without a vault entry included). */
+export function storeSignerMemory(): void {
+  for (const [id, d] of [...memory]) setSigner(id, d);
+}
+
 export function setSigner(walletId: string, d: SignerDevice): void {
   if (isLockOn()) return primeSigner(walletId, d);
   memory.delete(walletId);
