@@ -17,6 +17,24 @@ import type { TFunction } from "i18next";
 const nBookmarks = (t: TFunction, count: number) => t("workspace.nBookmarks", { count, defaultValue: "{{count}} bookmarks" });
 const nGraphs = (t: TFunction, count: number) => t("workspace.nGraphs", { count, defaultValue: "{{count}} graphs" });
 
+/** The toast after a backup restore: what came in, and what the wallet lock left out (each item counted once). */
+export function restoredMessage(t: TFunction, r: RestoreResult): string {
+  const parts = [t("backup.restored", { bookmarks: nBookmarks(t, r.bookmarks), graphs: nGraphs(t, r.graphs), defaultValue: "Restored {{bookmarks}} and {{graphs}}." })];
+  if (r.savedWallets > 0) parts.push(t("backup.restoredSavedWallets", { count: r.savedWallets, defaultValue: "{{count}} saved wallet scans restored." }));
+  if (r.skippedWallets > 0) parts.push(skippedMessage(t, r.skippedWallets));
+  if (r.skippedLocked > 0) parts.push(t("backup.skippedLocked", { count: r.skippedLocked, defaultValue: "{{count}} locked wallets were skipped. They rescan when connected again." }));
+  if (r.skippedScans > 0) {
+    const count = r.skippedScans;
+    parts.push(
+      r.skippedScansReason === "locked" ? t("backup.skippedScansLocked", { count, defaultValue: "{{count}} saved wallet scans were not restored while the wallet lock is locked. Unlock it and restore again." })
+        : r.skippedScansReason === "lockRestored" ? t("backup.skippedScansLockRestored", { count, defaultValue: "{{count}} unencrypted saved wallet scans were not restored: the restored wallet lock keeps no scan unencrypted. Those wallets rescan when opened." })
+          : t("backup.skippedScansLockMissing", { count, defaultValue: "{{count}} encrypted saved wallet scans were not restored: their wallet lock was not restored. Those wallets rescan when opened." }),
+    );
+  }
+  if (r.settings > 0) parts.push(t("backup.settingsReload", { defaultValue: "Reload the page to apply the restored settings." }));
+  return parts.join(" ");
+}
+
 export function WorkspaceSettingsPanel() {
   const { t } = useTranslation();
   const { bookmarks, importBookmarks } = useBookmarks();
@@ -46,12 +64,7 @@ export function WorkspaceSettingsPanel() {
   const restored = useCallback((r: RestoreResult) => {
     setPendingBackup(null);
     if (r.error === "storage_full") return storageFull();
-    const parts = [t("backup.restored", { bookmarks: nBookmarks(t, r.bookmarks), graphs: nGraphs(t, r.graphs), defaultValue: "Restored {{bookmarks}} and {{graphs}}." })];
-    if (r.savedWallets > 0) parts.push(t("backup.restoredSavedWallets", { count: r.savedWallets, defaultValue: "{{count}} saved wallet scans restored." }));
-    if (r.skippedWallets > 0) parts.push(skippedMessage(t, r.skippedWallets));
-    if (r.skippedLocked > 0) parts.push(t("backup.skippedLocked", { count: r.skippedLocked, defaultValue: "{{count}} locked wallets were skipped. They rescan when connected again." }));
-    if (r.settings > 0) parts.push(t("backup.settingsReload", { defaultValue: "Reload the page to apply the restored settings." }));
-    showToast("success", parts.join(" "));
+    showToast("success", restoredMessage(t, r));
   }, [showToast, storageFull, t]);
 
   const runImport = useCallback((json: string, includeWallets: boolean) => {

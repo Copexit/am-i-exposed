@@ -468,21 +468,21 @@ export async function backupNeedsPassword(fileVault?: StoredVault): Promise<bool
  * Returns null when storage is full (or the vault kept changing).
  */
 export async function prepareWalletImport(items: unknown[], fileVault?: StoredVault, backupPassword?: string): Promise<
-  { items: unknown[]; acceptLocked: boolean; lockOn: boolean; dropped: number; records: RecordImport } | null
+  { items: unknown[]; acceptLocked: boolean; lockOn: boolean; adopted: boolean; dropped: number; records: RecordImport } | null
 > {
   const isLocked = (b: unknown): b is Bookmark => isValidBookmark(b) && b.type === "wallet" && b.locked === true;
   const hasLocked = items.some(isLocked);
   const none: RecordImport = { open: [], seal: null, keepSealed: false, clear: false };
   if (!isLockOn()) {
-    if (!fileVault || !hasLocked) return { items, acceptLocked: false, lockOn: false, dropped: 0, records: { ...none, clear: true } };
+    if (!fileVault || !hasLocked) return { items, acceptLocked: false, lockOn: false, adopted: false, dropped: 0, records: { ...none, clear: true } };
     if (!vaultStore.set(fileVault)) return null;
     // This browser's own wallets and scans still in clear are sealed at the first unlock
     try { storage.setItem(PASS_KEY, "1"); } catch { /* unlock still locks the plain bookmarks */ }
-    return { items, acceptLocked: true, lockOn: false, dropped: 0, records: { ...none, keepSealed: true } };
+    return { items, acceptLocked: true, lockOn: false, adopted: true, dropped: 0, records: { ...none, keepSealed: true } };
   }
   const same = !!fileVault && rawOf(fileVault) === vaultRaw();
   const start = current();
-  if (!start) return { items, acceptLocked: same, lockOn: true, dropped: 0, records: { ...none, keepSealed: same } };
+  if (!start) return { items, acceptLocked: same, lockOn: true, adopted: false, dropped: 0, records: { ...none, keepSealed: same } };
 
   const file = fileVault ? await openFileVault(start.dek, fileVault, backupPassword) : null;
   const fileEntries = file?.entries ?? {};
@@ -512,7 +512,20 @@ export async function prepareWalletImport(items: unknown[], fileVault?: StoredVa
   // No stored data key (a v1 vault not yet migrated): scans are skipped, never written in clear
   const dek = snapshotDek();
   const records = dek ? { ...none, open: file?.keys ?? [start.dek.key], seal: dek } : none;
-  return { items: out, acceptLocked: true, lockOn: true, dropped, records };
+  return { items: out, acceptLocked: true, lockOn: true, adopted: false, dropped, records };
+}
+
+/**
+ * A restore that adopted `vault` (prepareWalletImport, lock off) failed before its
+ * bookmarks were stored: the lock is off again, as before, and the sealed scans
+ * stored with it go (the lock was off: no other sealed scan opens here either).
+ */
+export async function undoAdoption(vault: StoredVault): Promise<void> {
+  if (vaultRaw() !== rawOf(vault)) return; // changed since (another tab): left as is
+  vaultStore.remove();
+  setMem(null);
+  try { storage.removeItem(PASS_KEY); } catch { /* nothing to seal without a vault */ }
+  await forgetSealedSnapshots().catch(() => {});
 }
 
 /** Change a vault entry's fields (never its key); "ok" without a write when there is no such entry. */

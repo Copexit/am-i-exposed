@@ -6,9 +6,12 @@ import { savedGraphStore } from "@/hooks/useSavedGraphs";
 import type { SavedGraph } from "@/lib/graph/saved-graph-types";
 import { clearSavedWallets, exportSavedWallets, loadSnapshot, saveSnapshot, walletKey, listSavedWallets, SNAPSHOT_VERSION, type WalletSnapshot } from "@/lib/wallet/saved-wallets";
 import { MIN_ITERATIONS, derivePasswordKey, wrapAad, wrapDataKey } from "@/lib/crypto/envelope";
-import { VAULT_KEY, placeholderFor, sealBody, type VaultV2 } from "@/lib/backup/wallet-vault";
+import { VAULT_KEY, placeholderFor, sealBody, type StoredVault, type VaultV2 } from "@/lib/backup/wallet-vault";
 import v1Fixture from "@/lib/backup/__tests__/v1-vault.json";
-import { backupNeedsPassword, enableLock, lockNow, resolveBookmarkInput, snapshotDek, unlock, vaultEntry, vaultStore } from "../walletVault";
+import type { TFunction } from "i18next";
+import { restoredMessage } from "@/components/settings/WorkspaceSettingsPanel";
+import { skippedMessage } from "@/components/settings/WalletLockSettings";
+import { backupNeedsPassword, enableLock, lockNow, resolveBookmarkInput, sealPassPending, snapshotDek, unlock, vaultEntry, vaultStore } from "../walletVault";
 import { getAnalysisSettings, saveAnalysisSettings, DEFAULT_ANALYSIS_SETTINGS } from "@/lib/analysis/settings";
 import { ZPUB, addr, parsed } from "@/lib/wallet/__tests__/fake-chain";
 import { buildBackup, parseBackup, restoreBackup, summarizeBackup } from "../backup";
@@ -55,7 +58,7 @@ describe("full backup", () => {
     await clearSavedWallets();
 
     const r = await restoreBackup(payload!, ALL);
-    expect(r).toEqual({ bookmarks: 2, graphs: 1, savedWallets: 1, settings: 2, skippedWallets: 0, skippedLocked: 0 });
+    expect(r).toEqual({ bookmarks: 2, graphs: 1, savedWallets: 1, settings: 2, skippedWallets: 0, skippedLocked: 0, skippedScans: 0 });
     expect(bookmarkStore.getSnapshot().map((b) => b.input).sort()).toEqual([TXID, ZPUB].sort());
     expect(savedGraphStore.getSnapshot()[0]!.id).toBe("g1");
     expect((await listSavedWallets())[0]!.key).toBe(key);
@@ -96,7 +99,7 @@ describe("full backup", () => {
     bookmarkStore.remove();
     await clearSavedWallets();
     const r = await restoreBackup(full, none);
-    expect(r).toEqual({ bookmarks: 1, graphs: 0, savedWallets: 0, settings: 0, skippedWallets: 0, skippedLocked: 0 });
+    expect(r).toEqual({ bookmarks: 1, graphs: 0, savedWallets: 0, settings: 0, skippedWallets: 0, skippedLocked: 0, skippedScans: 0 });
     expect(bookmarkStore.getSnapshot().some((b) => b.type === "wallet")).toBe(false);
     expect(await listSavedWallets()).toEqual([]);
     expect(localStorage.getItem("ami-theme")).toBeNull();
@@ -134,6 +137,10 @@ describe("full backup", () => {
     expect(localStorage.getItem("other-key")).toBeNull();
   });
 });
+
+/** react-i18next's fallback: the default value with its placeholders filled. */
+const t = ((key: string, opts?: Record<string, unknown>) =>
+  String((opts?.defaultValue as string) ?? key).replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(opts?.[k]))) as unknown as TFunction;
 
 describe("backups with the wallet lock", () => {
   vi.setConfig({ testTimeout: 60_000 });
@@ -315,10 +322,16 @@ describe("backups with the wallet lock", () => {
     await clearSavedWallets();
 
     expect(await backupNeedsPassword(other.walletVault)).toBe(false);
+    // Each wallet counted once: the bookmark message (unlock first) covers its scan
     let r = await restoreBackup(other, OPTS, FILE_PW);
-    expect(r).toMatchObject({ savedWallets: 0, skippedLocked: 1, skippedWallets: 1 });
+    expect(r).toMatchObject({ savedWallets: 0, skippedWallets: 1, skippedLocked: 0, skippedScans: 0 });
+    expect(restoredMessage(t, r)).toBe("Restored 0 bookmarks and 0 graphs. " + skippedMessage(t, 1));
     r = await restoreBackup(clear, OPTS);
-    expect(r).toMatchObject({ savedWallets: 0, skippedLocked: 1, skippedWallets: 1 });
+    expect(r).toMatchObject({ savedWallets: 0, skippedWallets: 1, skippedLocked: 0, skippedScans: 0 });
+    // Scans alone: their own line, with the right reason
+    r = await restoreBackup(other, { ...OPTS, includeWallets: false });
+    expect(r).toMatchObject({ savedWallets: 0, skippedWallets: 0, skippedLocked: 0, skippedScans: 1, skippedScansReason: "locked" });
+    expect(restoredMessage(t, r)).toBe("Restored 0 bookmarks and 0 graphs. 1 saved wallet scans were not restored while the wallet lock is locked. Unlock it and restore again.");
     expect(await rows()).toEqual([]);
     expect(await leaks()).toEqual([]);
 
@@ -344,5 +357,43 @@ describe("backups with the wallet lock", () => {
     expect((await rows())[0]!.json).toBe(entry.json);
     await unlock(FILE_PW);
     expect((await loadSnapshot(KEY, ZPUB, snapshotDek()))?.labels).toHaveLength(40);
+  });
+
+  it("lock off here: a v1 vault in the file is adopted and opens by its password", async () => {
+    const p = { version: 2 as const, createdAt: 0, bookmarks: [lockedBookmark], graphs: [], walletVault: v1Fixture as StoredVault };
+    expect(await restoreBackup(p, OPTS)).toMatchObject({ bookmarks: 1, skippedLocked: 0, skippedScans: 0 });
+    expect(vaultStore.getSnapshot()).toEqual(v1Fixture);
+    await unlock("correct horse battery");
+    expect(resolveBookmarkInput(bookmarkStore.getSnapshot()[0]!)).toBe(ZPUB);
+  });
+
+  it("lock off here, wallets not restored: the file's sealed scans are skipped and counted with their reason", async () => {
+    const p = await otherDeviceBackup();
+    const r = await restoreBackup(p, { ...OPTS, includeWallets: false });
+    expect(r).toMatchObject({ savedWallets: 0, skippedLocked: 0, skippedScans: 1, skippedScansReason: "lockMissing" });
+    expect(restoredMessage(t, r)).toContain("1 encrypted saved wallet scans were not restored: their wallet lock was not restored.");
+    expect(vaultStore.getSnapshot()).toBeNull();
+    expect(await rows()).toEqual([]);
+  });
+
+  it("lock off here, vault adopted: the file's clear scans are skipped with their reason", async () => {
+    const p = await otherDeviceBackup();
+    const clearScan = { meta: { ...p.savedWallets![0]!.meta, key: "b".repeat(64) }, json: JSON.stringify({ v: SNAPSHOT_VERSION }) };
+    const r = await restoreBackup({ ...p, savedWallets: [...p.savedWallets!, clearScan] }, OPTS);
+    expect(r).toMatchObject({ savedWallets: 1, skippedLocked: 0, skippedScans: 1, skippedScansReason: "lockRestored" });
+    expect((await rows()).map((x) => x.key)).toEqual([KEY]);
+  });
+
+  it("a restore that fails after adopting the file's vault leaves the lock off, with no sealed scan behind", async () => {
+    const p = await otherDeviceBackup();
+    const set = vi.spyOn(bookmarkStore, "set").mockReturnValue(false);
+    try {
+      expect(await restoreBackup(p, OPTS)).toMatchObject({ error: "storage_full" });
+    } finally {
+      set.mockRestore();
+    }
+    expect(vaultStore.getSnapshot()).toBeNull();
+    expect(sealPassPending()).toBe(false);
+    expect(await rows()).toEqual([]);
   });
 });

@@ -91,8 +91,11 @@ describe("backup import", () => {
     for (const [v, msg] of [[vault, "Wrong password. Try again."], [damaged, "The locked wallets in this backup are damaged. Leave the password empty to restore the rest."]] as const) {
       const onDone = vi.fn();
       render(<BackupImportDialog file={{ version: 2, createdAt: 0, bookmarks: [locked], graphs: [], walletVault: v }} onDone={onDone} onCancel={vi.fn()} />);
+      // Restore waits for the check of the file's vault
+      expect((screen.getByTestId("backup-import-submit") as HTMLButtonElement).disabled).toBe(true);
       fireEvent.click(screen.getByTestId("backup-restore-wallets"));
       const field = await screen.findByTestId("backup-import-lock-password");
+      expect((screen.getByTestId("backup-import-submit") as HTMLButtonElement).disabled).toBe(false);
       fireEvent.change(field, { target: { value: v === vault ? "wrong password" : "file password" } });
       fireEvent.click(screen.getByTestId("backup-import-submit"));
       expect(await screen.findByText(msg)).toBeTruthy();

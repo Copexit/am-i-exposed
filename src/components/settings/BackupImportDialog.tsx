@@ -6,7 +6,7 @@ import { ShieldAlert } from "lucide-react";
 import { parseBackup, restoreBackup, summarizeBackup, type BackupPayload, type RestoreResult } from "@/hooks/backup";
 import { isSealedEnvelope, openJson, WrongPasswordError } from "@/lib/crypto/envelope";
 import { DamagedVaultError, openVault } from "@/lib/backup/wallet-vault";
-import { backupNeedsPassword } from "@/hooks/walletVault";
+import { backupNeedsPassword, isUnlocked } from "@/hooks/walletVault";
 import { getAnalysisSettings } from "@/lib/analysis/settings";
 import { inputClass } from "./BackupExportDialog";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
@@ -30,7 +30,8 @@ export function BackupImportDialog({ file, onDone, onCancel }: {
   const [pw, setPw] = useState("");
   const [error, setError] = useState<"wrong" | "invalid" | "failed" | "lockWrong" | "lockDamaged" | null>(null);
   const [lockPw, setLockPw] = useState("");
-  const [needsLockPw, setNeedsLockPw] = useState(false);
+  /** backupNeedsPassword's answer and the payload it is for */
+  const [lockCheck, setLockCheck] = useState<{ for: BackupPayload; needs: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [wallets, setWallets] = useState(false);
   const [saved, setSaved] = useState(true);
@@ -38,9 +39,12 @@ export function BackupImportDialog({ file, onDone, onCancel }: {
   const [customApi, setCustomApi] = useState(false);
   const cacheOn = getAnalysisSettings().enableCache;
 
+  // Known at once without a vault in the file or an unlocked lock here; else null (Restore waits) until checked
+  const needsLockPw = !payload?.walletVault || !isUnlocked() ? false : lockCheck?.for === payload ? lockCheck.needs : null;
   useEffect(() => {
+    if (!payload?.walletVault) return;
     let live = true;
-    void backupNeedsPassword(payload?.walletVault).then((v) => { if (live) setNeedsLockPw(v); });
+    void backupNeedsPassword(payload.walletVault).then((needs) => { if (live) setLockCheck({ for: payload, needs }); });
     return () => { live = false; };
   }, [payload]);
 
@@ -59,7 +63,7 @@ export function BackupImportDialog({ file, onDone, onCancel }: {
   };
 
   const restore = async () => {
-    if (!payload || busy) return;
+    if (!payload || busy || needsLockPw === null) return;
     setBusy(true);
     setError(null);
     const lockPassword = needsLockPw && lockPw ? lockPw : undefined;
@@ -165,7 +169,7 @@ export function BackupImportDialog({ file, onDone, onCancel }: {
           {t("wallet.bookmark.cancel", { defaultValue: "Cancel" })}
         </button>
         {(s || isSealedEnvelope(file)) && (
-          <button type="submit" disabled={busy || (!s && !pw)} data-testid="backup-import-submit"
+          <button type="submit" disabled={busy || (!s && !pw) || (!!s && needsLockPw === null)} data-testid="backup-import-submit"
             className="text-bitcoin hover:text-bitcoin-hover font-medium cursor-pointer min-h-[44px] disabled:opacity-40 disabled:cursor-not-allowed">
             {s ? t("backup.restore", { defaultValue: "Restore" }) : t("backup.unlock", { defaultValue: "Open" })}
           </button>
