@@ -216,6 +216,8 @@ export interface CoinSelectionPlan {
   change: number;
   /** Changeless only: leftover sats added to the fee instead of a change output */
   absorbed: number;
+  /** Estimated vsize of the transaction (inputs, payment output, change output when there is change) */
+  vsize: number;
   /** The no-change variant of a plan whose change was at most the max extra fee: `absorbed` is that change, paid to miners */
   absorbsChange: boolean;
   /** Distinct certain linkage clusters among the selected coins */
@@ -781,6 +783,9 @@ function candidatesOf(utxos: CoinSelectionInput[], feeRate: number, keep?: Reado
   return { cands, dustExcluded: utxos.length - notDust.length, uneconomical: notDust.length - usable.length };
 }
 
+/** The rate the plan's fee actually pays (absorbed leftover included), sat/vB to one decimal. */
+export const effectiveFeeRate = (p: Pick<CoinSelectionPlan, "fee" | "vsize">) => Math.round((p.fee / p.vsize) * 10) / 10;
+
 export const outpointOf = (c: CoinSelectionInput) => `${c.utxo.txid}:${c.utxo.vout}`;
 
 /** New links a plan creates: `certain` joins of unrelated groups, `inferred` joins of coins only probably linked already. */
@@ -997,7 +1002,8 @@ function buildPlan(x: Scored, amount: number, f: Fees, fallback: boolean, maxAbs
   const inputTotal = x.picked.reduce((s, c) => s + c.value, 0);
   const inVb = x.picked.reduce((s, c) => s + c.vb, 0);
   const { fee, change, origins, groups } = x;
-  const absorbed = change === 0 ? fee - Math.ceil((inVb + BASE_VB + f.pay) * f.rate) : 0;
+  const vsize = inVb + BASE_VB + f.pay + (change > 0 ? f.change : 0);
+  const absorbed = change === 0 ? fee - Math.ceil(vsize * f.rate) : 0;
   const warnings: PlanWarning[] = [];
 
   // The spend-change-on-its-own rule first: it outranks everything but the label rules, which unshift below.
@@ -1029,7 +1035,7 @@ function buildPlan(x: Scored, amount: number, f: Fees, fallback: boolean, maxAbs
 
   return {
     strategy: strategyOf(x), fallback, facts: x.facts,
-    selected: withHints(coins), inputTotal, paymentAmount: amount, fee, change, absorbed, absorbsChange: x.absorbs, origins, groups, warnings,
+    selected: withHints(coins), inputTotal, paymentAmount: amount, fee, change, absorbed, vsize, absorbsChange: x.absorbs, origins, groups, warnings,
     labelRules: x.labels.rules,
     path: decisionPath(x, change, absorbed, amount, known),
   };

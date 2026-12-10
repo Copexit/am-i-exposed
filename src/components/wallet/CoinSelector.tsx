@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "rea
 import { useTranslation } from "react-i18next";
 import {
   adviseCoinSelection,
+  effectiveFeeRate,
   evaluateSelection,
   noCleanOption,
   planAvoids,
@@ -95,7 +96,7 @@ export function CoinSelector({ utxos, control, history, spend }: {
   /** Single-sig wallets only: a multisig or unparsable input cannot build a PSBT here */
   const singleSig = useMemo(() => { if (!spend) return false; try { walletKey(spend.query, spend.scriptType); return true; } catch { return false; } }, [spend]);
   /** The plan being turned into a transaction, with the inputs it was computed for (a snapshot: a refresh does not change it) */
-  const [creating, setCreating] = useState<{ plan: CoinSelectionPlan; recipient: string; amount: number; feeRate: number } | null>(null);
+  const [creating, setCreating] = useState<{ plan: CoinSelectionPlan; recipient: string; amount: number } | null>(null);
   /** The form still says what the plans were computed for */
   const formNow = parseInputs(c.amount, c.feeRate);
   const formMatches = submitted !== null && submitted.recipient === recipient && submitted.amount === formNow.amount && submitted.feeRate === formNow.feeRate;
@@ -200,7 +201,6 @@ export function CoinSelector({ utxos, control, history, spend }: {
             plan={creating.plan}
             recipient={creating.recipient}
             amount={creating.amount}
-            feeRate={creating.feeRate}
             query={spend.query}
             scriptType={spend.scriptType}
             infos={history}
@@ -373,7 +373,7 @@ export function CoinSelector({ utxos, control, history, spend }: {
                       : !formMatches
                         ? t("wallet.psbt.blockedStale", { defaultValue: "The recipient, amount or fee rate changed. Suggest a selection again to create the transaction." })
                         : null,
-                  onCreate: () => { if (submitted?.recipient) setCreating({ plan, recipient: submitted.recipient, amount: submitted.amount, feeRate: submitted.feeRate }); },
+                  onCreate: () => { if (submitted?.recipient) setCreating({ plan, recipient: submitted.recipient, amount: submitted.amount }); },
                 } : undefined}
               />
             );
@@ -612,7 +612,8 @@ function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, create, ref
     : plan.strategy === "probably-linked" ? "probablyLinked" : "merge";
   const stats = [
     { label: t("wallet.coinSel.inputs", { defaultValue: "Inputs" }), value: fmtN(plan.selected.length) },
-    { label: t("wallet.coinSel.fee", { defaultValue: "Fee" }), value: `${fmtN(plan.fee)} ${sats}` },
+    // The rate the fee actually pays (a changeless plan's leftover included)
+    { label: t("wallet.coinSel.fee", { defaultValue: "Fee" }), value: `${fmtN(plan.fee)} ${sats} (${fmtN(effectiveFeeRate(plan))} sat/vB)` },
     { label: t("wallet.coinSel.change", { defaultValue: "Change" }), value: plan.change > 0 ? `${fmtN(plan.change)} ${sats}` : t("wallet.coinSel.noChange", { defaultValue: "No change" }) },
     {
       label: t("wallet.coinSel.origins", { defaultValue: "Origins" }),

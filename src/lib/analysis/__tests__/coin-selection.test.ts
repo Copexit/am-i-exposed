@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  adviseCoinSelection, comparePrivacy, noCleanOption, buildCoinInputs, evaluateSelection, outpointOf, rankPlans, MAX_PLANS, PLAN_CRITERIA,
+  adviseCoinSelection, effectiveFeeRate, comparePrivacy, noCleanOption, buildCoinInputs, evaluateSelection, outpointOf, rankPlans, MAX_PLANS, PLAN_CRITERIA,
   type CoinSelectionInput, type CoinSelectionAdvice, type CoinSelectionPlan,
 } from "../coin-selection";
 import type { WalletAddressInfo } from "../wallet-audit";
@@ -640,7 +640,7 @@ describe("Privacy first is a total order", () => {
     strategy: "single-coin", fallback: false,
     facts: { violations: [], known: false, links: 0, softLinks: false, change: "small", detectable: [], probable: 0, inputs: 1, fee, changeCoins: [] },
     selected: [{ utxo: { txid: id, vout: 0, value: 1, status: { confirmed: true } }, address: "x", hints: [] }],
-    inputTotal: 0, paymentAmount: 50_000, fee, change, absorbed: 0, absorbsChange: false, origins: 1, groups: 1, warnings: [], labelRules: [], path: [],
+    inputTotal: 0, paymentAmount: 50_000, fee, change, absorbed: 0, vsize: 140, absorbsChange: false, origins: 1, groups: 1, warnings: [], labelRules: [], path: [],
   });
   const permutations = <T,>(xs: T[]): T[][] => xs.length <= 1 ? [xs] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map(p => [x, ...p]));
   const key = (ps: CoinSelectionPlan[]) => ps.map(p => p.selected[0]!.utxo.txid).join();
@@ -748,5 +748,18 @@ describe("adviseCoinSelection: an 11-coin wallet (Android report: the app hung a
         expect(a.kind).not.toBe("invalid");
       }
     }
+  });
+});
+
+describe("effective fee rate", () => {
+  it("a plan's vsize counts the change output only when there is change; the leftover raises the rate paid", () => {
+    const a = plans(adviseCoinSelection([coin(64_000)], 50_000, 5, 20_000));
+    const withChange = a.plans.find(p => p.change > 0)!;
+    const changeless = a.plans.find(p => p.absorbsChange)!;
+    expect(withChange.vsize).toBe(10 + 68 + 31 + 31);
+    expect(effectiveFeeRate(withChange)).toBe(5);
+    expect(changeless.vsize).toBe(10 + 68 + 31);
+    expect(changeless.fee).toBe(14_000);
+    expect(effectiveFeeRate(changeless)).toBe(128.4);
   });
 });
