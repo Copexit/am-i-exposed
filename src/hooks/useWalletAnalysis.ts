@@ -179,7 +179,7 @@ export function useWalletAnalysis() {
   const { network, setNetwork, config, configFor, customApiUrl, isUmbrel, isCustomApi, networkUnverified } = useNetwork();
 
   const analyze = useCallback(
-    async (input: string, scriptTypeOverride?: ScriptType, gapLimitOverride?: number, { fullRescan = false } = {}) => {
+    async (input: string, scriptTypeOverride?: ScriptType, gapLimitOverride?: number, { fullRescan = false }: { fullRescan?: boolean; persist?: boolean } = {}) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;

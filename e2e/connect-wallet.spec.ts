@@ -1,17 +1,26 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import { mockMempoolApi } from "./helpers/mock-api";
-import { FP, MASTER, XPUB, mockWallet } from "./helpers/test-wallet";
+import { DESCRIPTOR, FP, MASTER, XPUB, mockWallet } from "./helpers/test-wallet";
 
 const RECIPIENT = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const TXID = "0b6461de422c46a221db99608fcbe0326e4f2325ebf2a47c9faf660ed61ee6a4";
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    sessionStorage.setItem("xpub-privacy-ack", "1");
+// Tests that check the xpub warning itself start without the session ack
+const WARNS = /^onboarding scan/;
+
+test.beforeEach(async ({ page }, testInfo) => {
+  await page.addInitScript((ack) => {
+    if (ack) sessionStorage.setItem("xpub-privacy-ack", "1");
     localStorage.setItem("analysis-settings", JSON.stringify({ walletGapLimit: 2 }));
-  });
+  }, !WARNS.test(testInfo.title));
   await mockMempoolApi(page);
 });
+
+/** The connection step (public mempool.space here): its Continue ends the sheet and starts the scan */
+async function continueConnection(sheet: Locator) {
+  await expect(sheet.getByRole("heading", { name: "Who sees this wallet" })).toBeVisible();
+  await sheet.getByRole("button", { name: /^Continue( anyway)?$/ }).click();
+}
 
 test("connect from the landing: Coldcard Mk4, wallet file, results", async ({ page }) => {
   await page.goto("/");
@@ -30,6 +39,8 @@ test("connect from the landing: Coldcard Mk4, wallet file, results", async ({ pa
     mimeType: "application/json",
     buffer: Buffer.from(json),
   });
+  await sheet.getByRole("button", { name: "Yes, continue" }).click();
+  await continueConnection(sheet);
   await expect(page.getByTestId("wallet-results")).toBeVisible({ timeout: 20_000 });
 });
 
@@ -88,6 +99,7 @@ test("bare xpub + fingerprint, then Create transaction does not ask for it", asy
   await expect(sheet.getByRole("heading", { name: "Check the wallet" })).toBeVisible();
   await sheet.getByRole("textbox", { name: "Master fingerprint" }).fill(FP);
   await sheet.getByRole("button", { name: "Yes, continue" }).click();
+  await continueConnection(sheet);
   await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
 
   await page.getByRole("button", { name: /Coin Selection Advisor/ }).click();
@@ -99,4 +111,25 @@ test("bare xpub + fingerprint, then Create transaction does not ask for it", asy
   const dialog = page.getByTestId("create-tx-dialog");
   await expect(dialog.getByTestId("create-tx-recipient")).toHaveText(RECIPIENT);
   await expect(dialog.locator('[data-testid="create-tx-fingerprint"]')).toHaveCount(0);
+});
+
+test("onboarding scan shows no xpub warning; a later paste in the main field does", async ({ page }) => {
+  await mockWallet(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connect a wallet" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByTestId("connect-device-xpub").click();
+  await sheet.getByRole("textbox").fill(DESCRIPTOR);
+  await sheet.getByRole("button", { name: "Continue" }).click();
+  await sheet.getByRole("button", { name: "Yes, continue" }).click();
+  await continueConnection(sheet);
+  await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
+  const warning = page.getByRole("alertdialog", { name: "Privacy Warning - Wallet Scan" });
+  await expect(warning).toHaveCount(0);
+
+  // The sheet's acknowledgment is for that wallet only: a paste in the main field still warns
+  await page.getByRole("button", { name: /New scan/ }).first().click();
+  await page.getByTestId("address-input").fill(XPUB);
+  await page.getByTestId("scan-button").click();
+  await expect(warning).toBeVisible();
 });

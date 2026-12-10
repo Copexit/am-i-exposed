@@ -24,8 +24,8 @@ export interface ConnectWalletSheetProps {
   /** From the hash: device to open at, or null for the grid */
   initialDevice: string | null;
   onClose: () => void;
-  /** Phase 2: the confirmed single-sig payload; page.tsx passes handleSubmit */
-  onPayload: (payload: string) => void;
+  /** The confirmed single-sig payload after the connection step; page.tsx passes startWalletScan */
+  onStartScan: (payload: string, opts: { persist: boolean; acknowledged: boolean; source: "connect" | "paste" }) => void;
 }
 
 /**
@@ -39,7 +39,7 @@ export function commitConnectChoices(s: ConnectState, spec: DeviceSpec | null): 
 }
 
 /** Guided watch-only import: pick a device, follow its export steps, hand over the payload. */
-export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: ConnectWalletSheetProps): JSX.Element {
+export function ConnectWalletSheet({ initialDevice, onClose, onStartScan }: ConnectWalletSheetProps): JSX.Element {
   const { t } = useTranslation();
   const { network } = useNetwork();
   const [s, dispatch] = useReducer(connectReducer, initialDevice, (deviceId) => connectReducer(initialConnect, { type: "open", deviceId }));
@@ -65,13 +65,14 @@ export function ConnectWalletSheet({ initialDevice, onClose, onPayload }: Connec
 
   const confirm = (fingerprint: string | null, accountPath: string | null) => dispatch({ type: "confirm", fingerprint, accountPath });
 
-  // Phase 3: Continue on the connection step ends the sheet (no storage step yet), handed over once
+  // Phase 3: Continue on the connection step ends the sheet (no storage step yet), handed over once.
+  // The step told the user who sees the wallet: that counts as the xpub warning.
   const connectionOk = () => {
     if (handedOver.current || !s.payload) return;
     handedOver.current = true;
     dispatch({ type: "connectionOk" });
     commitConnectChoices(s, deviceById(s.deviceId));
-    onPayload(s.payload);
+    onStartScan(s.payload, { persist: true, acknowledged: true, source: "connect" });
     close();
   };
   const canGoBack = s.step >= 2 && s.step <= 4;

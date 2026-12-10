@@ -36,7 +36,7 @@ export default function ScannerPage() {
     analysis, wallet, walletActive, recent, bookmarks: bm, inputRef, pendingHash, pendingXpub,
     xpubAddressCount, apiEndpoint, isThirdPartyApi, isLocalApi, ariaStatus,
     handleSubmit, handleBack, handleBroadcastSuccess, handleXpubConfirm, handleXpubCancel,
-    pendingLocked, handleLockedUnlocked, handleLockedCancel, connect, closeConnect,
+    pendingLocked, handleLockedUnlocked, handleLockedCancel, connect, closeConnect, startWalletScan,
   } = useScanner();
   const {
     phase, query, inputType, steps, result, txData, addressData,
@@ -216,13 +216,13 @@ export default function ScannerPage() {
       )}
 
       {/* Keyed by device: the sheet reads it once, so #connect=a -> #connect=b remounts it.
-          The hash is restored before handleSubmit writes its own; the sheet's later onClose is a no-op. */}
+          The hash is restored before startWalletScan writes its own; the sheet's later onClose is a no-op. */}
       {connect && (
         <ConnectWalletSheet
           key={`connect:${connect.deviceId ?? ""}`}
           initialDevice={connect.deviceId}
           onClose={closeConnect}
-          onPayload={(p) => { closeConnect(); handleSubmit(p); }}
+          onStartScan={(p, opts) => { closeConnect(); startWalletScan(p, opts); }}
         />
       )}
 

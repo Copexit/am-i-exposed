@@ -5,6 +5,8 @@ import { renderHook, act } from "@testing-library/react";
 const m = vi.hoisted(() => ({
   analyze: vi.fn(),
   walletReset: vi.fn(),
+  walletAnalyze: vi.fn(),
+  acked: true,
   setHash: vi.fn(),
   skip: { current: false },
   hr: null as null | { setConnect: (c: { deviceId: string | null; returnHash: string } | null) => void },
@@ -22,15 +24,15 @@ vi.mock("@/hooks/usePayjoinSessions", async (orig) => ({
   ...(await orig<typeof import("@/hooks/usePayjoinSessions")>()),
   usePayjoinSessions: () => ({ act: m.act }),
 }));
-vi.mock("@/hooks/useWalletAnalysis", () => ({ useWalletAnalysis: () => ({ phase: "idle", reset: m.walletReset, analyze: vi.fn() }) }));
+vi.mock("@/hooks/useWalletAnalysis", () => ({ useWalletAnalysis: () => ({ phase: "idle", reset: m.walletReset, analyze: m.walletAnalyze }) }));
 vi.mock("@/hooks/useRecentScans", () => ({ useRecentScans: () => ({ addScan: vi.fn() }) }));
-vi.mock("@/hooks/useBookmarks", () => ({ useBookmarks: () => ({}) }));
+vi.mock("@/hooks/useBookmarks", () => ({ useBookmarks: () => ({}), bookmarkStore: { getSnapshot: () => [] } }));
 vi.mock("@/hooks/useKeyboardNav", () => ({ useKeyboardNav: vi.fn() }));
 vi.mock("@/hooks/useHashRouting", () => ({
   useHashRouting: (cb: NonNullable<typeof m.hr>) => { m.hr = cb; return { pendingHash: null, dismissPendingHash: vi.fn(), skipNextHashChangeRef: m.skip }; },
 }));
 vi.mock("@/lib/hash-nav", () => ({ setHash: m.setHash }));
-vi.mock("@/components/wallet/XpubPrivacyWarning", () => ({ isXpubPrivacyAcked: () => true }));
+vi.mock("@/components/wallet/XpubPrivacyWarning", () => ({ isXpubPrivacyAcked: () => m.acked }));
 vi.mock("@/context/NetworkContext", () => ({
   useNetwork: () => ({ network: "mainnet", customApiUrl: null, isUmbrel: false, config: { mempoolBaseUrl: "https://mempool.space/api" } }),
 }));
@@ -40,8 +42,11 @@ import { useScanner } from "../useScanner";
 import { payjoinHandoff } from "@/hooks/usePayjoinSessions";
 
 const TXID = "b".repeat(64);
+const ZPUB = "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs";
+const XPUB = "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8";
+const CONNECT = { persist: true, acknowledged: true, source: "connect" } as const;
 
-beforeEach(() => { vi.clearAllMocks(); m.skip.current = false; m.local = null; window.location.hash = ""; });
+beforeEach(() => { vi.clearAllMocks(); m.skip.current = false; m.local = null; m.acked = true; window.location.hash = ""; });
 
 describe("useScanner.handleBroadcastSuccess", () => {
   it("sets the tx hash and starts an awaitIndexing scan", () => {
@@ -173,12 +178,12 @@ describe("useScanner connect sheet", () => {
     expect(result.current.connect).toBeNull();
   });
 
-  it("onPayload then onClose leaves the hash handleSubmit wrote", () => {
+  it("onStartScan then onClose leaves the hash startWalletScan wrote", () => {
     const { result } = renderHook(() => useScanner());
     openSheet("");
-    act(() => { result.current.closeConnect(); result.current.handleSubmit(TXID); });
+    act(() => { result.current.closeConnect(); result.current.startWalletScan(ZPUB, CONNECT); });
     act(() => { result.current.closeConnect(); });
-    expect(window.location.hash).toBe(`#tx=${TXID}`);
+    expect(window.location.hash).toBe(`#xpub=${ZPUB}`);
     expect(m.setHash).toHaveBeenCalledTimes(2);
   });
 
@@ -187,5 +192,44 @@ describe("useScanner connect sheet", () => {
     openSheet(`tx=${TXID}`);
     act(() => { m.hr?.setConnect({ deviceId: "coldcard-q", returnHash: "connect" }); });
     expect(result.current.connect).toEqual({ deviceId: "coldcard-q", returnHash: `tx=${TXID}` });
+  });
+});
+
+describe("useScanner.startWalletScan", () => {
+  beforeEach(() => { m.acked = false; });
+
+  it("startWalletScan with acknowledged scans without the warning and leaves isXpubPrivacyAcked false", () => {
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.startWalletScan(ZPUB, CONNECT); });
+    expect(result.current.pendingXpub).toBeNull();
+    expect(m.setHash).toHaveBeenCalledWith(`xpub=${ZPUB}`);
+    expect(m.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: true });
+    expect(sessionStorage.getItem("xpub-privacy-ack")).toBeNull();
+  });
+
+  it("a later handleSubmit of another xpub on a third-party API still shows the warning", () => {
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.startWalletScan(ZPUB, CONNECT); });
+    act(() => { result.current.handleSubmit(XPUB); });
+    expect(result.current.pendingXpub).toBe(XPUB);
+    expect(m.walletAnalyze).toHaveBeenCalledTimes(1);
+  });
+
+  it("startWalletScan without acknowledged on a third-party API shows the warning", () => {
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.startWalletScan(ZPUB, { persist: true, acknowledged: false, source: "paste" }); });
+    expect(result.current.pendingXpub).toBe(ZPUB);
+    expect(m.walletAnalyze).not.toHaveBeenCalled();
+    expect(m.setHash).not.toHaveBeenCalled();
+  });
+
+  it("confirming the warning without don't-show-again starts the scan once", () => {
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.handleSubmit(XPUB); });
+    expect(result.current.pendingXpub).toBe(XPUB);
+    act(() => { result.current.handleXpubConfirm(); });
+    expect(result.current.pendingXpub).toBeNull();
+    expect(m.walletAnalyze).toHaveBeenCalledTimes(1);
+    expect(m.walletAnalyze).toHaveBeenCalledWith(XPUB, undefined, undefined, { persist: true });
   });
 });

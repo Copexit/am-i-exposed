@@ -158,7 +158,13 @@ export function useScanner() {
     },
   });
 
-  const startXpubScan = useCallback((input: string) => {
+  /**
+   * Start a wallet scan. The xpub warning is skipped when the caller already informed the user
+   * (`acknowledged`: the connect sheet's connection step, or a handled warning); it never sets the
+   * session-wide ack, so a later paste still warns. `source` is not read yet.
+   */
+  const startWalletScan = useCallback((input: string, opts: { persist: boolean; acknowledged: boolean; source: "connect" | "paste" }) => {
+    if (!opts.acknowledged && isThirdPartyApi && !isXpubPrivacyAcked()) { setPendingXpub(input); return; }
     // A locked bookmark's key never goes into the URL (history, session restore): its placeholder does
     const newHash = `xpub=${encodeURIComponent(lockedPlaceholder(input) ?? input)}`;
     const oldHash = window.location.hash.slice(1);
@@ -166,8 +172,14 @@ export function useScanner() {
     setHash(newHash);
     reset();
     // Fire-and-forget: the callee catches its own errors.
-    void wallet.analyze(input);
-  }, [reset, wallet, skipNextHashChangeRef]);
+    void wallet.analyze(input, undefined, undefined, { persist: opts.persist });
+  }, [isThirdPartyApi, reset, wallet, skipNextHashChangeRef]);
+
+  // Call sites run after the warning was handled (its confirm sets the session ack only with "don't show again")
+  const startXpubScan = useCallback(
+    (input: string) => startWalletScan(input, { persist: true, acknowledged: true, source: "paste" }),
+    [startWalletScan],
+  );
 
   const handleXpubConfirm = useCallback(() => {
     if (pendingXpub) { startXpubScan(pendingXpub); setPendingXpub(null); }
@@ -279,6 +291,7 @@ export function useScanner() {
     pendingLocked,
     connect,
     closeConnect,
+    startWalletScan,
     xpubAddressCount,
     apiEndpoint,
     isThirdPartyApi,
