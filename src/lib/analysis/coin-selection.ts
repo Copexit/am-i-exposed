@@ -395,7 +395,9 @@ function fewestCoins(cands: Candidate[], amount: number, f: Fees, budget: { left
   /** The ALTERNATIVES best leaves, best first */
   const best: { key: RankKey; set: Candidate[] }[] = [];
   const chosen: number[] = [];
-  const seen = new Set<number>();
+  /** Chosen coins per certain origin, and the distinct origins among them: kept as coins are pushed and popped, so a leaf costs O(1), not O(k). */
+  const perGroup = new Map<number, number>();
+  let distinct = 0;
 
   // ponytail: budgeted k-subset DFS. The first leaf is the top-k set; past the budget
   // on huge wallets the pick is good, not provably best.
@@ -405,9 +407,7 @@ function fewestCoins(cands: Candidate[], amount: number, f: Fees, budget: { left
     if (need === 0) {
       const s = settle(sum, vb, amount, f);
       if (!s) return;
-      seen.clear();
-      for (const i of chosen) seen.add(cands[i]!.group);
-      const key: RankKey = [changeClass(s.change), seen.size, s.change || s.fee];
+      const key: RankKey = [changeClass(s.change), distinct, s.change || s.fee];
       if (best.length < ALTERNATIVES || better(key, best.at(-1)!.key)) {
         let at = best.findIndex(b => better(key, b.key));
         if (at < 0) at = best.length;
@@ -420,9 +420,14 @@ function fewestCoins(cands: Candidate[], amount: number, f: Fees, budget: { left
     // Sorted descending: the next `need` coins are the largest still reachable.
     if (sum + suffix[index]! - suffix[index + need]! < amount + minFee) return;
     const c = cands[index]!;
+    const n = perGroup.get(c.group) ?? 0;
+    if (n === 0) distinct++;
+    perGroup.set(c.group, n + 1);
     chosen.push(index);
     dfs(index + 1, sum + c.value, vb + c.vb);
     chosen.pop();
+    perGroup.set(c.group, n);
+    if (n === 0) distinct--;
     dfs(index + 1, sum, vb);
   }
   dfs(0, 0, 0);
@@ -724,7 +729,14 @@ function leastChangeSets(small: Candidate[], amount: number, f: Fees, budget: { 
     }
     if (chosen.length >= maxK || sum + suffix[index]! < amount || sum - amount >= worst()) return;
     for (let i = index; i < small.length; i++) {
-      if (sum + small[i]!.value - amount >= worst()) continue;
+      if (sum + small[i]!.value - amount >= worst()) {
+        // Sorted descending: skip every coin at least this large at once (a linear skip made each node O(n)).
+        const x = worst() + amount - sum;
+        let l = i + 1, r = small.length;
+        while (l < r) { const m = (l + r) >> 1; if (small[m]!.value >= x) l = m + 1; else r = m; }
+        i = l - 1;
+        continue;
+      }
       chosen.push(small[i]!);
       dfs(i + 1, sum + small[i]!.value, vb + small[i]!.vb);
       chosen.pop();
@@ -894,9 +906,17 @@ const FEE = 8;
  */
 function pareto(plans: CoinSelectionPlan[], tolerance: number): CoinSelectionPlan[] {
   const d = plans.map(dims);
-  const le = (o: number[], i: number[], k: number) => (k === FEE ? o[k]! <= i[k]! + tolerance : o[k]! <= i[k]!);
-  // ponytail: O(n^2) over the scored sets (a few hundred at most on a 1000-coin wallet).
-  return plans.filter((_, i) => !d.some((o, j) => j !== i && o.every((_, k) => le(o, d[i]!, k)) && o.some((v, k) => v < d[i]![k]!)));
+  /** `o` is at least as good as `p` on every fact and strictly better on one. Plain loops: this runs n^2 times. */
+  const dominates = (o: number[], p: number[]) => {
+    let strict = false;
+    for (let k = 0; k < o.length; k++) {
+      if (o[k]! > p[k]! + (k === FEE ? tolerance : 0)) return false;
+      if (o[k]! < p[k]!) strict = true;
+    }
+    return strict;
+  };
+  // ponytail: O(n^2) over the scored sets (several hundred on a 3,000-coin wallet: tens of ms).
+  return plans.filter((_, i) => !d.some((o, j) => j !== i && dominates(o, d[i]!)));
 }
 
 export type SelectionEvaluation =

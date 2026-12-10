@@ -448,7 +448,8 @@ describe("adviseCoinSelection: Privacy first tiers", () => {
     for (const amount of [50_000, 600_000, 3_000_000, 40_000_000, 600_000_000]) {
       const start = performance.now();
       const a = adviseCoinSelection(many, amount, 5);
-      expect(performance.now() - start).toBeLessThan(1_000);
+      // 600M needs ~130 coins: a fewest-coins leaf that recounted origins (O(k)) took ~230 ms here, now ~25 ms.
+      expect(performance.now() - start).toBeLessThan(PERF_BUDGET_MS / 10);
       expect(a.kind).not.toBe("invalid");
     }
   });
