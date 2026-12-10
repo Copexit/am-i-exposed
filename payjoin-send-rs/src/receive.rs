@@ -7,17 +7,19 @@ use std::time::Duration;
 
 use payjoin::bitcoin::base64::engine::general_purpose::STANDARD as B64;
 use payjoin::bitcoin::base64::Engine as _;
-use payjoin::bitcoin::consensus::encode::serialize_hex;
+use payjoin::bitcoin::consensus::encode::{deserialize_hex, serialize_hex};
 use payjoin::bitcoin::hex::DisplayHex;
 use payjoin::bitcoin::psbt::{Input, Psbt};
 use payjoin::bitcoin::secp256k1::rand::random;
-use payjoin::bitcoin::{Address, Amount, FeeRate, OutPoint, Script, ScriptBuf, TxIn, TxOut};
+use payjoin::bitcoin::{
+    Address, Amount, FeeRate, OutPoint, Script, ScriptBuf, Transaction, TxIn, TxOut, Txid,
+};
 use payjoin::persist::{
     InMemoryPersister, OptionalTransitionOutcome, PersistedError, SessionPersister,
 };
 use payjoin::receive::v2::{
-    replay_event_log, CreateRequestError, HasReplyableError, ReceiveSession, Receiver,
-    ReceiverBuilder, SessionEvent, SessionOutcome,
+    replay_event_log, CreateRequestError, HasFallbackTx, HasReplyableError, ReceiveSession,
+    Receiver, ReceiverBuilder, ResolvedBy, SessionEvent, SessionOutcome,
 };
 use payjoin::receive::InputPair;
 use payjoin::{OhttpKeys, OhttpResponse, OutputSubstitution};
@@ -143,11 +145,25 @@ pub struct Contributed {
     pub sender_fee_sat: u64,
 }
 
-/// The Original as the library stores it in its `RetrievedOriginalPayload`
-/// event: the library has no accessor for it (fields private).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Appended {
+    pub events_appended: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecvCancelled {
+    pub events_appended: Vec<String>,
+    /// The Original to broadcast, once the checks let it be one.
+    pub fallback_tx_hex: Option<String>,
+}
+
+/// What the library stores in its events and has no accessor for (fields
+/// private): the Original, and the receiver's outputs from the checklist.
 #[derive(Deserialize)]
+#[allow(clippy::large_enum_variant)] // parsed once, never stored
 enum StoredEvent {
     RetrievedOriginalPayload { original: StoredOriginal },
+    IdentifiedReceiverOutputs(Vec<usize>),
 }
 
 #[derive(Deserialize)]
@@ -167,7 +183,14 @@ struct StoredParams {
 fn stored_original(events: &[String]) -> Option<StoredOriginal> {
     events.iter().find_map(|e| match serde_json::from_str(e) {
         Ok(StoredEvent::RetrievedOriginalPayload { original }) => Some(original),
-        Err(_) => None,
+        _ => None,
+    })
+}
+
+fn stored_owned_vouts(events: &[String]) -> Option<Vec<usize>> {
+    events.iter().find_map(|e| match serde_json::from_str(e) {
+        Ok(StoredEvent::IdentifiedReceiverOutputs(vouts)) => Some(vouts),
+        _ => None,
     })
 }
 
@@ -176,6 +199,8 @@ pub(crate) struct RecvLive {
     session: Option<ReceiveSession>,
     /// Set once the Original has been received.
     original: Option<StoredOriginal>,
+    /// The Original's outputs paying the receiver, set once checked.
+    owned_vouts: Vec<usize>,
     /// OHTTP response contexts by req_id. They cannot be persisted: after a
     /// restart a fresh request is made.
     ctxs: HashMap<String, OhttpResponse>,
@@ -186,6 +211,7 @@ impl RecvLive {
         RecvLive {
             session,
             original: None,
+            owned_vouts: Vec::new(),
             ctxs: HashMap::new(),
         }
     }
@@ -251,11 +277,16 @@ impl Engine {
         Ok(created)
     }
 
-    /// While waiting for the Original: the next long poll.
+    /// The next request: the long poll while waiting for the Original, the
+    /// signed proposal, or the error reply. A proposal too large to send
+    /// (known only once signed) is `no-payjoin` "too-large": cancel and
+    /// broadcast the Original, as for the same error from `recv_contribute`.
     pub fn recv_next_request(&mut self, id: &str, relay: &str) -> Result<HttpReq, EngineError> {
         let live = self.recv.get_mut(id).ok_or(EngineError::UnknownSession)?;
         let (req, ctx) = match &live.session {
             Some(ReceiveSession::Initialized(r)) => r.create_poll_request(relay),
+            Some(ReceiveSession::PayjoinProposal(r)) => r.create_post_request(relay),
+            Some(ReceiveSession::HasReplyableError(r)) => r.create_error_request(relay),
             Some(ReceiveSession::Closed(_)) => return Err(EngineError::Closed),
             Some(_) => return Err(EngineError::Request("no request in this state".into())),
             None => return Err(EngineError::Expired),
@@ -301,38 +332,86 @@ impl Engine {
             Err((error, suspect)) => return Ok(RecvProcessed::transient(error, suspect)),
         };
         let persister = InMemoryPersister::default();
-        match &live.session {
+        let (session, outcome, error) = match live.session.clone() {
             Some(ReceiveSession::Initialized(r)) => {
-                match r.clone().process_response(&body, ctx).save(&persister) {
-                    Ok(OptionalTransitionOutcome::Progress(next)) => {
-                        let appended = events(&persister)?;
-                        live.original = stored_original(&appended);
-                        live.session = Some(ReceiveSession::UncheckedOriginalPayload(next));
-                        Ok(RecvProcessed::new("original", appended))
+                match r.process_response(&body, ctx).save(&persister) {
+                    Ok(OptionalTransitionOutcome::Progress(next)) => (
+                        ReceiveSession::UncheckedOriginalPayload(next),
+                        "original",
+                        None,
+                    ),
+                    Ok(OptionalTransitionOutcome::Stasis(r)) => {
+                        (ReceiveSession::Initialized(r), "waiting", None)
                     }
-                    Ok(OptionalTransitionOutcome::Stasis(_)) => {
-                        Ok(RecvProcessed::new("waiting", Vec::new()))
-                    }
-                    Err(e) if e.is_transient() => {
-                        let message = e.to_string();
-                        // ponytail: the library's decapsulation check is
-                        // crate-private on the receive side, so match its message.
-                        let suspect = message.contains("OHTTP Decapsulation");
-                        Ok(RecvProcessed::transient(message, suspect))
-                    }
+                    Err(e) if e.is_transient() => return Ok(RecvProcessed::transient_from(&e)),
+                    Err(e) => (
+                        ReceiveSession::Closed(SessionOutcome::Aborted),
+                        "fatal",
+                        Some(e.to_string()),
+                    ),
+                }
+            }
+            Some(ReceiveSession::PayjoinProposal(r)) => {
+                match r.process_response(&body, ctx).save(&persister) {
+                    Ok(next) => (ReceiveSession::Monitor(next), "posted", None),
+                    Err(e) if e.is_transient() => return Ok(RecvProcessed::transient_from(&e)),
                     Err(e) => {
-                        live.session = Some(ReceiveSession::Closed(SessionOutcome::Aborted));
-                        Ok(RecvProcessed {
-                            error: Some(e.to_string()),
-                            ..RecvProcessed::new("fatal", events(&persister)?)
-                        })
+                        let message = e.to_string();
+                        // A fatal post always carries the fallback state.
+                        let pending = e
+                            .fatal_state()
+                            .ok_or_else(|| EngineError::Request(message.clone()))?;
+                        (
+                            ReceiveSession::PendingFallback(pending),
+                            "fallback",
+                            Some(message),
+                        )
                     }
                 }
             }
-            Some(ReceiveSession::Closed(_)) => Err(EngineError::Closed),
-            Some(_) => Err(EngineError::UnknownRequest),
-            None => Err(EngineError::Expired),
+            Some(ReceiveSession::HasReplyableError(r)) => {
+                match r.process_error_response(&body, ctx).save(&persister) {
+                    Ok(Some(pending)) => (
+                        ReceiveSession::PendingFallback(pending),
+                        "error-posted",
+                        None,
+                    ),
+                    Ok(None) => (
+                        ReceiveSession::Closed(SessionOutcome::Aborted),
+                        "error-posted",
+                        None,
+                    ),
+                    Err(e) if e.is_transient() => return Ok(RecvProcessed::transient_from(&e)),
+                    Err(e) => {
+                        let message = Some(e.to_string());
+                        match e.fatal_state() {
+                            Some(pending) => (
+                                ReceiveSession::PendingFallback(pending),
+                                "fallback",
+                                message,
+                            ),
+                            None => (
+                                ReceiveSession::Closed(SessionOutcome::Aborted),
+                                "fatal",
+                                message,
+                            ),
+                        }
+                    }
+                }
+            }
+            Some(ReceiveSession::Closed(_)) => return Err(EngineError::Closed),
+            Some(_) => return Err(EngineError::UnknownRequest),
+            None => return Err(EngineError::Expired),
+        };
+        let appended = events(&persister)?;
+        if outcome == "original" {
+            live.original = stored_original(&appended);
         }
+        live.session = Some(session);
+        Ok(RecvProcessed {
+            error,
+            ..RecvProcessed::new(outcome, appended)
+        })
     }
 
     /// What the Original spends and pays, for the receiver's checks.
@@ -443,8 +522,12 @@ impl Engine {
             };
         };
         live.session = Some(session);
+        let appended = events(&persister)?;
+        if let Some(vouts) = stored_owned_vouts(&appended) {
+            live.owned_vouts = vouts;
+        }
         Ok(RecvChecked {
-            events_appended: events(&persister)?,
+            events_appended: appended,
             state: state.into(),
             error,
         })
@@ -478,6 +561,12 @@ impl Engine {
                 o.params.v,
             )
         };
+        let owned_scripts: Vec<ScriptBuf> = live
+            .owned_vouts
+            .iter()
+            .filter_map(|&i| orig.unsigned_tx.output.get(i))
+            .map(|out| out.script_pubkey.clone())
+            .collect();
         let no_payjoin = |why: &str| EngineError::NoPayjoin(why.into());
         let persister = InMemoryPersister::default();
         let mut session = live.session.clone().ok_or(EngineError::Expired)?;
@@ -534,8 +623,12 @@ impl Engine {
         let fee = |p: &Psbt| p.fee().map_err(|e| EngineError::InvalidPsbt(e.to_string()));
         let added_fee = fee(&to_sign)?.to_sat().saturating_sub(fee(&orig)?.to_sat());
         // The sender's fee output, found by script: outputs may have moved.
+        // One sharing a receiver output's script is not attributed (the
+        // library ignores an index at a receiver output): the receiver's
+        // share is never understated.
         let sender_fee_sat = contribution
             .and_then(|(_, i)| orig.unsigned_tx.output.get(i))
+            .filter(|out| !owned_scripts.contains(&out.script_pubkey))
             .and_then(|out| {
                 let now = to_sign
                     .unsigned_tx
@@ -568,6 +661,148 @@ impl Engine {
             Some(_) => Err(EngineError::Request("nothing to sign in this state".into())),
             None => Err(EngineError::Expired),
         }
+    }
+
+    /// Hand in the receiver's signed copy: its own input finalized, every
+    /// sender input bare. Refused (session unchanged) on a changed ntxid or
+    /// any signature material on a sender input.
+    pub fn recv_finalize(&mut self, id: &str, signed_b64: &str) -> Result<Appended, EngineError> {
+        let signed = Psbt::from_str(signed_b64.trim())
+            .map_err(|e| EngineError::InvalidPsbt(e.to_string()))?;
+        let live = self.recv.get_mut(id).ok_or(EngineError::UnknownSession)?;
+        let r = match &live.session {
+            Some(ReceiveSession::ProvisionalProposal(r)) => r.clone(),
+            Some(ReceiveSession::Closed(_)) => return Err(EngineError::Closed),
+            Some(_) => return Err(EngineError::Request("nothing to sign in this state".into())),
+            None => return Err(EngineError::Expired),
+        };
+        let persister = InMemoryPersister::default();
+        let next = r
+            .finalize_signed_proposal(&signed)
+            .save(&persister)
+            .map_err(|e| EngineError::InvalidPsbt(e.to_string()))?;
+        live.session = Some(ReceiveSession::PayjoinProposal(next));
+        Ok(Appended {
+            events_appended: events(&persister)?,
+        })
+    }
+
+    /// Stop the session: the Original to broadcast once the broadcast check
+    /// passed, else closed. Again in the fallback state: its Original, nothing
+    /// appended.
+    pub fn recv_cancel(&mut self, id: &str) -> Result<RecvCancelled, EngineError> {
+        fn pending<S: HasFallbackTx>(
+            r: Receiver<S>,
+            p: &InMemoryPersister<SessionEvent>,
+        ) -> ReceiveSession {
+            let Ok(next) = r.cancel().save(p);
+            ReceiveSession::PendingFallback(next)
+        }
+        let live = self.recv.get_mut(id).ok_or(EngineError::UnknownSession)?;
+        let p = InMemoryPersister::default();
+        let aborted = ReceiveSession::Closed(SessionOutcome::Aborted);
+        let session = match live.session.clone().ok_or(EngineError::Expired)? {
+            ReceiveSession::Initialized(r) => {
+                let Ok(()) = r.cancel().save(&p);
+                aborted
+            }
+            ReceiveSession::UncheckedOriginalPayload(r) => {
+                let Ok(()) = r.cancel().save(&p);
+                aborted
+            }
+            ReceiveSession::MaybeInputsOwned(r) => pending(r, &p),
+            ReceiveSession::MaybeInputsSeen(r) => pending(r, &p),
+            ReceiveSession::OutputsUnknown(r) => pending(r, &p),
+            ReceiveSession::WantsOutputs(r) => pending(r, &p),
+            ReceiveSession::WantsInputs(r) => pending(r, &p),
+            ReceiveSession::WantsFeeRange(r) => pending(r, &p),
+            ReceiveSession::ProvisionalProposal(r) => pending(r, &p),
+            ReceiveSession::PayjoinProposal(r) => pending(r, &p),
+            ReceiveSession::Monitor(r) => pending(r, &p),
+            ReceiveSession::HasReplyableError(r) => {
+                let Ok(next) = r.cancel().save(&p);
+                next.map_or(aborted, ReceiveSession::PendingFallback)
+            }
+            s @ ReceiveSession::PendingFallback(_) => s,
+            ReceiveSession::Closed(_) => return Err(EngineError::Closed),
+        };
+        let fallback_tx_hex = match &session {
+            ReceiveSession::PendingFallback(r) => Some(serialize_hex(r.fallback_tx())),
+            _ => None,
+        };
+        live.session = Some(session);
+        Ok(RecvCancelled {
+            events_appended: events(&p)?,
+            fallback_tx_hex,
+        })
+    }
+
+    /// "payjoin" | "fallback" | "unrecognized" for a transaction spending a
+    /// sender input; `None` when it spends none, or in a state without the
+    /// Original's checks passed.
+    pub fn recv_classify(&self, id: &str, tx_hex: &str) -> Result<Option<String>, EngineError> {
+        let live = self.recv.get(id).ok_or(EngineError::UnknownSession)?;
+        let tx = parse_tx(tx_hex)?;
+        let class = match live.session.as_ref().ok_or(EngineError::Expired)? {
+            // The library does not classify here. ponytail: the Payjoin is
+            // gone from this state, so it shows as "unrecognized".
+            ReceiveSession::PendingFallback(r) => {
+                let fallback = r.fallback_tx();
+                let spends_sender = tx.input.iter().any(|i| {
+                    fallback
+                        .input
+                        .iter()
+                        .any(|f| f.previous_output == i.previous_output)
+                });
+                spends_sender.then(|| {
+                    if unsigned_txid(&tx) == unsigned_txid(fallback) {
+                        "fallback"
+                    } else {
+                        "unrecognized"
+                    }
+                })
+            }
+            session => session.classify_tx(&tx).map(|r| match r.resolved_by() {
+                ResolvedBy::Payjoin => "payjoin",
+                ResolvedBy::Fallback => "fallback",
+                _ => "unrecognized",
+            }),
+        };
+        Ok(class.map(String::from))
+    }
+
+    /// Close the session on the transaction that settled it (classified
+    /// again by the library). In the fallback state it just closes.
+    pub fn recv_close(&mut self, id: &str, tx_hex: &str) -> Result<Appended, EngineError> {
+        let tx = parse_tx(tx_hex)?;
+        let live = self.recv.get_mut(id).ok_or(EngineError::UnknownSession)?;
+        let p = InMemoryPersister::default();
+        match live.session.clone().ok_or(EngineError::Expired)? {
+            ReceiveSession::Closed(_) => return Err(EngineError::Closed),
+            ReceiveSession::PendingFallback(r) => {
+                let Ok(()) = r.close().save(&p);
+            }
+            session => {
+                let resolution = session.classify_tx(&tx).ok_or_else(|| {
+                    EngineError::Request("transaction spends no sender input".into())
+                })?;
+                session
+                    .close(resolution)
+                    .save(&p)
+                    .map_err(|e| EngineError::Request(e.to_string()))?;
+            }
+        }
+        let Ok(mut saved) = p.load();
+        let outcome = saved
+            .find_map(|e| match e {
+                SessionEvent::Closed(o) => Some(o),
+                _ => None,
+            })
+            .unwrap_or(SessionOutcome::Aborted);
+        live.session = Some(ReceiveSession::Closed(outcome));
+        Ok(Appended {
+            events_appended: events(&p)?,
+        })
     }
 
     /// Rebuild the live session from stored events, replacing any live
@@ -607,6 +842,7 @@ impl Engine {
         };
         let mut live = RecvLive::new(session);
         live.original = stored_original(events);
+        live.owned_vouts = stored_owned_vouts(events).unwrap_or_default();
         self.recv.insert(id.to_string(), live);
         Ok(RecvResumed {
             state: state.into(),
@@ -623,6 +859,14 @@ impl RecvProcessed {
             relay_suspect: false,
             error: None,
         }
+    }
+
+    fn transient_from(e: &impl std::fmt::Display) -> Self {
+        let message = e.to_string();
+        // ponytail: the library's decapsulation check is crate-private on
+        // the receive side, so match its message.
+        let suspect = message.contains("OHTTP Decapsulation");
+        Self::transient(message, suspect)
     }
 
     fn transient(error: String, relay_suspect: bool) -> Self {
@@ -742,11 +986,30 @@ fn input_pair(c: &Candidate) -> Result<InputPair, EngineError> {
 }
 
 fn create_error(e: CreateRequestError) -> EngineError {
+    let message = e.to_string();
     if e.is_expired() {
         EngineError::Expired
+    } else if message.contains("too large") || message.contains("failed to write whole buffer") {
+        // Only the signed proposal can outgrow message B (v2: HPKE "too
+        // large") or the padded request (v1: the BHTTP write runs out of
+        // buffer). ponytail: matched by message, the errors are crate-private.
+        EngineError::NoPayjoin("too-large".into())
     } else {
-        EngineError::Request(e.to_string())
+        EngineError::Request(message)
     }
+}
+
+fn parse_tx(hex: &str) -> Result<Transaction, EngineError> {
+    deserialize_hex(hex.trim()).map_err(|e| EngineError::InvalidOptions(format!("tx: {e}")))
+}
+
+/// The txid without script_sigs, as the library compares them.
+fn unsigned_txid(tx: &Transaction) -> Txid {
+    let mut tx = tx.clone();
+    for txin in &mut tx.input {
+        txin.script_sig = ScriptBuf::new();
+    }
+    tx.compute_txid()
 }
 
 #[cfg(test)]
@@ -1349,5 +1612,364 @@ mod tests {
             (err.kind(), err.message().as_str()),
             ("no-payjoin", "too-large")
         );
+    }
+
+    #[test]
+    fn partial_sender_contribution_brings_receiver_under_the_ceiling() {
+        // 68 vB at 60 sat/vB = 4,080: the sender pays 1,360, the receiver
+        // 2,720, under 68 x 50 = 3,400.
+        let mut e = checked_with(minfeerate(60.0), contribution(1_360));
+        let c = e
+            .recv_contribute("s1", &[p2wpkh_candidate(300_000)], 50.0)
+            .unwrap();
+        assert_eq!((c.receiver_fee_sat, c.sender_fee_sat), (2_720, 1_360));
+    }
+
+    #[test]
+    fn fee_output_with_a_receiver_script_is_not_attributed_to_the_sender() {
+        // A hostile sender pays the receiver twice (10,000 and 51,000 to the
+        // same script) and names the larger output as its fee output. Both are
+        // the receiver's, so the library ignores the contribution and the
+        // receiver pays the whole 68; matched by script, the 51,000 would
+        // show as a 31,000+ "sender" fee and hide the receiver's share.
+        let mut psbt = original_psbt_with(1, 0);
+        psbt.unsigned_tx.output[0].value = Amount::from_sat(10_000);
+        psbt.unsigned_tx.output[2] = TxOut {
+            value: Amount::from_sat(51_000),
+            script_pubkey: psbt.unsigned_tx.output[0].script_pubkey.clone(),
+        };
+        let mut events = created_events();
+        events.push(event_for(
+            &psbt,
+            minfeerate(1.0),
+            Some((Amount::from_sat(1_360), 2)),
+        ));
+        let mut e = Engine::new();
+        e.recv_resume("s1", &events).unwrap();
+        let checked = e
+            .recv_check(
+                "s1",
+                &CheckAnswers {
+                    broadcast_ok: true,
+                    owned: vec![false, false],
+                    seen: vec![false, false],
+                    outputs: vec![true, false, true],
+                },
+            )
+            .unwrap();
+        let coin = [p2wpkh_candidate(10_000)];
+        let c = e.recv_contribute("s1", &coin, 50.0).unwrap();
+        assert_eq!((c.receiver_fee_sat, c.sender_fee_sat), (68, 0));
+        // The same after a resume: the receiver outputs come from the events.
+        events.extend(checked.events_appended);
+        let mut r = Engine::new();
+        r.recv_resume("s1", &events).unwrap();
+        let c = r.recv_contribute("s1", &coin, 50.0).unwrap();
+        assert_eq!((c.receiver_fee_sat, c.sender_fee_sat), (68, 0));
+    }
+
+    /// Checks and contribution applied: (engine, all events so far).
+    fn contributed_from(original: String) -> (Engine, Vec<String>) {
+        let mut events = created_events();
+        events.push(original);
+        let mut e = Engine::new();
+        e.recv_resume("s1", &events).unwrap();
+        let checked = e
+            .recv_check(
+                "s1",
+                &CheckAnswers {
+                    broadcast_ok: true,
+                    owned: vec![false, false],
+                    seen: vec![false, false],
+                    outputs: vec![true, false],
+                },
+            )
+            .unwrap();
+        let c = e
+            .recv_contribute("s1", &[p2wpkh_candidate(300_000)], 50.0)
+            .unwrap();
+        events.extend(checked.events_appended);
+        events.extend(c.events_appended);
+        (e, events)
+    }
+
+    fn contributed() -> Engine {
+        contributed_from(original_event()).0
+    }
+
+    /// The receiver's input in a proposal (the one not in the Original).
+    fn own_index(p: &Psbt) -> usize {
+        (0..p.inputs.len())
+            .find(|i| !sender_indexes(p).any(|s| s == *i))
+            .unwrap()
+    }
+
+    /// The proposal with the receiver's own input finalized.
+    fn signed_own(e: &Engine) -> Psbt {
+        use payjoin::bitcoin::Witness;
+        let mut p = Psbt::from_str(&e.recv_to_sign("s1").unwrap()).unwrap();
+        let i = own_index(&p);
+        p.inputs[i].final_script_witness =
+            Some(Witness::from_slice(&[vec![4u8; 72], vec![5u8; 33]]));
+        p
+    }
+
+    fn put_placeholder_finals_on_sender_inputs(p: &mut Psbt) {
+        use payjoin::bitcoin::Witness;
+        let senders: Vec<usize> = sender_indexes(p).collect();
+        for i in senders {
+            p.inputs[i].final_script_witness = Some(Witness::from_slice(&[vec![6u8; 64]]));
+        }
+    }
+
+    fn tamper_output(p: &Psbt) -> Psbt {
+        let mut p = p.clone();
+        p.unsigned_tx.output[0].value =
+            Amount::from_sat(p.unsigned_tx.output[0].value.to_sat() - 1);
+        p
+    }
+
+    #[test]
+    fn finalize_refuses_signed_sender_input() {
+        let mut e = contributed();
+        let mut p = signed_own(&e);
+        put_placeholder_finals_on_sender_inputs(&mut p);
+        assert!(e.recv_finalize("s1", &p.to_string()).is_err());
+        // Partial and taproot signatures too.
+        let mut p = signed_own(&e);
+        let s = sender_indexes(&p).next().unwrap();
+        p.inputs[s].tap_key_sig =
+            Some(payjoin::bitcoin::taproot::Signature::from_slice(&[7u8; 64]).unwrap());
+        assert_eq!(
+            e.recv_finalize("s1", &p.to_string()).unwrap_err().kind(),
+            "invalid-psbt"
+        );
+        // Still signable after a refusal.
+        assert!(e.recv_to_sign("s1").is_ok());
+    }
+
+    #[test]
+    fn finalize_accepts_stripped_copy_and_refuses_changed_ntxid() {
+        let mut e = contributed();
+        assert!(e
+            .recv_finalize("s1", &tamper_output(&signed_own(&e)).to_string())
+            .is_err());
+        assert_eq!(
+            e.recv_finalize("s1", &signed_own(&e).to_string())
+                .unwrap()
+                .events_appended
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn cancel_after_checks_returns_fallback_and_before_original_closes() {
+        let mut e = contributed();
+        let c = e.recv_cancel("s1").unwrap();
+        assert_eq!(c.fallback_tx_hex.as_deref(), Some(fallback_hex().as_str()));
+        assert_eq!(c.events_appended.len(), 1);
+        // Again: the same Original, nothing appended.
+        let again = e.recv_cancel("s1").unwrap();
+        assert_eq!(
+            (again.events_appended.len(), again.fallback_tx_hex),
+            (0, c.fallback_tx_hex)
+        );
+        let mut e = created();
+        let c = e.recv_cancel("s1").unwrap();
+        assert!(c.fallback_tx_hex.is_none());
+        assert_eq!(e.recv_cancel("s1").unwrap_err().kind(), "closed");
+        let mut events = created_events();
+        events.extend(c.events_appended);
+        assert_eq!(
+            Engine::new().recv_resume("s2", &events).unwrap().state,
+            "closed"
+        );
+    }
+
+    #[test]
+    fn cancelled_replyable_error_has_the_fallback() {
+        let mut e = with_owned_input_error();
+        assert!(e.recv_cancel("s1").unwrap().fallback_tx_hex.is_some());
+    }
+
+    fn fallback_hex() -> String {
+        serialize_hex(&original_psbt().extract_tx_unchecked_fee_rate())
+    }
+
+    fn unrelated_hex() -> String {
+        use payjoin::bitcoin::hashes::Hash;
+        let mut tx = original_psbt().extract_tx_unchecked_fee_rate();
+        for (n, txin) in tx.input.iter_mut().enumerate() {
+            txin.previous_output = OutPoint::new(Txid::from_byte_array([0x42; 32]), n as u32);
+        }
+        serialize_hex(&tx)
+    }
+
+    /// The proposal posted (Monitor): (engine, the Payjoin as broadcast).
+    fn posted() -> (Engine, String) {
+        let (mut e, mut events) = contributed_from(original_event());
+        let signed = signed_own(&e);
+        events.extend(
+            e.recv_finalize("s1", &signed.to_string())
+                .unwrap()
+                .events_appended,
+        );
+        // The post's success, as the library records it.
+        events.push(serde_json::to_string(&SessionEvent::PostedPayjoinProposal()).unwrap());
+        let mut e = Engine::new();
+        assert_eq!(e.recv_resume("s1", &events).unwrap().state, "monitor");
+        // The sender's signatures are witnesses: the txid stays.
+        let senders: Vec<usize> = sender_indexes(&signed).collect();
+        let mut tx = signed.extract_tx_unchecked_fee_rate();
+        for i in senders {
+            tx.input[i].witness = payjoin::bitcoin::Witness::from_slice(&[vec![8u8; 64]]);
+        }
+        (e, serialize_hex(&tx))
+    }
+
+    #[test]
+    fn classify_and_close() {
+        let (mut e, payjoin_tx_hex) = posted();
+        assert_eq!(
+            e.recv_classify("s1", &payjoin_tx_hex).unwrap().as_deref(),
+            Some("payjoin")
+        );
+        assert_eq!(
+            e.recv_classify("s1", &fallback_hex()).unwrap().as_deref(),
+            Some("fallback")
+        );
+        // A double spend of one sender input.
+        let mut other = original_psbt().extract_tx_unchecked_fee_rate();
+        other.output[0].value = Amount::from_sat(1_000);
+        assert_eq!(
+            e.recv_classify("s1", &serialize_hex(&other))
+                .unwrap()
+                .as_deref(),
+            Some("unrecognized")
+        );
+        assert_eq!(e.recv_classify("s1", &unrelated_hex()).unwrap(), None);
+        assert!(e.recv_close("s1", &unrelated_hex()).is_err());
+        let closed = e.recv_close("s1", &payjoin_tx_hex).unwrap();
+        assert_eq!(closed.events_appended.len(), 1);
+        assert!(closed.events_appended[0].contains("PayjoinProposalSent"));
+        assert_eq!(
+            e.recv_close("s1", &payjoin_tx_hex).unwrap_err().kind(),
+            "closed"
+        );
+    }
+
+    #[test]
+    fn classify_and_close_in_the_fallback_state() {
+        let mut e = contributed();
+        e.recv_cancel("s1").unwrap();
+        assert_eq!(
+            e.recv_classify("s1", &fallback_hex()).unwrap().as_deref(),
+            Some("fallback")
+        );
+        assert_eq!(e.recv_classify("s1", &unrelated_hex()).unwrap(), None);
+        assert_eq!(
+            e.recv_close("s1", &fallback_hex())
+                .unwrap()
+                .events_appended
+                .len(),
+            1
+        );
+    }
+
+    fn with_owned_input_error() -> Engine {
+        let mut e = with_original();
+        let r = e
+            .recv_check(
+                "s1",
+                &CheckAnswers {
+                    broadcast_ok: true,
+                    owned: vec![true, false],
+                    seen: vec![false, false],
+                    outputs: vec![true, false],
+                },
+            )
+            .unwrap();
+        assert_eq!(r.state, "replyable-error");
+        e
+    }
+
+    #[test]
+    fn replyable_error_gets_an_error_request() {
+        let mut e = with_owned_input_error();
+        let r = e.recv_next_request("s1", "https://relay.example").unwrap();
+        assert_eq!(r.content_type, "message/ohttp-req");
+        // A response from no gateway is transient, blaming the relay.
+        let junk: Vec<u8> = (0..ENCAPSULATED_MESSAGE_BYTES).map(|_| random()).collect();
+        let p = e
+            .recv_process_response("s1", &r.req_id, 200, &B64.encode(junk))
+            .unwrap();
+        assert_eq!((p.outcome.as_str(), p.relay_suspect), ("transient", true));
+    }
+
+    #[test]
+    fn finalized_proposal_gets_a_post_request() {
+        let mut e = contributed();
+        e.recv_finalize("s1", &signed_own(&e).to_string()).unwrap();
+        let r = e.recv_next_request("s1", "https://relay.example").unwrap();
+        assert_eq!(
+            B64.decode(&r.body_b64).unwrap().len(),
+            ENCAPSULATED_MESSAGE_BYTES
+        );
+        let junk: Vec<u8> = (0..ENCAPSULATED_MESSAGE_BYTES).map(|_| random()).collect();
+        let p = e
+            .recv_process_response("s1", &r.req_id, 200, &B64.encode(junk))
+            .unwrap();
+        assert_eq!((p.outcome.as_str(), p.relay_suspect), ("transient", true));
+    }
+
+    /// The Original from a v2 sender (with a reply key: HPKE message B).
+    fn original_event_v2() -> String {
+        let mut event: serde_json::Value = serde_json::from_str(&original_event()).unwrap();
+        event["RetrievedOriginalPayload"]["reply_key"] =
+            serde_json::to_value(payjoin::HpkeKeyPair::gen_keypair().public_key()).unwrap();
+        event.to_string()
+    }
+
+    #[test]
+    fn signed_proposal_too_large_to_post_ends_in_the_fallback() {
+        use payjoin::bitcoin::hashes::Hash;
+        use payjoin::bitcoin::{absolute::LockTime, transaction::Version, Sequence, Witness};
+        for original in [original_event(), original_event_v2()] {
+            let (mut e, _) = contributed_from(original);
+            // The signer adds its coin's whole parent tx: about 250 outputs.
+            let mut signed = signed_own(&e);
+            let i = own_index(&signed);
+            let parent = Transaction {
+                version: Version::TWO,
+                lock_time: LockTime::ZERO,
+                input: vec![TxIn {
+                    previous_output: OutPoint::new(Txid::from_byte_array([3; 32]), 0),
+                    script_sig: ScriptBuf::new(),
+                    sequence: Sequence::MAX,
+                    witness: Witness::new(),
+                }],
+                output: (0..250)
+                    .map(|_| TxOut {
+                        value: Amount::from_sat(300_000),
+                        script_pubkey: ScriptBuf::from_hex(&format!("0014{}", "ab".repeat(20)))
+                            .unwrap(),
+                    })
+                    .collect(),
+            };
+            signed.inputs[i].non_witness_utxo = Some(parent);
+            e.recv_finalize("s1", &signed.to_string()).unwrap();
+            let err = e
+                .recv_next_request("s1", "https://relay.example")
+                .unwrap_err();
+            assert_eq!(
+                (err.kind(), err.message().as_str()),
+                ("no-payjoin", "too-large")
+            );
+            assert_eq!(
+                e.recv_cancel("s1").unwrap().fallback_tx_hex,
+                Some(fallback_hex())
+            );
+        }
     }
 }
