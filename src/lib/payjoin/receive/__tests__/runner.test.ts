@@ -824,3 +824,28 @@ describe("fix round 1", () => {
     expect(new URL(h.posts[1]!).origin).not.toBe(new URL(h.posts[0]!).origin);
   });
 });
+
+describe("final review fixes", () => {
+  it("a signed copy finalized by another tab's engine: the runner resumes from the stored events and posts it", async () => {
+    await store.createReceive(receive());
+    let submitted = false;
+    const other = sim({});
+    const h = harness((c) => sim({ polls: [{ outcome: "original", eventsAppended: ["orig"] }] }, c).engine, {
+      until: (r) => r?.lock.state === "posted" || r?.lock.state === "fallback",
+      onSleep: async (hh) => {
+        if (!submitted && (await record()).lock.state === "sign") {
+          submitted = true;
+          // The tab that signs does not hold the lease: its own engine finalizes
+          await other.engine.recvResume("r1", (await record()).progress!.events);
+          const r = await submitSigned("r1", "SIGNED", { ...hh.deps, engine: other.engine });
+          expect(r!.lock.state).toBe("posting");
+        }
+      },
+    });
+    await runReceive("r1", h.deps, h.ctrl.signal);
+    expect(other.log.finalize).toEqual(["SIGNED"]);
+    expect(h.posts.filter((u) => u.endsWith("/post"))).toHaveLength(1);
+    expect((await record()).lock.state).toBe("posted");
+    expect(broadcasts(h)).toEqual([]);
+  });
+});

@@ -287,7 +287,11 @@ export async function receiveGap(
  */
 export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSignal): Promise<void> {
   const { store, engine } = deps;
-  let resumed = false;
+  /**
+   * How many stored events this process's engine session reflects: null until resumed. Another
+   * tab (or submitSigned) can store events from its own engine; a different count resumes again.
+   */
+  let engineAt: number | null = null;
   let fallbackHex: string | null = null;
   let lastWatch = -Infinity;
   let lastTxs: MempoolTransaction[] = [];
@@ -300,8 +304,17 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
   const call = <T>(p: Promise<T>) => untilAbort(p, signal);
   /** A backend request: never sent once the run is aborting (an abort means nothing more goes out). */
   const net = <T>(send: () => Promise<T>) => (signal.aborted ? Promise.reject(new DOMException("aborted", "AbortError")) : call(send()));
-  const save = (rec: ReceiveRecord | null, e: RxEvent | null, more?: (r: ReceiveRecord) => More | undefined) =>
-    commit(deps, id, rec, e, deps.now(), more);
+  const save = async (rec: ReceiveRecord | null, e: RxEvent | null, more?: (r: ReceiveRecord) => More | undefined) => {
+    // Events this engine produced and the write stored keep engineAt in step (the write's last evaluation counts)
+    let delta = 0;
+    const out = await commit(deps, id, rec, e, deps.now(), more && ((r) => {
+      const m = more(r);
+      delta = m?.progress?.events && r.progress ? m.progress.events.length - r.progress.events.length : 0;
+      return m;
+    }));
+    if (out && out !== "seen" && engineAt !== null) engineAt += delta;
+    return out;
+  };
   const sleep = (ms: number) => nap(id, deps, ms, signal);
   const ok = () => { fails = 0; backoff = 0; };
   const clearWatching = (r: ReceiveRecord): Partial<ReceiveLock> => (r.lock.watching !== undefined ? { watching: undefined } : {});
@@ -310,11 +323,11 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
 
   /** The engine session from the stored events, once per run (again after it was lost); an event when it cannot be had. */
   async function ensureEngine(rec: ReceiveRecord): Promise<RxEvent | null> {
-    if (resumed) return null;
-    if (!rec.progress) return { t: "replay-failed" };
+    if (!rec.progress) return engineAt === null ? { t: "replay-failed" } : null;
+    if (engineAt === rec.progress.events.length) return null;
     try {
       const st = await call(engine.recvResume(id, rec.progress.events));
-      resumed = true;
+      engineAt = rec.progress.events.length;
       fallbackHex = st.fallbackTxHex ?? fallbackHex;
       return st.state === "expired" || st.state === "closed" ? { t: "replay-failed" } : null;
     } catch (e) {
@@ -409,11 +422,12 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
         expirySecs: Math.max(1, Math.ceil((lock.expiresAt - deps.now()) / 1000)), amountSat: lock.amount,
       })).catch(orNull);
       if (!created) continue;
-      resumed = true;
       await save(rec, null, (r) => (r.lock.state !== "open" ? undefined : {
         lock: { uri: created.uri, mailboxHash: created.mailboxHash, keySource: source, expiresAt: created.expiresAt * 1000, openedAt: undefined },
         progress: { events: created.events },
       }));
+      // The engine holds the new session: its events are the stored ones
+      engineAt = created.events.length;
       return true;
     }
     return false;
@@ -656,7 +670,7 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     } catch (err) {
       if (signal.aborted) return;
       // The engine lost its memory (restart, worker trap): resume on the next cycle
-      if (err instanceof PayjoinEngineError && err.kind === "unknown-session") resumed = false;
+      if (err instanceof PayjoinEngineError && err.kind === "unknown-session") engineAt = null;
       if (rec) await failed(rec);
       else await sleep(BACKOFF_MAX_MS);
     }
