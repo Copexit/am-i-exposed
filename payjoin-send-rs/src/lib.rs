@@ -24,6 +24,7 @@ use payjoin::{OhttpResponse, OutputSubstitution, PjParam, Uri};
 use serde::{Deserialize, Serialize};
 
 pub mod json_api;
+pub mod receive;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
@@ -107,6 +108,8 @@ pub enum EngineError {
     Closed,
     /// The stored events cannot be replayed by this engine version.
     Replay(String),
+    /// Receive: this Original gets no Payjoin (the reason), broadcast it.
+    NoPayjoin(String),
 }
 
 impl EngineError {
@@ -124,6 +127,7 @@ impl EngineError {
             EngineError::UnknownRequest => "unknown-request",
             EngineError::Closed => "closed",
             EngineError::Replay(_) => "replay",
+            EngineError::NoPayjoin(_) => "no-payjoin",
         }
     }
 
@@ -135,7 +139,8 @@ impl EngineError {
             | EngineError::Build(m)
             | EngineError::TooLarge(m)
             | EngineError::Request(m)
-            | EngineError::Replay(m) => m.clone(),
+            | EngineError::Replay(m)
+            | EngineError::NoPayjoin(m) => m.clone(),
             other => other.kind().to_string(),
         }
     }
@@ -158,6 +163,7 @@ struct Live {
 #[derive(Default)]
 pub struct Engine {
     sessions: HashMap<String, Live>,
+    recv: HashMap<String, receive::RecvLive>,
 }
 
 impl Engine {
@@ -516,7 +522,9 @@ fn create_error(e: CreateRequestError) -> EngineError {
     }
 }
 
-fn events(persister: &InMemoryPersister<SessionEvent>) -> Result<Vec<String>, EngineError> {
+fn events<E: Serialize + Clone + 'static>(
+    persister: &InMemoryPersister<E>,
+) -> Result<Vec<String>, EngineError> {
     let Ok(events) = persister.load();
     events
         .map(|e| serde_json::to_string(&e).map_err(|e| EngineError::Request(e.to_string())))
