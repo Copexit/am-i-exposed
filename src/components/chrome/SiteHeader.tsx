@@ -15,6 +15,7 @@ import { navItems, isNavActive, graphHref } from "./nav";
 import { useLocationHash } from "./useLocationHash";
 import { setHash } from "@/lib/hash-nav";
 import { PayjoinPill } from "@/components/wallet/payjoin/PayjoinPill";
+import { WalletsMenu } from "@/components/connect/WalletsMenu";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bitcoin";
 
@@ -136,6 +137,7 @@ export function SiteHeader() {
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <PayjoinPill />
           <ConnectionBadge />
+          <WalletsMenu />
           <ApiSettings />
           <button
             type="button"

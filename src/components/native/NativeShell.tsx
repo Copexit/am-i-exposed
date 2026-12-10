@@ -12,7 +12,7 @@ import { setHash } from "@/lib/hash-nav";
 import { isNavActive } from "@/components/chrome/nav";
 import { confirmDialog, detectOs, isExternalHref, openExternal, setNativeZoom, showNativeWindow } from "@/lib/platform";
 import { copyToClipboard } from "@/lib/clipboard";
-import { useLocationHash } from "@/components/chrome/useLocationHash";
+import { useViewHash } from "@/components/chrome/useLocationHash";
 import { crumbsFor, type Crumb } from "./breadcrumbs";
 import { topModal, useModal } from "./top-modal";
 import { SidebarHistory } from "./SidebarHistory";
@@ -29,6 +29,7 @@ import { NativeBackendSettings, savedSetup, torScreenRequest, useSavedSetup, use
 import { useNativeMenu, type MenuActions } from "./useNativeMenu";
 import { UpdateBanner, UpdateDot, UpdatePrompt, UpdatesSetting, useUpdateChecker, useUpdateOffer } from "./Updates";
 import { PayjoinPill } from "@/components/wallet/payjoin/PayjoinPill";
+import { WalletsMenu } from "@/components/connect/WalletsMenu";
 
 const SECTIONS = [
   { href: "/", icon: ScanSearch, key: "native.nav.scan", label: "Scan" },
@@ -72,7 +73,8 @@ export function NativeShell({ children }: { children: ReactNode }) {
   const paneRef = useRef<HTMLElement>(null);
   // Client-only facts: false in the prerendered HTML, so hydration matches
   const findable = useSyncExternalStore(noSubscribe, () => canFind() && !/android/i.test(navigator.userAgent), () => false);
-  const hash = useLocationHash();
+  // #connect opens a sheet over the view: the pane keeps its scroll and the breadcrumb its place
+  const hash = useViewHash();
   // What is open (a scanned tx/address/wallet): filters and anchors in the hash are not a new view
   const view = viewKey(hash);
   const crumbs: Crumb[] = settingsOpen
@@ -423,6 +425,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
             <div className="ml-auto flex items-center gap-1">
               <PayjoinPill />
               <TorPill />
+              <WalletsMenu />
               {findOpen ? (
                 <FindBar onClose={() => setFindOpen(false)} />
               ) : (
