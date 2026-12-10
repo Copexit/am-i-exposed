@@ -67,8 +67,9 @@ async function prepare(input: ReceiveSignInput | null, lock: ReceiveLock, config
   const utxo = owner?.utxos.find((u) => `${u.txid}:${u.vout}` === op);
   // The reserved coin is no longer in the wallet's fresh data: nothing to sign for
   if (!owner || !utxo) return { status: "refused", reason: "inputs" };
-  // Whole sats: an Electrum backend's fastest has one decimal, and preSignCheck takes the limit as a BigInt
-  const ceiling = Math.floor(INPUT_VB[vbKey(wallet.key.scriptType)] * maxFeeRate);
+  // Whole sats, rounded up as the library rounds the fee (an Electrum backend's fastest has one decimal; preSignCheck takes a BigInt).
+  // At most 1 sat over the exact product: the input still pays no more than the contribute-time rate allows
+  const ceiling = Math.ceil(INPUT_VB[vbKey(wallet.key.scriptType)] * maxFeeRate);
   const sessionHex = bytesToHex(addressScript(lock.address));
   const pre = preSignCheck(toSign, original, { outpoint: op, value: utxo.value }, sessionHex, ceiling);
   if (!pre.ok) return { status: "refused", reason: pre.reason };

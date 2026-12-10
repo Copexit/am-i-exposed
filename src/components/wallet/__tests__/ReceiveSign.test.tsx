@@ -287,11 +287,12 @@ describe("ReceiveSign", () => {
     expect(pj.stop).toHaveBeenCalledTimes(1);
   });
 
-  it("a fractional fee rate (Electrum backends give one decimal) still checks: the limit is whole sats", async () => {
+  it("a fractional fee rate (Electrum backends give one decimal) still checks: the limit is whole sats, rounded up like the library's fee", async () => {
+    // 68 vB x 12.3 = 836.4: the library charges 837, a floor of 836 would refuse its own proposal
     await show(scenario(), { maxFeeRate: 12.3 });
     await ready();
-    expect(preSignCheck).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.anything(), expect.any(String), 836);
-    expect(screen.getByTestId("pj-receive-amounts").textContent).toContain("100 sats (limit 836)");
+    expect(preSignCheck).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.anything(), expect.any(String), 837);
+    expect(screen.getByTestId("pj-receive-amounts").textContent).toContain("100 sats (limit 837)");
     expect(pj.stop).not.toHaveBeenCalled();
   });
 
