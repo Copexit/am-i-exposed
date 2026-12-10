@@ -27,6 +27,9 @@ import {
   walletKey, loadSnapshot, saveSnapshot, forgetWallet, fullRescanReason, lastUsedIndex, savedEpoch, onSavedWalletsChanged,
   SavedWalletError, SNAPSHOT_VERSION, type WalletSnapshot,
 } from "@/lib/wallet/saved-wallets";
+import { walletId as payjoinWalletId, walletKey as payjoinWalletKey } from "@/lib/wallet/psbt-builder";
+import { payjoinStore } from "@/lib/payjoin/store";
+import { scanGapFor, unusedGivenRun } from "@/lib/payjoin/receive/address";
 
 export type { UtxoTraceResult } from "@/lib/wallet/scan";
 
@@ -294,7 +297,13 @@ export function useWalletAnalysis() {
         const localApi = isLocalApi(cfg.mempoolBaseUrl);
         const { walletGapLimit: savedGap, minSats } = getAnalysisSettings();
         // The low default keeps hosted scans short (throttled); a self-hosted backend scans like a wallet
-        const settingGap = localApi && savedGap === DEFAULT_ANALYSIS_SETTINGS.walletGapLimit ? STANDARD_GAP_LIMIT : savedGap;
+        const baseGap = localApi && savedGap === DEFAULT_ANALYSIS_SETTINGS.walletGapLimit ? STANDARD_GAP_LIMIT : savedGap;
+        // Addresses handed to Payjoin receive sessions and still unused: walk far enough to find a payment to any
+        const givenRun = await Promise.resolve()
+          .then(() => payjoinStore().givenOut(payjoinWalletId(payjoinWalletKey(input, parsed.scriptType))))
+          .then(given => unusedGivenRun(snap?.infos ?? [], given), () => 0);
+        if (controller.signal.aborted) return;
+        const settingGap = givenRun > 0 ? Math.max(baseGap, scanGapFor(givenRun)) : baseGap;
         const traceOpts = () => {
           const settings = getAnalysisSettings();
           return {
