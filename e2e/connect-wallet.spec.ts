@@ -1,6 +1,6 @@
-import { test, expect, type Locator } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { mockMempoolApi } from "./helpers/mock-api";
-import { DESCRIPTOR, FP, MASTER, XPUB, mockWallet } from "./helpers/test-wallet";
+import { DESCRIPTOR, FP, MASTER, XPUB, addr, mockWallet } from "./helpers/test-wallet";
 
 const RECIPIENT = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const TXID = "0b6461de422c46a221db99608fcbe0326e4f2325ebf2a47c9faf660ed61ee6a4";
@@ -148,4 +148,115 @@ test("onboarding scan shows no xpub warning; a later paste in the main field doe
   await page.getByTestId("address-input").fill(XPUB);
   await page.getByTestId("scan-button").click();
   await expect(warning).toBeVisible();
+});
+
+/** Pastes the descriptor and confirms the check, ending on the connection step */
+async function pasteDescriptor(page: Page): Promise<Locator> {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connect a wallet" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByTestId("connect-device-xpub").click();
+  await sheet.getByRole("textbox").fill(DESCRIPTOR);
+  await sheet.getByRole("button", { name: "Continue" }).click();
+  await sheet.getByRole("button", { name: "Yes, continue" }).click();
+  return sheet;
+}
+
+/** The URL (hash included) holds neither the key nor the descriptor */
+function expectCleanUrl(page: Page) {
+  const url = decodeURIComponent(page.url());
+  expect(url).not.toContain(XPUB);
+  expect(url).not.toContain(DESCRIPTOR);
+  expect(url).not.toContain(XPUB.slice(0, 20));
+}
+
+test("a session-only wallet is gone after a reload and the notice offers Connect a wallet", async ({ page }) => {
+  await mockWallet(page);
+  const sheet = await pasteDescriptor(page);
+  await continueConnection(sheet);
+  await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(/#xpub=wallet-locked:[0-9a-f]{16}&session=1$/);
+  expectCleanUrl(page);
+
+  await page.reload();
+  const gone = page.getByTestId("session-wallet-gone");
+  await expect(gone).toContainText("This wallet's key is not kept on this device. Connect it again to see it.");
+  await expect(gone.getByRole("button", { name: "Connect a wallet" })).toBeVisible();
+  await expect(page.getByText("Wallet Privacy Audit")).toHaveCount(0);
+  await expect(page).toHaveURL(/#xpub=wallet-locked:[0-9a-f]{16}&session=1$/);
+  expectCleanUrl(page);
+});
+
+test("after a locked save, IndexedDB holds no address string", async ({ page }) => {
+  await mockWallet(page);
+  const sheet = await pasteDescriptor(page);
+  await expect(sheet.getByRole("heading", { name: "Who sees this wallet" })).toBeVisible();
+  await sheet.getByRole("button", { name: /^Continue( anyway)?$/ }).click();
+  await expect(sheet.getByRole("heading", { name: "Keep this wallet?" })).toBeVisible();
+  await sheet.getByRole("radio", { name: /Encrypt with a password/ }).check();
+  await sheet.getByLabel("Password", { exact: true }).fill("correct horse");
+  await sheet.getByLabel("Repeat the password").fill("correct horse");
+  await sheet.getByRole("button", { name: "Save and sync" }).click();
+  await expect(page.getByTestId("wallet-results")).toBeVisible({ timeout: 30_000 });
+  await expect(page).toHaveURL(/#xpub=wallet-locked:[0-9a-f]{16}$/);
+
+  // Every record of both databases, read as text; the save runs after the results show
+  const readDb = (name: string) => page.evaluate(
+    (db) => new Promise<{ stores: Record<string, unknown[]> }>((resolve, reject) => {
+      const req = indexedDB.open(db);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const d = req.result;
+        const names = Array.from(d.objectStoreNames);
+        if (names.length === 0) { d.close(); resolve({ stores: {} }); return; }
+        const tx = d.transaction(names, "readonly");
+        const stores: Record<string, unknown[]> = {};
+        let left = names.length;
+        for (const n of names) {
+          const all = tx.objectStore(n).getAll();
+          all.onsuccess = () => {
+            stores[n] = all.result;
+            if (--left === 0) { d.close(); resolve({ stores }); }
+          };
+        }
+        tx.onerror = () => reject(tx.error);
+      };
+    }),
+    name,
+  );
+  await expect.poll(async () => (await readDb("aie-wallets")).stores.data?.length ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
+
+  const wallets = await readDb("aie-wallets");
+  const cache = await readDb("aie-cache");
+  const first = addr(0, 0);
+  expect(JSON.stringify(wallets)).not.toContain(first);
+  expect(JSON.stringify(cache)).not.toContain(first);
+  expect(JSON.stringify(wallets)).not.toContain(XPUB);
+  // The clear meta keeps no script type or backend (they are sealed with the snapshot)
+  const metas = wallets.stores.meta as Record<string, unknown>[];
+  expect(metas.length).toBeGreaterThan(0);
+  for (const m of metas) {
+    expect(m).not.toHaveProperty("scriptType");
+    expect(m).not.toHaveProperty("backend");
+  }
+});
+
+test("the URL never holds the xpub", async ({ page }) => {
+  await mockWallet(page);
+  const sheet = await pasteDescriptor(page);
+  expectCleanUrl(page);
+  await expect(sheet.getByRole("heading", { name: "Who sees this wallet" })).toBeVisible();
+  expectCleanUrl(page);
+  await sheet.getByRole("button", { name: /^Continue( anyway)?$/ }).click();
+  await expect(sheet.getByRole("heading", { name: "Keep this wallet?" })).toBeVisible();
+  expectCleanUrl(page);
+  await sheet.getByRole("radio", { name: /Only this session/ }).check();
+  await sheet.getByRole("button", { name: "Sync" }).click();
+  await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(/#xpub=wallet-locked:[0-9a-f]{16}&session=1$/);
+  expectCleanUrl(page);
+
+  await page.reload();
+  await expect(page.getByTestId("session-wallet-gone")).toBeVisible();
+  expectCleanUrl(page);
 });
