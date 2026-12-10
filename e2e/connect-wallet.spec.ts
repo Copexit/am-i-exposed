@@ -5,16 +5,13 @@ import { DESCRIPTOR, FP, MASTER, XPUB, addr, mockWallet } from "./helpers/test-w
 const RECIPIENT = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const TXID = "0b6461de422c46a221db99608fcbe0326e4f2325ebf2a47c9faf660ed61ee6a4";
 
-// Tests that check the xpub warning itself start without the session ack
-const WARNS = /^onboarding scan/;
-
-test.beforeEach(async ({ page }, testInfo) => {
-  await page.addInitScript((ack) => {
-    if (ack) sessionStorage.setItem("xpub-privacy-ack", "1");
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem("xpub-privacy-ack", "1");
     localStorage.setItem("analysis-settings", JSON.stringify({ walletGapLimit: 2 }));
     // No passkey offer here (connect-passkey.spec.ts covers it): a checked-by-default passkey would wait on a missing authenticator
     if (window.PublicKeyCredential) Object.assign(PublicKeyCredential, { getClientCapabilities: async () => ({ "extension:prf": false }) });
-  }, !WARNS.test(testInfo.title));
+  });
   await mockMempoolApi(page);
 });
 
@@ -131,19 +128,26 @@ test("origin-less key + fingerprint, session only, then Create transaction does 
   await expect(dialog.locator('[data-testid="create-tx-fingerprint"]')).toHaveCount(0);
 });
 
-test("onboarding scan shows no xpub warning; a later paste in the main field does", async ({ page }) => {
-  await mockWallet(page);
-  const sheet = await pasteDescriptor(page);
-  await continueConnection(sheet);
-  await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
-  const warning = page.getByRole("alertdialog", { name: "Privacy Warning - Wallet Scan" });
-  await expect(warning).toHaveCount(0);
+test.describe("xpub warning", () => {
+  // Starts without the session ack (this script runs after the outer one)
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => sessionStorage.removeItem("xpub-privacy-ack"));
+  });
 
-  // The sheet's acknowledgment is for that wallet only: a paste in the main field still warns
-  await page.getByRole("button", { name: /New scan/ }).first().click();
-  await page.getByTestId("address-input").fill(XPUB);
-  await page.getByTestId("scan-button").click();
-  await expect(warning).toBeVisible();
+  test("onboarding scan shows no xpub warning; a later paste in the main field does", async ({ page }) => {
+    await mockWallet(page);
+    const sheet = await pasteDescriptor(page);
+    await continueConnection(sheet);
+    await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
+    const warning = page.getByRole("alertdialog", { name: "Privacy Warning - Wallet Scan" });
+    await expect(warning).toHaveCount(0);
+
+    // The sheet's acknowledgment is for that wallet only: a paste in the main field still warns
+    await page.getByRole("button", { name: /New scan/ }).first().click();
+    await page.getByTestId("address-input").fill(XPUB);
+    await page.getByTestId("scan-button").click();
+    await expect(warning).toBeVisible();
+  });
 });
 
 /** Pastes the descriptor and confirms the check, ending on the connection step */
