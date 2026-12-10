@@ -575,7 +575,7 @@ export function printReport(): void {
  * store (src-tauri/src/store.rs, namespace "local") and are read synchronously
  * from a copy loaded at unlock. Settings stay in localStorage (needed before unlock).
  */
-export const SECURE_LOCAL_KEYS: readonly string[] = ["bookmarks", "recent-scans", "ami-saved-graphs", "ami-wallet-vault", "ami-payjoin-used"];
+export const SECURE_LOCAL_KEYS: readonly string[] = ["bookmarks", "recent-scans", "ami-saved-graphs", "ami-wallet-vault", "ami-payjoin-used", "ami-payjoin-ohttp-keys"];
 /** "1" once a Payjoin session was created on this device: only then are its records opened at start-up. Reveals Payjoin use, so encrypted in the apps. */
 export const PAYJOIN_USED_KEY = "ami-payjoin-used";
 /**

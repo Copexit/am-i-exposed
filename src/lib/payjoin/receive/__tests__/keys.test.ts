@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import bundledJson from "../../ohttp-keys.json";
+import { SECURE_LOCAL_KEYS } from "@/lib/platform";
 import { RELAYS, operatorOf } from "../../relays";
 import { DIRECTORIES, KEYS_CACHE_KEY, KEYS_URL, keyOrder, keysFor, parseKeyFile, relaysFor, type KeyDeps } from "../keys";
 
@@ -119,5 +120,11 @@ describe("relaysFor", () => {
       expect(new Set(r).size).toBe(2);
       for (const x of r) expect(operatorOf(x)).not.toBe(operatorOf(dir));
     }
+  });
+});
+
+describe("the key cache", () => {
+  it("is kept in the encrypted store in the apps: the cached file reveals Payjoin use", () => {
+    expect(SECURE_LOCAL_KEYS).toContain(KEYS_CACHE_KEY);
   });
 });
