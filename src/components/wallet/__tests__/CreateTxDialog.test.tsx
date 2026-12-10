@@ -112,7 +112,9 @@ describe("CreateTxDialog", () => {
     expect(screen.getByTestId("create-tx-recipient").textContent).toBe(RECIPIENT);
     // Change goes to the first unused change address (#0 is used)
     expect(screen.getByText("38,590 sats to change address #1")).toBeTruthy();
+    // Known from the descriptor: shown read-only, editable on request
     expect(screen.queryByTestId("create-tx-fingerprint")).toBeNull();
+    expect(screen.getByTestId("create-tx-fingerprint-known").textContent).toBe(FP);
 
     const b64 = await buildAndCopy();
     const unsigned = btc.Transaction.fromPSBT(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
@@ -146,6 +148,38 @@ describe("CreateTxDialog", () => {
     const b64 = await buildAndCopy();
     const signed = btc.Transaction.fromPSBT(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
     expect(signed.sign(MASTER as unknown as Parameters<btc.Transaction["sign"]>[0])).toBe(1);
+  });
+
+  it("makes the fingerprint of a bare xpub a labelled required step, validated to 8 hex characters", async () => {
+    open(TPUB);
+    const input = screen.getByTestId("create-tx-fingerprint") as HTMLInputElement;
+    const build = screen.getByTestId("create-tx-build") as HTMLButtonElement;
+    expect(screen.getByLabelText("Master fingerprint (required)")).toBe(input);
+    expect(input.getAttribute("aria-required")).toBe("true");
+    expect(screen.getByText(/Your signing device needs it to recognize its own coins/)).toBeTruthy();
+    expect(screen.getByText(/Coldcard: Advanced > View Identity/)).toBeTruthy();
+    // The field says why the button is disabled
+    const hint = document.getElementById(input.getAttribute("aria-describedby")!)!;
+    expect(hint.textContent).toMatch(/8 characters, 0-9 and a-f/);
+    fireEvent.change(input, { target: { value: "a1b2c3dz" } });
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(hint.className).toMatch(/severity-critical/);
+    expect(build.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "a1b2c3d" } });
+    expect(build.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: FP.toUpperCase() } });
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+    await waitFor(() => expect(build.disabled).toBe(false));
+  });
+
+  it("shows a fingerprint known from the descriptor read-only, with Edit opening the field prefilled", async () => {
+    open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
+    expect(screen.getByTestId("create-tx-fingerprint-known").textContent).toBe(FP);
+    fireEvent.click(screen.getByTestId("create-tx-fingerprint-edit"));
+    const input = screen.getByTestId("create-tx-fingerprint") as HTMLInputElement;
+    expect(input.value).toBe(FP);
+    fireEvent.change(input, { target: { value: "" } });
+    expect((screen.getByTestId("create-tx-build") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("stops when a coin was spent since the scan", async () => {

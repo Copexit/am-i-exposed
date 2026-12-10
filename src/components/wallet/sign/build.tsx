@@ -72,26 +72,47 @@ export const ERR_EN: Record<PsbtBuildError["reason"], string> = {
 export function useKeyOrigin(key: WalletKey | null) {
   const [fingerprint, setFingerprint] = useState(key?.fingerprint ?? "");
   const [accountPath, setAccountPath] = useState(key?.accountPath ?? "");
+  /** A fingerprint known from the import shows read-only until Edit */
+  const [editFp, setEditFp] = useState(false);
   const fpOk = isFingerprint(fingerprint);
   const pathOk = (() => { const p = parsePath(accountPath); return key !== null && p !== null && p.length === key.hdKey.depth; })();
   /** The path field shows when the path was guessed, is missing, or does not fit the key */
   const [askPath] = useState(() => !!key && (!key.fingerprint || key.accountPathGuessed || !key.accountPath || !pathOk));
-  return { fingerprint, setFingerprint, accountPath, setAccountPath, fpOk, pathOk, askPath, askFp: !!key && !key.fingerprint, ok: fpOk && pathOk };
+  return {
+    fingerprint, setFingerprint, accountPath, setAccountPath, fpOk, pathOk, askPath,
+    askFp: !!key && (!key.fingerprint || editFp), knownFp: key?.fingerprint ?? null, editFingerprint: () => setEditFp(true),
+    ok: fpOk && pathOk,
+  };
 }
 
 export function KeyOriginFields({ o }: { o: ReturnType<typeof useKeyOrigin> }) {
   const { t } = useTranslation();
-  if (!o.askFp && !o.askPath) return null;
+  if (!o.askFp && !o.askPath && !o.knownFp) return null;
+  const fpBad = o.fingerprint !== "" && !o.fpOk;
   return (
     <fieldset className="space-y-3 rounded-lg border border-hairline-strong p-4">
       <legend className="px-1 text-[13px] font-medium text-foreground">{t("wallet.psbt.originTitle", { defaultValue: "Key origin for the signer" })}</legend>
-      <p className="text-[13px] text-muted leading-relaxed">{t("wallet.psbt.originHelp", { defaultValue: "This wallet was imported without its master fingerprint, which the signer needs to recognize its coins. Sparrow shows it under Settings (Master fingerprint); hardware wallets show it on their wallet info screen. Importing a descriptor or a wallet export file avoids this step." })}</p>
-      {o.askFp && (
-        <label className="block space-y-1">
-          <span className="text-[13px] text-muted">{t("wallet.psbt.fingerprint", { defaultValue: "Master fingerprint (8 characters)" })}</span>
-          <input value={o.fingerprint} onChange={e => o.setFingerprint(e.target.value.trim())} maxLength={8} spellCheck={false} autoComplete="off" placeholder="a1b2c3d4" data-testid="create-tx-fingerprint"
-            className="w-full h-10 bg-surface-inset border border-card-border rounded-lg px-3 font-mono text-sm text-foreground focus:border-bitcoin/50 focus-visible:outline-none" aria-invalid={o.fingerprint !== "" && !o.fpOk} />
-        </label>
+      {o.askFp ? (
+        <div className="space-y-1">
+          <label htmlFor="create-tx-fingerprint" className="block text-[13px] font-medium text-foreground">{t("wallet.psbt.fingerprint", { defaultValue: "Master fingerprint (required)" })}</label>
+          <p className="text-[13px] text-muted leading-relaxed">{t("wallet.psbt.originHelp", { defaultValue: "Your signing device needs it to recognize its own coins. Importing a descriptor or a wallet export file fills it in." })}</p>
+          <p className="text-[13px] text-muted leading-relaxed">{t("wallet.psbt.fpWhere", { defaultValue: "Sparrow: Settings > Keystore > Master fingerprint. Coldcard: Advanced > View Identity. Trezor, Ledger, BitBox: shown when exporting the xpub." })}</p>
+          <input id="create-tx-fingerprint" value={o.fingerprint} onChange={e => o.setFingerprint(e.target.value.trim())} maxLength={8} spellCheck={false} autoComplete="off" placeholder="a1b2c3d4" data-testid="create-tx-fingerprint"
+            aria-required="true" aria-invalid={fpBad} aria-describedby="create-tx-fingerprint-hint"
+            className={`w-full h-10 bg-surface-inset border rounded-lg px-3 font-mono text-sm text-foreground focus:border-bitcoin/50 focus-visible:outline-none ${fpBad ? "border-severity-critical" : "border-card-border"}`} />
+          {/* Says why Create stays disabled; empty is a hint, a wrong value an error */}
+          <span id="create-tx-fingerprint-hint" className={`block text-[12px] ${fpBad ? "text-severity-critical" : "text-muted"}`}>
+            {!o.fpOk && t("wallet.psbt.err.no-fingerprint", { defaultValue: ERR_EN["no-fingerprint"] })}
+          </span>
+        </div>
+      ) : o.knownFp && (
+        <div className="flex items-center justify-between gap-3 text-[13px]">
+          <span className="text-muted">{t("wallet.psbt.fingerprintKnown", { defaultValue: "Master fingerprint" })}</span>
+          <span className="flex items-center gap-3">
+            <span className="font-mono text-foreground" data-testid="create-tx-fingerprint-known">{o.knownFp}</span>
+            <button type="button" onClick={o.editFingerprint} data-testid="create-tx-fingerprint-edit" className="text-bitcoin hover:underline cursor-pointer">{t("wallet.psbt.fpEdit", { defaultValue: "Edit" })}</button>
+          </span>
+        </div>
       )}
       {o.askPath && (
         <label className="block space-y-1">
