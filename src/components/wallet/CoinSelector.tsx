@@ -36,6 +36,7 @@ import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
 import { InputExtras } from "@/components/InputExtras";
 import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { parseBip21, type Bip21Error, type PaymentRequest } from "@/lib/payjoin/bip21";
+import type { PayjoinHandOff } from "./payjoin/PayjoinDialog";
 import { coinsLocked, isOutcome } from "@/lib/payjoin/machine";
 import { lockedOutpoints, payjoinFit, rankForPayjoin, recipientScriptType, type PayjoinFit } from "@/lib/payjoin/plans";
 import { PayjoinBanner, usePayjoinMode } from "./payjoin/PayjoinBanner";
@@ -71,11 +72,11 @@ interface Submitted {
 export interface SpendWallet {
   query: string;
   scriptType: ScriptType;
-  /** Opens the signed PSBT in the normal scan (Before you send, Broadcast) */
-  onSigned: (payload: string) => void;
+  /** Opens the signed PSBT in the normal scan (Before you send, Broadcast); `opts` from the Payjoin dialog */
+  onSigned: (payload: string, opts?: PayjoinHandOff) => void;
 }
 
-/** Payjoin mode's create button: the plan, the payment request and the submitted fee rate (Task 11 opens PayjoinDialog with them). */
+/** Payjoin mode's create button: the plan, the payment request and the submitted fee rate (the workspace opens PayjoinDialog with them). */
 export type OnPayjoin = (plan: CoinSelectionPlan, request: PaymentRequest, feeRate: number) => void;
 
 /** A bech32 address read from a QR code may be uppercase. */
@@ -522,7 +523,6 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
                   payjoin: fits !== null,
                   onCreate: () => {
                     if (!submitted?.recipient) return;
-                    // Payjoin mode: the wiring point for PayjoinDialog (Task 11)
                     if (fits && request && onPayjoin) onPayjoin(plan, request, submitted.feeRate);
                     else setCreating({ plan, recipient: submitted.recipient, amount: submitted.amount, feeRate: submitted.feeRate });
                   },

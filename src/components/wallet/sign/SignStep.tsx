@@ -191,7 +191,7 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
           <div role="alert" data-testid="psbt-mismatch" className="rounded-lg border border-severity-critical/40 bg-severity-critical/10 px-4 py-3 space-y-1.5">
             <p className="font-medium text-foreground">{t("wallet.psbt.mismatch", { defaultValue: "This is not the transaction reviewed here. Do not broadcast it." })}</p>
             <ul className="text-[13px] text-foreground space-y-1">
-              {checked.diffs.map((d, i) => <li key={i} className="break-all">{typeof d === "string" ? d : describe(d, t, sats)}</li>)}
+              {checked.diffs.map((d, i) => <li key={i} className="break-all">{typeof d === "string" ? d : describeMismatch(d, t, sats)}</li>)}
             </ul>
           </div>
         )}
@@ -200,7 +200,7 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
   );
 }
 
-function describe(d: Mismatch, t: ReturnType<typeof useTranslation>["t"], sats: string): string {
+export function describeMismatch(d: Mismatch, t: ReturnType<typeof useTranslation>["t"], sats: string): string {
   switch (d.kind) {
     case "output": return t("wallet.psbt.diffOutput", { n: d.index + 1, got: `${fmtN(d.got.value)} ${sats} ${d.got.address}`, expected: `${fmtN(d.expected.value)} ${sats} ${d.expected.address}`, defaultValue: "Output {{n}}: {{got}} instead of {{expected}}" });
     case "output-count": return t("wallet.psbt.diffOutputs", { got: d.got, expected: d.expected, defaultValue: "{{got}} outputs instead of {{expected}}" });

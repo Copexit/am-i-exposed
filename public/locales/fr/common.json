@@ -4182,5 +4182,9 @@
   "results.payjoin.invalid": "Les détails Payjoin de ce lien ne correspondent pas à cette transaction",
   "results.payjoin.reading.outChange": "Lu comme de la monnaie",
   "results.payjoin.reading.outPayment": "Lu comme le paiement",
-  "results.payjoin.reading.outSelfSend": "Lu comme un envoi à soi-même"
+  "results.payjoin.reading.outSelfSend": "Lu comme un envoi à soi-même",
+  "results.payjoin.you": "Vous",
+  "results.payjoin.youPaid": "Vous avez payé",
+  "results.payjoin.youReceived": "Vous avez reçu",
+  "results.payjoin.titlePreview": "À qui appartient quoi dans ce Payjoin"
 }

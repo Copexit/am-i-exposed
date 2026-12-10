@@ -4442,5 +4442,9 @@
   "results.payjoin.invalid": "Dane Payjoin z tego linku nie pasują do tej transakcji",
   "results.payjoin.reading.outChange": "Odczytane jako reszta",
   "results.payjoin.reading.outPayment": "Odczytane jako płatność",
-  "results.payjoin.reading.outSelfSend": "Odczytane jako przesłanie do siebie"
+  "results.payjoin.reading.outSelfSend": "Odczytane jako przesłanie do siebie",
+  "results.payjoin.you": "Ty",
+  "results.payjoin.youPaid": "Zapłaciłeś",
+  "results.payjoin.youReceived": "Otrzymałeś",
+  "results.payjoin.titlePreview": "Co do kogo należy w tym Payjoin"
 }

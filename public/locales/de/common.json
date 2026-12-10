@@ -4176,5 +4176,9 @@
   "results.payjoin.invalid": "Die Payjoin-Angaben dieses Links passen nicht zu dieser Transaktion",
   "results.payjoin.reading.outChange": "Gelesen als Wechselgeld",
   "results.payjoin.reading.outPayment": "Gelesen als die Zahlung",
-  "results.payjoin.reading.outSelfSend": "Gelesen als Selbstüberweisung"
+  "results.payjoin.reading.outSelfSend": "Gelesen als Selbstüberweisung",
+  "results.payjoin.you": "Du",
+  "results.payjoin.youPaid": "Du hast bezahlt",
+  "results.payjoin.youReceived": "Du hast erhalten",
+  "results.payjoin.titlePreview": "Wem was in diesem Payjoin gehört"
 }

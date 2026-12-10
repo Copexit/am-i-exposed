@@ -13,7 +13,7 @@ import { buildBoltzmannLookup, type BoltzmannLookup } from "@/components/viz/bui
 import type { MempoolTransaction, MempoolOutspend } from "@/lib/api/types";
 import type { BoltzmannWorkerResult } from "@/lib/analysis/boltzmann-pool";
 import type { ResultViewModel } from "@/lib/view/tx-view-model";
-import type { PayjoinClaim, PayjoinView } from "@/lib/view/payjoin-claim";
+import type { Party, PayjoinClaim, PayjoinView } from "@/lib/view/payjoin-claim";
 import { buildStageRows, groupsTiers, type StageSide } from "./stage-layout";
 import { buildAnalystReadings, type TxReadings } from "./analyst";
 import { StageContext, type StageCtx } from "./StageContext";
@@ -37,7 +37,7 @@ export interface TxStageProps {
    * A Payjoin ownership claim from the link: it replaces the Analyst view toggle.
    * "clear" draws the party overlay, "outsider" the Analyst view.
    */
-  payjoin?: { claim: PayjoinClaim; view: PayjoinView; onViewChange: (v: PayjoinView) => void } | null;
+  payjoin?: { claim: PayjoinClaim; view: PayjoinView; onViewChange: (v: PayjoinView) => void; /** This party is labelled "You" */ you?: Party } | null;
 }
 
 /** Rows per side before the rest collapses into a "more" row. */
@@ -83,7 +83,8 @@ export function TxStage({ tx, vm, outspends, usdPrice, boltzmannResult, onAddres
       setTip({ text, x: r.left + r.width / 2, y: r.top });
     },
     hideTip: () => setTip(null),
-  }), [byId, t, onFindingClick, onTxClick, highlightFindingId, isRevealed]);
+    you: payjoin?.you,
+  }), [byId, t, onFindingClick, onTxClick, highlightFindingId, isRevealed, payjoin?.you]);
 
   const title = t("stage.title", { defaultValue: "Transaction flow" });
   const toggles = (

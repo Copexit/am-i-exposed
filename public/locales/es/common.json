@@ -4182,5 +4182,9 @@
   "results.payjoin.invalid": "Los datos de Payjoin de este enlace no coinciden con esta transacción",
   "results.payjoin.reading.outChange": "Se lee como cambio",
   "results.payjoin.reading.outPayment": "Se lee como el pago",
-  "results.payjoin.reading.outSelfSend": "Se lee como un autoenvío"
+  "results.payjoin.reading.outSelfSend": "Se lee como un autoenvío",
+  "results.payjoin.you": "Tú",
+  "results.payjoin.youPaid": "Has pagado",
+  "results.payjoin.youReceived": "Has recibido",
+  "results.payjoin.titlePreview": "De quién es cada parte en este Payjoin"
 }

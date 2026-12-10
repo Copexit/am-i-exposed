@@ -8,7 +8,6 @@ import { AlertTriangle, Loader2, X } from "lucide-react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useNetwork } from "@/context/NetworkContext";
 import { createApiClient } from "@/lib/api/client";
-import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import { fmtN } from "@/lib/format";
 import { confirmDialog } from "@/lib/platform";
 import { outpointOf, type CoinSelectionPlan } from "@/lib/analysis/coin-selection";
@@ -16,11 +15,9 @@ import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { lockedOutpoints } from "@/lib/payjoin/plans";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
-import {
-  antiSnipingLockTime, buildPsbt, CHANGE_GAP, changeAddress, freshCoins, isFingerprint, isOwnAddress, nextChangeIndex, parsePath,
-  PsbtBuildError, reserveChange, reservedChange, StaleCoinsError, walletKey,
-} from "@/lib/wallet/psbt-builder";
+import { isOwnAddress, nextChangeIndex, reserveChange, reservedChange, walletKey } from "@/lib/wallet/psbt-builder";
 import { buildWarnings, HIGH_FEE_FACTOR, HIGH_FEE_SHARE, SignStep, type Built } from "./sign/SignStep";
+import { buildErrorText, buildFromPlan, KeyOriginFields, useKeyOrigin } from "./sign/build";
 
 export { HIGH_FEE_FACTOR, HIGH_FEE_SHARE };
 
@@ -43,8 +40,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
   const { network, config } = useNetwork();
   const dialogRef = useRef<HTMLDivElement>(null);
   const key = useMemo(() => walletKey(query, scriptType), [query, scriptType]);
-  const [fingerprint, setFingerprint] = useState(key.fingerprint ?? "");
-  const [accountPath, setAccountPath] = useState(key.accountPath ?? "");
+  const origin = useKeyOrigin(key);
   const [step, setStep] = useState<"review" | "sign">("review");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,12 +85,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
     return () => document.removeEventListener("keydown", onKey);
   }, [busy, close]);
 
-  const byAddress = useMemo(() => new Map(infos.map(i => [i.derived.address, i.derived])), [infos]);
   const changeIndexPreview = plan.change > 0 ? nextChangeIndex(infos, reservedChange(key)) : null;
-  const fpOk = isFingerprint(fingerprint);
-  const pathOk = (() => { const p = parsePath(accountPath); return p !== null && p.length === key.hdKey.depth; })();
-  /** The path field shows when the path was guessed, is missing, or does not fit the key */
-  const [askPath] = useState(() => !key.fingerprint || key.accountPathGuessed || !key.accountPath || !pathOk);
 
   const warnings = buildWarnings(t, { fastest, feeRate, fee: plan.fee, amount, own: isOwnAddress(infos, recipient), frozen: plan.selected.some(c => c.frozen) });
   // The confirm covers exactly the warnings shown when it was ticked
@@ -106,36 +97,10 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
     setBusy(true);
     setError(null);
     try {
-      const coins = plan.selected.map(c => {
-        const d = byAddress.get(c.address);
-        if (!d) throw new PsbtBuildError("address-mismatch", c.address);
-        return { txid: c.utxo.txid, vout: c.utxo.vout, value: c.utxo.value, address: c.address, chain: (d.isChange ? 1 : 0) as 0 | 1, index: d.index };
-      });
-      const fresh = createApiClient(config, undefined, { fresh: true });
-      const [withPrev, tip] = await Promise.all([
-        freshCoins(fresh, coins, key.scriptType),
-        fetchTipHeight(config.mempoolBaseUrl, AbortSignal.timeout(30_000)),
-      ]);
-      if (tip === null) throw new Error("tip");
-      let changeIndex = plan.change > 0 ? nextChangeIndex(infos, reservedChange(key)) : null;
-      // Another wallet on the same key may have used the next change address since the scan.
-      for (let n = 0; changeIndex !== null && n < CHANGE_GAP; n++, changeIndex++) {
-        const a = await fresh.getAddress(changeAddress(key, changeIndex));
-        if (a.chain_stats.tx_count + a.mempool_stats.tx_count === 0) break;
-      }
-      const { psbt, draft } = buildPsbt({
-        key, fingerprint, accountPath, coins: withPrev, recipient, amount,
-        change: changeIndex === null ? null : { value: plan.change, index: changeIndex },
-        fee: plan.fee, lockTime: antiSnipingLockTime(tip),
-      });
-      setBuilt({ psbt, draft, changeIndex, changeAddr: changeIndex === null ? null : changeAddress(key, changeIndex) });
+      setBuilt(await buildFromPlan({ plan, recipient, amount, key, fingerprint: origin.fingerprint, accountPath: origin.accountPath, infos, config }));
       setStep("sign");
     } catch (e) {
-      setError(
-        e instanceof StaleCoinsError ? t("wallet.psbt.errStale", { defaultValue: "A coin in this plan was spent or changed since the scan. Refresh the wallet and try again." })
-        : e instanceof PsbtBuildError ? t(`wallet.psbt.err.${e.reason}`, { defaultValue: ERR_EN[e.reason] })
-        : t("wallet.psbt.errNetwork", { defaultValue: "The coins could not be checked with the backend. Try again." }),
-      );
+      setError(buildErrorText(e, t));
     } finally {
       setBusy(false);
     }
@@ -197,31 +162,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
               </dl>
               <p className="text-[13px] text-muted">{t("wallet.psbt.rbfNote", { defaultValue: "Replace-by-fee is on, so the fee can be raised later. Inputs and outputs are put in random order." })}</p>
 
-              {(!key.fingerprint || askPath) && (
-                <fieldset className="space-y-3 rounded-lg border border-hairline-strong p-4">
-                  <legend className="px-1 text-[13px] font-medium text-foreground">{t("wallet.psbt.originTitle", { defaultValue: "Key origin for the signer" })}</legend>
-                  <p className="text-[13px] text-muted leading-relaxed">{t("wallet.psbt.originHelp", { defaultValue: "This wallet was imported without its master fingerprint, which the signer needs to recognize its coins. Sparrow shows it under Settings (Master fingerprint); hardware wallets show it on their wallet info screen. Importing a descriptor or a wallet export file avoids this step." })}</p>
-                  {!key.fingerprint && (
-                    <label className="block space-y-1">
-                      <span className="text-[13px] text-muted">{t("wallet.psbt.fingerprint", { defaultValue: "Master fingerprint (8 characters)" })}</span>
-                      <input value={fingerprint} onChange={e => setFingerprint(e.target.value.trim())} maxLength={8} spellCheck={false} autoComplete="off" placeholder="a1b2c3d4" data-testid="create-tx-fingerprint"
-                        className="w-full h-10 bg-surface-inset border border-card-border rounded-lg px-3 font-mono text-sm text-foreground focus:border-bitcoin/50 focus-visible:outline-none" aria-invalid={fingerprint !== "" && !fpOk} />
-                    </label>
-                  )}
-                  {askPath && (
-                    <label className="block space-y-1">
-                      <span className="text-[13px] text-muted">{t("wallet.psbt.accountPath", { defaultValue: "Account path" })}</span>
-                      <input value={accountPath} onChange={e => setAccountPath(e.target.value.trim())} spellCheck={false} autoComplete="off" placeholder="m/84'/0'/0'" data-testid="create-tx-path"
-                        className="w-full h-10 bg-surface-inset border border-card-border rounded-lg px-3 font-mono text-sm text-foreground focus:border-bitcoin/50 focus-visible:outline-none" aria-invalid={!pathOk} />
-                      <span className={`block text-[12px] ${pathOk ? "text-muted" : "text-severity-critical"}`}>
-                        {pathOk
-                          ? t("wallet.psbt.pathGuessed", { defaultValue: "The standard path for this key type. Change it if the signer uses another account path." })
-                          : t("wallet.psbt.err.bad-path", { defaultValue: ERR_EN["bad-path"] })}
-                      </span>
-                    </label>
-                  )}
-                </fieldset>
-              )}
+              <KeyOriginFields o={origin} />
 
               {warnings.length > 0 && (
                 <div className="rounded-lg border border-severity-medium/40 bg-severity-medium/10 px-4 py-3 space-y-2" data-testid="create-tx-warnings">
@@ -246,7 +187,7 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
                   type="button"
                   data-testid="create-tx-build"
                   onClick={() => void create()}
-                  disabled={busy || lockedCoin || fastest === null || !fpOk || !pathOk || !warningsOk}
+                  disabled={busy || lockedCoin || fastest === null || !origin.ok || !warningsOk}
                   className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-bitcoin/90 hover:bg-bitcoin text-black font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-default"
                 >
                   {busy && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
@@ -265,16 +206,6 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
 }
 
 const STEP_EN = { review: "Review", sign: "Sign", broadcast: "Broadcast" } as const;
-const ERR_EN: Record<PsbtBuildError["reason"], string> = {
-  "no-fingerprint": "Enter the master fingerprint (8 characters, 0-9 and a-f).",
-  "bad-path": "Enter the account path, for example m/84'/0'/0'.",
-  "address-mismatch": "A coin's address does not match this wallet's key. Rescan the wallet.",
-  "prev-tx": "The backend returned a previous transaction that does not match a coin. Nothing was created.",
-  "fee-mismatch": "The amounts do not add up to the reviewed fee. Nothing was created.",
-  dust: "An output is below the dust limit and would not be relayed.",
-  recipient: "The recipient is not a valid address for this network.",
-};
-
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <>

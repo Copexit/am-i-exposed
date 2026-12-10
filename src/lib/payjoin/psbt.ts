@@ -378,3 +378,45 @@ export function feeContribution(change: number | null, changeAddress: string | n
   if (change === null || changeAddress === null) return 0;
   return Math.max(0, Math.min(Math.floor(feeRate * INPUT_VB[vbKey(recipientType)]), change - dustLimit(changeAddress)));
 }
+
+// ---------- Hand-off ----------
+
+/** Previous outputs by outpoint: the UTXO data of a PSBT's inputs. */
+export function prevoutsOfPsbt(psbtB64: string): Map<string, Prevout> {
+  const m = new Map<string, Prevout>();
+  for (const i of ins(fromB64(psbtB64))) {
+    const p = prevoutOf(i);
+    if (p) m.set(outpointOf(i), p);
+  }
+  return m;
+}
+
+/** Previous outputs by outpoint: every output of the given raw transactions. */
+export function prevoutsOfTxs(rawHexes: readonly string[]): Map<string, Prevout> {
+  const m = new Map<string, Prevout>();
+  for (const hex of rawHexes) {
+    const tx = btc.Transaction.fromRaw(hexToBytes(hex.trim()), RAW_OPTS);
+    outs(tx).forEach((o, i) => m.set(`${tx.id}:${i}`, { script: o.script!, amount: o.amount! }));
+  }
+  return m;
+}
+
+/**
+ * A finalized raw transaction as the finalized PSBT the normal send path takes, with
+ * witnessUtxo on every input: the local result knows every prevout and the fee without
+ * a backend lookup. Throws when an input's previous output is not in `prevouts`.
+ */
+export function finalizedPsbt(rawTxHex: string, prevouts: ReadonlyMap<string, Prevout>): string {
+  const raw = btc.Transaction.fromRaw(hexToBytes(rawTxHex.trim()), RAW_OPTS);
+  const tx = new btc.Transaction({ version: raw.version, lockTime: raw.lockTime, ...RAW_OPTS });
+  const finals = ins(raw).map(i => {
+    const prev = prevouts.get(outpointOf(i));
+    if (!prev) throw new Error(`No previous output for ${outpointOf(i)}`);
+    if (!isFinal(i)) throw new Error(`Input ${outpointOf(i)} is not signed`);
+    tx.addInput({ txid: i.txid!, index: i.index!, sequence: i.sequence!, witnessUtxo: prev });
+    return finalsOf(i);
+  });
+  for (const o of outs(raw)) tx.addOutput({ script: o.script!, amount: o.amount! });
+  finals.forEach((f, i) => tx.updateInput(i, f, true));
+  return toBase64(tx.toPSBT(0));
+}

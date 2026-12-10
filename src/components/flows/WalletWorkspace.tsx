@@ -6,6 +6,8 @@ import { ChevronDown } from "lucide-react";
 import type { WalletAuditResult, WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { UtxoTraceResult } from "@/hooks/useWalletAnalysis";
 import { CoinSelector, type SpendWallet } from "@/components/wallet/CoinSelector";
+import type { CoinSelectionPlan } from "@/lib/analysis/coin-selection";
+import type { PaymentRequest } from "@/lib/payjoin/bip21";
 import { WalletUtxoList } from "@/components/wallet/WalletUtxoList";
 import { fmtN } from "@/lib/format";
 import { buildCoinInputs } from "@/lib/analysis/coin-selection";
@@ -17,6 +19,7 @@ import { useCoinControl } from "@/components/wallet/useCoinControl";
 
 const WalletAddressTable = lazy(() => import("@/components/wallet/WalletAddressTable").then(m => ({ default: m.WalletAddressTable })));
 const WalletTxList = lazy(() => import("@/components/wallet/WalletTxList").then(m => ({ default: m.WalletTxList })));
+const PayjoinDialog = lazy(() => import("@/components/wallet/payjoin/PayjoinDialog").then(m => ({ default: m.PayjoinDialog })));
 const WalletGraphExplorerPanel = lazy(() => import("@/components/wallet/WalletGraphExplorerPanel").then(m => ({ default: m.WalletGraphExplorerPanel })));
 
 /** Analyst workspace: wallet graph, address table, tx history, coin selection. */
@@ -45,6 +48,8 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
   // Coins selected in the URL: the list opens on them.
   const [utxosOpen, setUtxosOpen] = useState(coinControl.selected.size > 0);
   const [coinsOpen, setCoinsOpen] = useState(false);
+  /** The Payjoin dialog: a new payment from a plan, or an open session */
+  const [payjoin, setPayjoin] = useState<{ plan: CoinSelectionPlan; request: PaymentRequest; feeRate: number } | { sessionId: string } | null>(null);
   const hasTxs = result.totalTxs > 0;
 
   if (!hasTxs && result.activeAddresses === 0 && allUtxos.length === 0) return null;
@@ -132,10 +137,18 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
             open={coinsOpen}
             onToggle={() => setCoinsOpen(o => !o)}
           >
-            <CoinSelector utxos={allUtxos} control={coinControl} history={addressInfos} spend={spend} />
+            <CoinSelector utxos={allUtxos} control={coinControl} history={addressInfos} spend={spend}
+              onPayjoin={spend ? (plan, request, feeRate) => setPayjoin({ plan, request, feeRate }) : undefined}
+              onOpenSession={(sessionId) => setPayjoin({ sessionId })} />
           </Panel>
         )}
       </div>
+      {payjoin && (
+        <Suspense fallback={null}>
+          <PayjoinDialog {...payjoin} query={spend?.query} scriptType={spend?.scriptType} infos={spend ? addressInfos : undefined}
+            onSigned={(payload, opts) => spend?.onSigned(payload, opts)} onClose={() => setPayjoin(null)} />
+        </Suspense>
+      )}
     </section>
   );
 }

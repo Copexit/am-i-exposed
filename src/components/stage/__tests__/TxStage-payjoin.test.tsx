@@ -49,6 +49,13 @@ describe("TxStage with a Payjoin claim", () => {
     expect(accents.sort()).toEqual(["r", "r", "s", "s"]);
   });
 
+  it("you: the user's party is labelled You", () => {
+    render(<TxStage tx={tx2x2} vm={vm} payjoin={{ ...pj("clear"), you: "s" }} />);
+    expect(screen.getAllByText("You")).toHaveLength(2);
+    expect(screen.queryByText("Sender")).toBeNull();
+    expect(screen.getAllByText("Recipient")).toHaveLength(2);
+  });
+
   it("outsider view: analyst summary shown, no party chips", () => {
     render(<TxStage tx={tx2x2} vm={vm} payjoin={pj("outsider")} />);
     expect(screen.queryByText("Sender")).toBeNull();

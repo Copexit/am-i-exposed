@@ -7,7 +7,8 @@ import { ArrowRight, Check, EyeOff, Link2, Lock } from "lucide-react";
 import type { MempoolTransaction } from "@/lib/api/types";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import type { ResultViewModel } from "@/lib/view/tx-view-model";
-import { formatPayjoinClaim, outsiderReading, payjoinNet, type ClaimText, type PayjoinClaim, type PayjoinView } from "@/lib/view/payjoin-claim";
+import { formatPayjoinClaim, outsiderReading, payjoinNet, type ClaimText, type Party, type PayjoinClaim, type PayjoinView } from "@/lib/view/payjoin-claim";
+import { PREVIEW_TXID } from "@/lib/input/local-tx";
 import { buildAnalystReadings } from "@/components/stage/analyst";
 import { PARTY_EASE, PARTY_VAR, PayjoinViewSwitch } from "@/components/stage/PayjoinViewSwitch";
 import { shareUrl } from "@/lib/share-url";
@@ -21,7 +22,10 @@ interface PayjoinCardProps {
   view: PayjoinView;
   onViewChange: (v: PayjoinView) => void;
   network: BitcoinNetwork;
-  onHide: () => void;
+  /** Absent: no Hide button */
+  onHide?: () => void;
+  /** This party is labelled "You" (the user's own payment) */
+  you?: Party;
 }
 
 const btn = "inline-flex items-center gap-1.5 h-11 sm:h-8 px-3 rounded-md text-[13px] cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-bitcoin";
@@ -30,7 +34,7 @@ const btn = "inline-flex items-center gap-1.5 h-11 sm:h-8 px-3 rounded-md text-[
  * The claimed Payjoin of a tx result: who paid what per the link's claim (Clear view),
  * set against what the chain shows (Everyone else's view). The claim is never inferred or scored.
  */
-export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide }: PayjoinCardProps) {
+export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide, you }: PayjoinCardProps) {
   const { t, i18n } = useTranslation();
   const reduce = useReducedMotion();
   const [confirming, setConfirming] = useState(false);
@@ -46,6 +50,8 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
   }, [confirming]);
   const confirm = (on: boolean) => { touched.current = true; setConfirming(on); };
 
+  /** An unsigned proposal (Payjoin dialog): not from a link, nothing to share */
+  const preview = tx.txid === PREVIEW_TXID;
   const net = useMemo(() => payjoinNet(tx, claim), [tx, claim]);
   const story = useMemo(() => outsiderReading(tx, claim, buildAnalystReadings(vm)), [tx, claim, vm]);
 
@@ -67,8 +73,8 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
   };
 
   const figures: { label: string; sats: number; color?: string }[] = net ? [
-    { label: t("results.payjoin.senderPaid", { defaultValue: "Sender paid" }), sats: net.senderNet, color: PARTY_VAR.s },
-    { label: t("results.payjoin.recipientReceived", { defaultValue: "Recipient received" }), sats: net.recipientNet, color: PARTY_VAR.r },
+    { label: you === "s" ? t("results.payjoin.youPaid", { defaultValue: "You paid" }) : t("results.payjoin.senderPaid", { defaultValue: "Sender paid" }), sats: net.senderNet, color: PARTY_VAR.s },
+    { label: you === "r" ? t("results.payjoin.youReceived", { defaultValue: "You received" }) : t("results.payjoin.recipientReceived", { defaultValue: "Recipient received" }), sats: net.recipientNet, color: PARTY_VAR.r },
     { label: t("results.payjoin.fee", { defaultValue: "Fee" }), sats: net.fee },
   ] : [];
 
@@ -86,7 +92,7 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
             </div>
           ))}
         </dl>
-        <p className="mt-3 text-[13px] text-faint">{t("results.payjoin.claimedNote", { defaultValue: "Claimed by this link, not proof of payment." })}</p>
+        {!preview && <p className="mt-3 text-[13px] text-faint">{t("results.payjoin.claimedNote", { defaultValue: "Claimed by this link, not proof of payment." })}</p>}
       </>
     ) : (
       <p className="text-[14px] text-muted">{t("results.payjoin.noTotals", { defaultValue: "The amounts in this claim don't add up, so no totals are shown." })}</p>
@@ -129,15 +135,15 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Lock size={15} aria-hidden="true" className="text-muted" />
-        <h3 id="payjoin-card-title" className="text-[15px] font-semibold tracking-tight">{t("results.payjoin.title", { defaultValue: "Payjoin, claimed by this link" })}</h3>
+        <h3 id="payjoin-card-title" className="text-[15px] font-semibold tracking-tight">{preview ? t("results.payjoin.titlePreview", { defaultValue: "Who owns what in this Payjoin" }) : t("results.payjoin.title", { defaultValue: "Payjoin, claimed by this link" })}</h3>
         <span className="inline-flex items-center gap-1 rounded-full border border-hairline-strong bg-surface-inset px-2.5 py-0.5 text-[12px] font-medium text-foreground">
           <EyeOff size={12} aria-hidden="true" />
           {t("results.payjoin.chip", { defaultValue: "Only visible to you" })}
         </span>
       </div>
-      <p className="mt-1.5 max-w-[70ch] text-[13px] text-faint">
+      {!preview && <p className="mt-1.5 max-w-[70ch] text-[13px] text-faint">
         {t("results.payjoin.detail", { defaultValue: "From the # part of this link. It is never sent to any server. Your browser history keeps the link, and anyone you share it with sees this too." })}
-      </p>
+      </p>}
 
       <PayjoinViewSwitch view={view} onChange={onViewChange} idBase={ids} className="mt-4 w-full sm:w-fit" />
 
@@ -165,7 +171,7 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
         })}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
+      {!preview && <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
         {confirming ? (
           <>
             <p role="alert" className="basis-full text-[13px] text-muted">{t("results.payjoin.copyWarning", { defaultValue: "Anyone with this link sees which coins are whose." })}</p>
@@ -183,13 +189,13 @@ export function PayjoinCard({ tx, vm, claim, view, onViewChange, network, onHide
               {t("results.payjoin.copyWithView", { defaultValue: "Copy link with Payjoin view" })}
             </button>
             {copied && <span role="status" className="text-[13px] text-severity-good">{t("common.copied", { defaultValue: "Copied" })}</span>}
-            <button type="button" onClick={onHide} className={`${btn} ml-auto text-muted hover:text-foreground hover:bg-surface-2`}>
+            {onHide && <button type="button" onClick={onHide} className={`${btn} ml-auto text-muted hover:text-foreground hover:bg-surface-2`}>
               <EyeOff size={13} aria-hidden="true" />
               {t("results.payjoin.hide", { defaultValue: "Hide" })}
-            </button>
+            </button>}
           </>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

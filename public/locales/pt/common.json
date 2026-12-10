@@ -4182,5 +4182,9 @@
   "results.payjoin.invalid": "Os detalhes de Payjoin deste link não correspondem a esta transação",
   "results.payjoin.reading.outChange": "Lido como troco",
   "results.payjoin.reading.outPayment": "Lido como o pagamento",
-  "results.payjoin.reading.outSelfSend": "Lido como um envio para si mesmo"
+  "results.payjoin.reading.outSelfSend": "Lido como um envio para si mesmo",
+  "results.payjoin.you": "Você",
+  "results.payjoin.youPaid": "Você pagou",
+  "results.payjoin.youReceived": "Você recebeu",
+  "results.payjoin.titlePreview": "De quem é cada parte neste Payjoin"
 }
