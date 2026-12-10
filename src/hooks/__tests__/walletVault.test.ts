@@ -246,6 +246,22 @@ describe("wallet key lock", () => {
       expect(snapshotDek()).toBeNull();
     });
 
+    it.each([
+      ["lock turned on elsewhere", () => JSON.stringify(v1Fixture)],
+      ["vault migrated elsewhere", (mine: unknown) => JSON.stringify({ ...(mine as object), body: "AAAA" })],
+      ["wallets forgotten elsewhere", () => null],
+    ])("%s: a storage event leaves this tab with no data key and locked", async (_n, next) => {
+      bookmarkStore.set([wallet()]);
+      await enableLock(PW);
+      const mine = vaultStore.getSnapshot()!;
+      expect(snapshotDek()).not.toBeNull();
+      const raw = next(mine);
+      if (raw === null) localStorage.removeItem(VAULT_KEY); else localStorage.setItem(VAULT_KEY, raw);
+      window.dispatchEvent(new StorageEvent("storage", { key: VAULT_KEY, newValue: raw }));
+      expect(snapshotDek()).toBeNull();
+      expect(isUnlocked()).toBe(false);
+    });
+
     it("vaultEntry returns the entry while unlocked and null when locked", async () => {
       bookmarkStore.set([wallet()]);
       await enableLock(PW);

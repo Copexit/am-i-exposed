@@ -237,6 +237,20 @@ describe("useWalletAnalysis saved wallets", () => {
       expect(clientOpts().every((o) => (o as { fresh?: boolean } | undefined)?.fresh === true)).toBe(true);
     });
 
+    it("a stale tab (vault rewritten elsewhere) neither reads nor writes a snapshot", async () => {
+      await enableLock("correct horse battery");
+      await scan();
+      const before = await listSavedWallets();
+      localStorage.setItem(VAULT_KEY, JSON.stringify(v1Fixture));
+      window.dispatchEvent(new StorageEvent("storage", { key: VAULT_KEY, newValue: JSON.stringify(v1Fixture) }));
+      const r = await scan();
+      expect(r.current.phase).toBe("complete");
+      expect(r.current.saved).toBeNull();
+      // Full walk, not a quick refresh of the sealed snapshot
+      expect(chain.current.requests.getAddressTxs).toBeGreaterThan(20);
+      expect(await listSavedWallets()).toEqual(before);
+    });
+
     it("lock on and unlocked: saved sealed, reopened with a quick refresh", async () => {
       await enableLock("correct horse battery");
       const first = await scan();
