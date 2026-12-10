@@ -240,15 +240,24 @@ describe("useWalletAnalysis saved wallets", () => {
     it("a stale tab (vault rewritten elsewhere) neither reads nor writes a snapshot", async () => {
       await enableLock("correct horse battery");
       await scan();
-      const before = await listSavedWallets();
+      const rows = async () => {
+        const db = await new Promise<IDBDatabase>((res) => { const q = indexedDB.open("aie-wallets"); q.onsuccess = () => res(q.result); });
+        const out = await new Promise<unknown[]>((res) => { const q = db.transaction("data").objectStore("data").getAll(); q.onsuccess = () => res(q.result); });
+        db.close();
+        return JSON.stringify(out);
+      };
+      const before = await rows();
       localStorage.setItem(VAULT_KEY, JSON.stringify(v1Fixture));
       window.dispatchEvent(new StorageEvent("storage", { key: VAULT_KEY, newValue: JSON.stringify(v1Fixture) }));
-      const r = await scan();
+      const load = vi.spyOn(await import("@/lib/wallet/saved-wallets"), "loadSnapshot");
+      const save = vi.spyOn(await import("@/lib/wallet/saved-wallets"), "saveSnapshot");
+      const r = await scan(); // scan() resets the request counter first
       expect(r.current.phase).toBe("complete");
       expect(r.current.saved).toBeNull();
-      // Full walk, not a quick refresh of the sealed snapshot
       expect(chain.current.requests.getAddressTxs).toBeGreaterThan(20);
-      expect(await listSavedWallets()).toEqual(before);
+      expect(await rows()).toBe(before);
+      for (const c of [...load.mock.calls, ...save.mock.calls]) expect(c.at(-1) ?? null).toBeNull(); // never given a data key
+      load.mockRestore(); save.mockRestore();
     });
 
     it("lock on and unlocked: saved sealed, reopened with a quick refresh", async () => {

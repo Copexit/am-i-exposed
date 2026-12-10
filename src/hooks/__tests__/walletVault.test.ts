@@ -246,9 +246,9 @@ describe("wallet key lock", () => {
       expect(snapshotDek()).toBeNull();
     });
 
-    it.each([
-      ["lock turned on elsewhere", () => JSON.stringify(v1Fixture)],
-      ["vault migrated elsewhere", (mine: unknown) => JSON.stringify({ ...(mine as object), body: "AAAA" })],
+    it.each<[string, (mine: object) => string | null]>([
+      ["vault replaced by an older v1 vault", () => JSON.stringify(v1Fixture)],
+      ["vault body changed", (mine) => JSON.stringify({ ...mine, body: "AAAA" })],
       ["wallets forgotten elsewhere", () => null],
     ])("%s: a storage event leaves this tab with no data key and locked", async (_n, next) => {
       bookmarkStore.set([wallet()]);
@@ -258,6 +258,21 @@ describe("wallet key lock", () => {
       const raw = next(mine);
       if (raw === null) localStorage.removeItem(VAULT_KEY); else localStorage.setItem(VAULT_KEY, raw);
       window.dispatchEvent(new StorageEvent("storage", { key: VAULT_KEY, newValue: raw }));
+      expect(snapshotDek()).toBeNull();
+      expect(isUnlocked()).toBe(false);
+    });
+
+    it("another tab's migration of the same v1 vault (rotated data key) makes this tab stale", async () => {
+      seedV1();
+      await unlock(PW);
+      const theirs = localStorage.getItem(VAULT_KEY)!; // the other tab's v2 vault and data key
+      lockNow();
+      seedV1();
+      await unlock(PW); // this tab: its own migration, its own data key
+      expect(snapshotDek()).not.toBeNull();
+      expect(localStorage.getItem(VAULT_KEY)).not.toBe(theirs);
+      localStorage.setItem(VAULT_KEY, theirs);
+      window.dispatchEvent(new StorageEvent("storage", { key: VAULT_KEY, newValue: theirs }));
       expect(snapshotDek()).toBeNull();
       expect(isUnlocked()).toBe(false);
     });
