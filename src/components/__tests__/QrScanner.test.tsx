@@ -541,3 +541,16 @@ describe("QrScanBody", () => {
     expect(screen.getByTestId("host").querySelector("video")).not.toBeNull();
   });
 });
+
+describe("QrScanner focus", () => {
+  it("returns focus to the opener on close", async () => {
+    setCamera(async () => fakeStream().stream);
+    const { rerender } = render(<button>open</button>);
+    const opener = screen.getByText("open");
+    opener.focus();
+    rerender(<><button>open</button><QrScanner onResult={vi.fn()} onClose={vi.fn()} /></>);
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    rerender(<button>open</button>);
+    expect(document.activeElement).toBe(opener);
+  });
+});
