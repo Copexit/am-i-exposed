@@ -131,13 +131,7 @@ test("origin-less key + fingerprint, session only, then Create transaction does 
 
 test("onboarding scan shows no xpub warning; a later paste in the main field does", async ({ page }) => {
   await mockWallet(page);
-  await page.goto("/");
-  await page.getByRole("button", { name: "Connect a wallet" }).click();
-  const sheet = page.getByRole("dialog");
-  await sheet.getByTestId("connect-device-xpub").click();
-  await sheet.getByRole("textbox").fill(DESCRIPTOR);
-  await sheet.getByRole("button", { name: "Continue" }).click();
-  await sheet.getByRole("button", { name: "Yes, continue" }).click();
+  const sheet = await pasteDescriptor(page);
   await continueConnection(sheet);
   await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
   const warning = page.getByRole("alertdialog", { name: "Privacy Warning - Wallet Scan" });
@@ -193,7 +187,7 @@ test("after a locked save, IndexedDB holds no address string", async ({ page }) 
   await expect(sheet.getByRole("heading", { name: "Who sees this wallet" })).toBeVisible();
   await sheet.getByRole("button", { name: /^Continue( anyway)?$/ }).click();
   await expect(sheet.getByRole("heading", { name: "Keep this wallet?" })).toBeVisible();
-  await sheet.getByRole("radio", { name: /Encrypt with a password/ }).check();
+  await expect(sheet.getByRole("checkbox", { name: "Encrypt with a password" })).toBeChecked();
   await sheet.getByLabel("Password", { exact: true }).fill("correct horse");
   await sheet.getByLabel("Repeat the password").fill("correct horse");
   await sheet.getByRole("button", { name: "Save and sync" }).click();
@@ -204,6 +198,8 @@ test("after a locked save, IndexedDB holds no address string", async ({ page }) 
   const readDb = (name: string) => page.evaluate(
     (db) => new Promise<{ stores: Record<string, unknown[]> }>((resolve, reject) => {
       const req = indexedDB.open(db);
+      // A missing database must not be created by the read
+      req.onupgradeneeded = () => req.transaction!.abort();
       req.onerror = () => reject(req.error);
       req.onsuccess = () => {
         const d = req.result;
@@ -227,6 +223,7 @@ test("after a locked save, IndexedDB holds no address string", async ({ page }) 
   await expect.poll(async () => (await readDb("aie-wallets")).stores.data?.length ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
 
   const wallets = await readDb("aie-wallets");
+  // Guards the rule that requests skip the response cache while the wallet lock is on (client.ts skipCache)
   const cache = await readDb("aie-cache");
   const first = addr(0, 0);
   expect(JSON.stringify(wallets)).not.toContain(first);
