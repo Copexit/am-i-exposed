@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "rea
 import { useTranslation } from "react-i18next";
 import {
   adviseCoinSelection,
+  effectiveFeeRate,
   evaluateSelection,
   noCleanOption,
   planAvoids,
@@ -92,10 +93,12 @@ export function CoinSelector({ utxos, control, history, spend }: {
   const [reuse, setReuse] = useState<{ address: string; state: "loading" | "used" | "unused" | "error" } | null>(null);
   const reuseState = reuse?.address === recipient ? reuse.state : null;
   const host = apiHost(config.mempoolBaseUrl);
+  /** The wallet's own address type, for the change output's size (the commonest coin type otherwise) */
+  const changeType = spend ? (spend.scriptType === "p2sh-p2wpkh" ? "p2sh" : spend.scriptType) : undefined;
   /** Single-sig wallets only: a multisig or unparsable input cannot build a PSBT here */
   const singleSig = useMemo(() => { if (!spend) return false; try { walletKey(spend.query, spend.scriptType); return true; } catch { return false; } }, [spend]);
   /** The plan being turned into a transaction, with the inputs it was computed for (a snapshot: a refresh does not change it) */
-  const [creating, setCreating] = useState<{ plan: CoinSelectionPlan; recipient: string; amount: number; feeRate: number } | null>(null);
+  const [creating, setCreating] = useState<{ plan: CoinSelectionPlan; recipient: string; amount: number } | null>(null);
   /** The form still says what the plans were computed for */
   const formNow = parseInputs(c.amount, c.feeRate);
   const formMatches = submitted !== null && submitted.recipient === recipient && submitted.amount === formNow.amount && submitted.feeRate === formNow.feeRate;
@@ -118,12 +121,15 @@ export function CoinSelector({ utxos, control, history, spend }: {
     setSubmitted(null);
   }
 
-  function run(input: { amount: number; feeRate: number }, withFrozen: boolean, to: string | null = recipientOk ? recipient : null) {
+  /** `input.maxAbsorb` left out: the form's (a new Suggest); given: a re-run of submitted inputs */
+  function run(input: { amount: number; feeRate: number; maxAbsorb?: number }, withFrozen: boolean, to: string | null = recipientOk ? recipient : null) {
     const coins = withFrozen ? utxos : utxos.filter(u => !u.frozen);
     const known = to && history ? recipientHistory(history, utxos, to) : null;
-    const next: Submitted = { ...input, maxAbsorb: parseMaxAbsorb(c.maxAbsorb), recipient: to, history: known };
+    const next: Submitted = { amount: input.amount, feeRate: input.feeRate, maxAbsorb: input.maxAbsorb ?? parseMaxAbsorb(c.maxAbsorb), recipient: to, history: known };
     setSubmitted(next);
-    setAdvice(adviseCoinSelection(coins, input.amount, input.feeRate, next.maxAbsorb, { known: new Set(known?.known.keys()), ...(to ? { recipientType: getAddressType(to) } : {}) }));
+    setAdvice(adviseCoinSelection(coins, input.amount, input.feeRate, next.maxAbsorb, {
+      known: new Set(known?.known.keys()), ...(changeType ? { changeType } : {}), ...(to ? { recipientType: getAddressType(to) } : {}),
+    }));
   }
 
   // "Compare with suggestions" (from the UTXO list): run with the shared inputs.
@@ -131,6 +137,13 @@ export function CoinSelector({ utxos, control, history, spend }: {
   if (seenCompare !== c.compareSeq) {
     setSeenCompare(c.compareSeq);
     if (c.compareSeq > 0) run(parseInputs(c.amount, c.feeRate), includeFrozen);
+  }
+
+  // Entering or editing the recipient after a Suggest refreshes the plans: the address is what
+  // "Create transaction" waits for, so a second Suggest is not needed. Only the recipient changes:
+  // the submitted amount, fee rate and max extra fee are kept (unsubmitted edits still block Create).
+  if (submitted !== null && (recipientOk ? recipient : null) !== submitted.recipient) {
+    run(submitted, includeFrozen);
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -142,10 +155,10 @@ export function CoinSelector({ utxos, control, history, spend }: {
   const comparing = c.compareSeq > 0 && c.selected.size > 0 && advice?.kind === "plans" && submitted !== null;
   const manual = useMemo(
     () => (comparing ? evaluateSelection(c.utxos, c.selected, submitted.amount, submitted.feeRate, {
-      maxAbsorb: submitted.maxAbsorb, absorb: c.absorb, includeFrozen, known: new Set(submitted.history?.known.keys()),
+      maxAbsorb: submitted.maxAbsorb, absorb: c.absorb, includeFrozen, known: new Set(submitted.history?.known.keys()), ...(changeType ? { changeType } : {}),
       ...(submitted.recipient ? { recipientType: getAddressType(submitted.recipient) } : {}),
     }) : null),
-    [comparing, c.utxos, c.selected, submitted, c.absorb, includeFrozen],
+    [comparing, c.utxos, c.selected, submitted, c.absorb, includeFrozen, changeType],
   );
   const entries = useMemo(() => {
     if (advice?.kind !== "plans") return [];
@@ -194,7 +207,6 @@ export function CoinSelector({ utxos, control, history, spend }: {
             plan={creating.plan}
             recipient={creating.recipient}
             amount={creating.amount}
-            feeRate={creating.feeRate}
             query={spend.query}
             scriptType={spend.scriptType}
             infos={history}
@@ -209,6 +221,7 @@ export function CoinSelector({ utxos, control, history, spend }: {
           <label htmlFor={`${id}-to`} className="block text-[13px] text-muted">
             {t("wallet.coinSel.recipient", { defaultValue: "Recipient address (optional)" })}
           </label>
+          {/* Below sm the address takes the full width and the check button wraps under it. */}
           <div className="flex flex-col sm:flex-row gap-2">
             <input
               id={`${id}-to`}
@@ -220,7 +233,8 @@ export function CoinSelector({ utxos, control, history, spend }: {
               spellCheck={false}
               aria-invalid={recipient !== "" && !recipientOk}
               aria-describedby={`${id}-to-note`}
-              className={`${FIELD} font-mono text-[13px] min-w-0 flex-1`}
+              data-testid="recipient-input"
+              className={`${FIELD} font-mono text-[13px] min-w-0 sm:flex-1`}
             />
             {recipientOk && (
               <button
@@ -228,7 +242,7 @@ export function CoinSelector({ utxos, control, history, spend }: {
                 onClick={checkReuse}
                 disabled={!apiReady || reuseState === "loading"}
                 data-testid="reuse-check"
-                className="h-10 px-3.5 rounded-lg border border-card-border text-sm text-foreground hover:border-bitcoin/50 hover:text-bitcoin transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-default"
+                className="min-h-10 px-3.5 py-2 rounded-lg border border-card-border text-sm text-foreground hover:border-bitcoin/50 hover:text-bitcoin transition-colors cursor-pointer sm:whitespace-nowrap sm:shrink-0 disabled:opacity-50 disabled:cursor-default"
               >
                 {t("wallet.coinSel.reuseCheck", { defaultValue: "Check if this address was used before" })}
               </button>
@@ -363,11 +377,11 @@ export function CoinSelector({ utxos, control, history, spend }: {
                   blocked: !singleSig
                     ? t("wallet.psbt.blockedMultisig", { defaultValue: "Creating transactions works for single-signature wallets for now." })
                     : !submitted?.recipient
-                      ? t("wallet.psbt.blockedRecipient", { defaultValue: "Enter the recipient address above and suggest a selection to create this transaction." })
+                      ? t("wallet.psbt.blockedRecipient", { defaultValue: "Enter the recipient address above to create this transaction." })
                       : !formMatches
                         ? t("wallet.psbt.blockedStale", { defaultValue: "The recipient, amount or fee rate changed. Suggest a selection again to create the transaction." })
                         : null,
-                  onCreate: () => { if (submitted?.recipient) setCreating({ plan, recipient: submitted.recipient, amount: submitted.amount, feeRate: submitted.feeRate }); },
+                  onCreate: () => { if (submitted?.recipient) setCreating({ plan, recipient: submitted.recipient, amount: submitted.amount }); },
                 } : undefined}
               />
             );
@@ -606,7 +620,8 @@ function PlanCard({ plan, maxAbsorb, recommended, leastChange, mine, create, ref
     : plan.strategy === "probably-linked" ? "probablyLinked" : "merge";
   const stats = [
     { label: t("wallet.coinSel.inputs", { defaultValue: "Inputs" }), value: fmtN(plan.selected.length) },
-    { label: t("wallet.coinSel.fee", { defaultValue: "Fee" }), value: `${fmtN(plan.fee)} ${sats}` },
+    // The rate the fee actually pays (a changeless plan's leftover included)
+    { label: t("wallet.coinSel.fee", { defaultValue: "Fee" }), value: `${fmtN(plan.fee)} ${sats} (${fmtN(effectiveFeeRate(plan))} sat/vB)` },
     { label: t("wallet.coinSel.change", { defaultValue: "Change" }), value: plan.change > 0 ? `${fmtN(plan.change)} ${sats}` : t("wallet.coinSel.noChange", { defaultValue: "No change" }) },
     {
       label: t("wallet.coinSel.origins", { defaultValue: "Origins" }),

@@ -92,10 +92,10 @@ const CASES: Case[] = [
   },
   {
     name: "round payment, round change",
-    why: "Both coins leave small change; 140,140's change is a round 40,000 sats, so the round-amount rule cannot point at it (tier e), though the other leaves less.",
-    coins: () => [coin(135_000), coin(140_140)],
+    why: "Both coins leave small change; 140,141's change is a round 40,000 sats, so the round-amount rule cannot point at it (tier e), though the other leaves less.",
+    coins: () => [coin(135_000), coin(140_141)],
     amount: 100_000, feeRate: 1, maxAbsorb: 0,
-    order: ["140140", "135000"],
+    order: ["140141", "135000"],
   },
   {
     name: "all-change wallet, no coin pays alone",

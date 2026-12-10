@@ -15,7 +15,7 @@ import { fmtN } from "@/lib/format";
 import { saveBlob } from "@/lib/download";
 import { confirmDialog, nativeShareFile } from "@/lib/platform";
 import { copyToClipboard } from "@/lib/clipboard";
-import type { CoinSelectionPlan } from "@/lib/analysis/coin-selection";
+import { effectiveFeeRate, type CoinSelectionPlan } from "@/lib/analysis/coin-selection";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
@@ -47,7 +47,6 @@ export interface CreateTxProps {
   plan: CoinSelectionPlan;
   recipient: string;
   amount: number;
-  feeRate: number;
   /** The wallet as scanned: its input (xpub or descriptor) and script type */
   query: string;
   scriptType: ScriptType;
@@ -57,11 +56,13 @@ export interface CreateTxProps {
   onClose: () => void;
 }
 
-export function CreateTxDialog({ plan, recipient, amount, feeRate, query, scriptType, infos, onSigned, onClose }: CreateTxProps) {
+export function CreateTxDialog({ plan, recipient, amount, query, scriptType, infos, onSigned, onClose }: CreateTxProps) {
   const { t } = useTranslation();
   const { network, config } = useNetwork();
   const dialogRef = useRef<HTMLDivElement>(null);
   const key = useMemo(() => walletKey(query, scriptType), [query, scriptType]);
+  /** The rate the fee actually pays: a changeless plan's leftover raises it above the rate asked for */
+  const feeRate = effectiveFeeRate(plan);
   const [fingerprint, setFingerprint] = useState(key.fingerprint ?? "");
   const [accountPath, setAccountPath] = useState(key.accountPath ?? "");
   const [step, setStep] = useState<"review" | "sign">("review");
@@ -117,6 +118,8 @@ export function CreateTxDialog({ plan, recipient, amount, feeRate, query, script
       ? t("wallet.psbt.warnFeeUnknown", { defaultValue: "The fee rate could not be compared with a current estimate from the backend." }) : null,
     typeof fastest === "number" && feeRate > HIGH_FEE_FACTOR * fastest
       ? t("wallet.psbt.warnFeeRate", { rate: fmtN(feeRate), factor: (feeRate / fastest).toFixed(1), defaultValue: "The fee rate ({{rate}} sat/vB) is {{factor}}x the fastest estimate." }) : null,
+    plan.fee < plan.vsize
+      ? t("wallet.psbt.warnFeeLow", { defaultValue: "Below 1 sat/vB: the broadcast may be rejected, and some nodes will not relay it." }) : null,
     plan.fee > HIGH_FEE_SHARE * amount
       ? t("wallet.psbt.warnFeeShare", { percent: ((plan.fee / amount) * 100).toFixed(1), defaultValue: "The fee is {{percent}}% of the amount sent." }) : null,
     isOwnAddress(infos, recipient)

@@ -72,7 +72,7 @@ for (const width of [1440, 390]) {
     await expect(selector.getByTestId("spend-alert-type-mismatch")).toContainText("is P2TR and this wallet uses P2WPKH");
 
     // Rule 8: the round-change variant (32,300 change at 5 sat/vB, nudged to 30,000)
-    await expect(first.getByTestId("round-change")).toContainText("Round change: +2,300 sats fee so the change also looks round");
+    await expect(first.getByTestId("round-change")).toContainText("Round change: +2,235 sats fee so the change also looks round");
 
     // The recipient lives in the hash only
     expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get("to")).toBe(RECIPIENT);

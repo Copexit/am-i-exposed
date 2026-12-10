@@ -45,9 +45,9 @@ describe("tester wallet replay: payments with two wallet outputs (kept coin + re
   it("600,000 sats at 5 sat/vB: the ambiguous change pair first (small change), the 164x change coin second, the CoinJoin change coin (toxic change) last", () => {
     const plans = advise(infos);
     expect(plans.map(pin)).toEqual([
-      ["probably-linked", [591_429, 134_361], 1_040, 124_750, 2, 1, [], "small"],
-      ["single-coin", [99_000_000], 700, 98_399_300, 1, 1, [], "huge"],
-      ["single-coin", [CJ_CHANGE], 700, 14_640_220, 1, 1, [], "toxic"],
+      ["probably-linked", [591_429, 134_361], 1_045, 124_745, 2, 1, [], "small"],
+      ["single-coin", [99_000_000], 705, 98_399_295, 1, 1, [], "huge"],
+      ["single-coin", [CJ_CHANGE], 705, 14_640_215, 1, 1, [], "toxic"],
     ]);
     expect(plans[0]!.facts.changeCoins.map(c => c.identifiable)).toEqual([false, false]);
     expect(plans[2]!.warnings.map((w) => w.id)).toContain("coinjoin-change");
@@ -80,9 +80,9 @@ describe("tester wallet replay: peel shape, one wallet output per tx", () => {
   it("600,000 sats at 5 sat/vB: same order; the pair is a new link here, still no hard violation (ambiguous change)", () => {
     const plans = advise(infos);
     expect(plans.map(pin)).toEqual([
-      ["multi-coin", [591_429, 134_361], 1_040, 124_750, 2, 2, [], "small"],
-      ["single-coin", [99_000_000], 700, 98_399_300, 1, 1, [], "huge"],
-      ["single-coin", [CJ_CHANGE], 700, 14_640_220, 1, 1, [], "toxic"],
+      ["multi-coin", [591_429, 134_361], 1_045, 124_745, 2, 2, [], "small"],
+      ["single-coin", [99_000_000], 705, 98_399_295, 1, 1, [], "huge"],
+      ["single-coin", [CJ_CHANGE], 705, 14_640_215, 1, 1, [], "toxic"],
     ]);
   });
 });
