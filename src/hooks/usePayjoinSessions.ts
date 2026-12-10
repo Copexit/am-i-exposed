@@ -54,14 +54,16 @@ const Ctx = createContext<PayjoinSessionsValue | null>(null);
 const visibleDefault = () => (IS_NATIVE && !IS_MOBILE_APP) || typeof document === "undefined" || document.visibilityState === "visible";
 
 async function defaultDeps(configFor: () => (n: BitcoinNetwork) => NetworkConfig): Promise<ProviderDeps> {
-  const [{ payjoinStore }, { loadPayjoinEngine, relayPost }, { createApiClient }, { getTxStatus }, { nextRelayFor }] = await Promise.all([
-    import("@/lib/payjoin/store"), import("@/lib/payjoin/engine"), import("@/lib/api/client"), import("@/lib/api/broadcast"), import("@/lib/payjoin/relays"),
+  const [{ payjoinStore }, { createApiClient }, { getTxStatus }, { nextRelayFor }] = await Promise.all([
+    import("@/lib/payjoin/store"), import("@/lib/api/client"), import("@/lib/api/broadcast"), import("@/lib/payjoin/relays"),
   ]);
+  // The engine facade loads only for a session (claim), never for an empty store
+  const engineMod = () => import("@/lib/payjoin/engine");
   return {
     store: payjoinStore(),
-    loadEngine: loadPayjoinEngine,
+    loadEngine: () => engineMod().then((m) => m.loadPayjoinEngine()),
     acquireLease,
-    relayPost,
+    relayPost: (req, signal) => engineMod().then((m) => m.relayPost(req, signal)),
     outspends: (network, txid) => createApiClient(configFor()(network), undefined, { fresh: true }).getTxOutspends(txid),
     txStatus: (network, txid) => getTxStatus(configFor()(network).mempoolBaseUrl, txid),
     now: () => Date.now(),

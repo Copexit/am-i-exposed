@@ -6,7 +6,8 @@
  */
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import type { MempoolOutspend } from "@/lib/api/types";
-import { PayjoinEngineError, type PayjoinEngine, type relayPost as RelayPost } from "./engine";
+import type { PayjoinEngine, relayPost as RelayPost } from "./engine";
+import { PayjoinEngineError } from "./engine-error";
 import { screenOf, step, type PjEvent, type PjScreen } from "./machine";
 import { stripForPayjoin } from "./psbt";
 import { nextRelayFor } from "./relays";

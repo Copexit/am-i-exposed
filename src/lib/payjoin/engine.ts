@@ -8,12 +8,7 @@ import type { HttpReq, ParsedUri, Processed, ResumeState, SendOptions } from "./
 // Inlined per module, not imported: the bundler folds the env check, so web builds drop the native branch
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
-export class PayjoinEngineError extends Error {
-  constructor(readonly kind: string, message: string) {
-    super(message);
-    this.name = "PayjoinEngineError";
-  }
-}
+export { PayjoinEngineError } from "./engine-error";
 
 /**
  * An "unknown-session" error (worker restarted, webview reloaded) means the caller
