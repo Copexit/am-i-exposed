@@ -4278,7 +4278,6 @@
   "wallet.payjoin.checkTitle": "Check the recipient's changes",
   "wallet.payjoin.openWallet": "Open this wallet to continue. Its keys are needed to prepare the Payjoin version for your signer.",
   "wallet.payjoin.noProposal": "The recipient's answer is not on this device. Send the original instead.",
-  "wallet.payjoin.rebuildFailed": "The Payjoin version cannot be prepared from this wallet ({{reason}}). Send the original instead.",
   "wallet.payjoin.unreadable": "The recipient's answer cannot be read. Send the original instead.",
   "wallet.payjoin.badSig": "A signature on the recipient's coins is not valid. Send the original instead.",
   "wallet.payjoin.paymentChanged": "The recipient's answer changes the amount paid. Send the original instead.",
@@ -4321,5 +4320,15 @@
   "wallet.payjoin.diff.unsigned-own-input": "One of your coins is not signed, or not signed for the whole transaction.",
   "wallet.payjoin.diff.not-tx": "This is not a PSBT or transaction that can be read.",
   "wallet.payjoin.added_one": "The recipient added {{count}} coin ({{amount}} sats).",
-  "wallet.payjoin.added_other": "The recipient added {{count}} coins ({{amount}} sats)."
+  "wallet.payjoin.added_other": "The recipient added {{count}} coins ({{amount}} sats).",
+  "wallet.payjoin.recipientFee": "The recipient pays {{n}} sats of fee for their coin.",
+  "wallet.payjoin.openWalletNamed": "Open the wallet \"{{name}}\" to continue. Its keys are needed to prepare the Payjoin version for your signer.",
+  "wallet.payjoin.rebuild.network": "Your coins could not be loaded from the backend. Try again later, or send the original instead.",
+  "wallet.payjoin.rebuild.not-this-wallet": "This is not the wallet that made this payment. Open that wallet, or send the original instead.",
+  "wallet.payjoin.rebuild.origin": "The signer's key origin (master fingerprint and account path) is missing or does not fit this wallet.",
+  "wallet.payjoin.rebuild.amount": "A coin of yours has another amount in the recipient's answer than in this wallet. Send the original instead.",
+  "wallet.payjoin.rebuild.recipient-incomplete": "The recipient's answer is incomplete: their coin is not signed or lacks its details. Send the original instead.",
+  "wallet.payjoin.rebuild.prev-tx": "The backend returned a previous transaction that does not match one of your coins. Send the original instead.",
+  "wallet.payjoin.rebuild.missing": "The recipient's answer leaves out one of your coins or your change. Send the original instead.",
+  "wallet.payjoin.rebuild.other": "The Payjoin version cannot be prepared from this wallet. Send the original instead."
 }

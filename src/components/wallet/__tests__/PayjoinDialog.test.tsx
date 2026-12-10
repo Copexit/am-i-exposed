@@ -20,9 +20,11 @@ vi.mock("react-i18next", async () => {
     (en[k] ?? (typeof o.defaultValue === "string" ? o.defaultValue : k)).replace(/\{\{(\w+)\}\}/g, (raw, name: string) => (name in o ? String(o[name]) : raw));
   return { useTranslation: () => ({ t, i18n: { language: "en" } }) };
 });
-vi.mock("@/context/NetworkContext", () => ({
-  useNetwork: () => ({ network: "signet", config: { mempoolBaseUrl: "https://mempool.space/signet/api" }, apiReady: true }),
-}));
+const netEnv = vi.hoisted(() => ({ network: "signet" as string }));
+vi.mock("@/context/NetworkContext", () => {
+  const configFor = (n: string) => ({ mempoolBaseUrl: `https://mempool.space/${n}/api` });
+  return { useNetwork: () => ({ network: netEnv.network, config: configFor(netEnv.network), configFor, apiReady: true }) };
+});
 
 // Test-only keys: the sender's signer and the recipient's wallet.
 const MASTER = HDKey.fromMasterSeed(new Uint8Array(32).fill(9));
@@ -46,11 +48,12 @@ function funding(address: string, value: number, salt: number) {
 const FUND = funding(addr(0, 0), 100_000, 1);
 
 const fees = { getRecommendedFees: vi.fn(async () => ({ fastestFee: 10 })) };
+const api = vi.hoisted(() => ({ bases: [] as string[], txHexFails: false }));
 vi.mock("@/lib/api/client", () => ({
-  createApiClient: () => ({
+  createApiClient: (config: { mempoolBaseUrl: string }) => (api.bases.push(config.mempoolBaseUrl), {
     getRecommendedFees: fees.getRecommendedFees,
     getAddressUtxos: async () => [{ txid: FUND.id, vout: 0, value: 100_000, status: { confirmed: true } }],
-    getTxHex: async (txid: string) => { if (txid !== FUND.id) throw new Error("unknown tx"); return FUND.hex; },
+    getTxHex: async (txid: string) => { if (api.txHexFails || txid !== FUND.id) throw new Error("unknown tx"); return FUND.hex; },
     getAddress: async () => ({ chain_stats: { tx_count: 0 }, mempool_stats: { tx_count: 0 } }),
   }),
 }));
@@ -110,6 +113,7 @@ import { PayjoinDialog } from "../payjoin/PayjoinDialog";
 import { payjoinStore, type PayjoinLock } from "@/lib/payjoin/store";
 import { applyEvent, loadRecord, sessionView } from "@/lib/payjoin/runner";
 import * as sessionsMod from "@/hooks/usePayjoinSessions";
+import { bookmarkStore } from "@/hooks/useBookmarks";
 
 // Full flows sign and verify real PSBTs: give async queries room under a loaded test run
 configure({ asyncUtilTimeout: 5000 });
@@ -194,7 +198,8 @@ async function throughSign1(raw = false): Promise<string> {
 }
 
 /** The recipient's proposal for the stored Original: their coin at input 1, payment +R, change -EXTRA_FEE (or paid to `payTo`). */
-function proposalFor(originalHex: string, payTo?: string): string {
+function proposalFor(originalHex: string, payTo?: string, d: { pay?: number; change?: number } = {}): string {
+  const payDelta = BigInt(d.pay ?? R_VALUE), changeDelta = BigInt(d.change ?? -EXTRA_FEE);
   const orig = btc.Transaction.fromRaw(hexToBytes(originalHex), RAW_OPTS);
   const rk = RMASTER.derive("m/84'/1'/0'/0/0");
   const rpay = btc.p2wpkh(rk.publicKey!, NET);
@@ -207,16 +212,16 @@ function proposalFor(originalHex: string, payTo?: string): string {
     const o = orig.getOutput(i);
     const pay = bytesToHex(o.script!) === bytesToHex(PAY_SCRIPT);
     const script = pay && payTo ? btc.OutScript.encode(btc.Address(NET).decode(payTo)) : o.script!;
-    p.addOutput({ script, amount: pay ? o.amount! + BigInt(R_VALUE) : o.amount! - BigInt(EXTRA_FEE) });
+    p.addOutput({ script, amount: pay ? o.amount! + payDelta : o.amount! + changeDelta });
   }
   p.signIdx(rk.privateKey!, 1);
   p.finalizeIdx(1);
   return toB64(p.toPSBT(0));
 }
 
-async function receiveProposal(id: string, payTo?: string) {
+async function receiveProposal(id: string, payTo?: string, d?: { pay?: number; change?: number }) {
   const rec = await loadRecord(payjoinStore(), id);
-  await applyEvent(payjoinStore(), id, { t: "proposal", psbt: proposalFor(rec!.lock.originalTx, payTo) }, Date.now());
+  await applyEvent(payjoinStore(), id, { t: "proposal", psbt: proposalFor(rec!.lock.originalTx, payTo, d) }, Date.now());
   setView(id, sessionView((await loadRecord(payjoinStore(), id))!));
 }
 
@@ -231,6 +236,9 @@ beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
   env.calls = [];
   env.persistent = true;
+  netEnv.network = "signet";
+  api.bases = [];
+  api.txHexFails = false;
   pj.failAct = null;
   pj.views.clear();
   localStorage.clear();
@@ -363,7 +371,7 @@ describe("PayjoinDialog: waiting and stop", () => {
     open();
     await throughSign1();
     const live = screen.getByRole("status");
-    expect(live.textContent).toContain("Waiting for the recipient's wallet. Bull Bitcoin and Cake Wallet answer when the recipient's app is open.");
+    await waitFor(() => expect(live.textContent).toContain("Waiting for the recipient's wallet. Bull Bitcoin and Cake Wallet answer when the recipient's app is open."));
     expect(screen.getByTestId("pj-elapsed").textContent).toMatch(/0:0\d/);
     expect(screen.getByTestId("pj-expiry")).toBeTruthy();
     expect(await screen.findByTestId("pj-relay")).toBeTruthy();
@@ -552,5 +560,76 @@ describe("PayjoinDialog: resume", () => {
     setView(id, sessionView((await loadRecord(payjoinStore(), id))!));
     resume(id);
     expect(await screen.findByTestId("pj-stop-screen")).toBeTruthy();
+  });
+});
+
+describe("PayjoinDialog: review fixes", () => {
+  const bare = { plan: undefined, request: undefined, feeRate: undefined, query: undefined, scriptType: undefined, infos: undefined };
+
+  it("without change and fee help: the recipient may pay its coin's fee from the payment, and it says so", async () => {
+    open({ plan: noChangePlan });
+    expect((await screen.findByTestId("pj-fee-help") as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(await screen.findByTestId("pj-confirm-warnings"));
+    const id = await throughSign1();
+    await receiveProposal(id, undefined, { pay: R_VALUE - 200 });
+    expect(await screen.findByText("The recipient pays 200 sats of fee for their coin.")).toBeTruthy();
+    expect(screen.queryByText("Your payment: unchanged.")).toBeNull();
+    expect(screen.getByTestId("pj-continue")).toBeTruthy();
+  });
+
+  it("refuses a proposal where the recipient gets more than the amount", async () => {
+    open();
+    const id = await throughSign1();
+    await receiveProposal(id, undefined, { pay: R_VALUE + 100, change: -EXTRA_FEE - 100 });
+    expect(await screen.findByText(/changes the amount paid/)).toBeTruthy();
+    expect(screen.queryByTestId("pj-continue")).toBeNull();
+  });
+
+  it("a failed Send the original instead at Sign 2 shows its error, not the saving spinner", async () => {
+    open();
+    const id = await throughSign1();
+    await receiveProposal(id);
+    fireEvent.click(await screen.findByTestId("pj-continue"));
+    await screen.findByTestId("pj-sign2");
+    api.txHexFails = true;
+    fireEvent.click(screen.getByTestId("pj-send-original"));
+    expect(await screen.findByText("The coins of the original payment could not be loaded from the backend. Try again.")).toBeTruthy();
+    expect(screen.queryByText(/Saving the signed Payjoin/)).toBeNull();
+    expect(screen.getByTestId("psbt-tab-copy")).toBeTruthy();
+  });
+
+  it("uses the session's network backend, not the one the app shows now", async () => {
+    open();
+    const id = await throughSign1();
+    cleanup();
+    netEnv.network = "testnet4";
+    api.bases = [];
+    open({ sessionId: id, plan: undefined, request: undefined, feeRate: undefined });
+    await receiveProposal(id);
+    await screen.findByTestId("pj-continue");
+    fireEvent.click(screen.getByTestId("pj-send-original"));
+    await waitFor(() => expect(api.bases.length).toBeGreaterThanOrEqual(2));
+    expect(api.bases.every(b => b.includes("/signet/"))).toBe(true);
+  });
+
+  it("names the saved wallet that made the payment when asking to open it", async () => {
+    open();
+    const id = await throughSign1();
+    cleanup();
+    bookmarkStore.set([{ input: QUERY, type: "wallet", grade: "B", score: 70, label: "Daily", savedAt: 1, scriptType: "p2wpkh", network: "signet" }]);
+    open({ sessionId: id, ...bare });
+    await receiveProposal(id);
+    expect(await screen.findByText(/Open the wallet "Daily" to continue/)).toBeTruthy();
+  });
+
+  it("a resumed session shows loading and no step until its lock is known", async () => {
+    open({ sessionId: "unknown-session", ...bare });
+    expect(screen.getByTestId("pj-loading")).toBeTruthy();
+    expect(screen.queryByRole("listitem", { current: "step" })).toBeNull();
+  });
+
+  it("warns when the recipient is an address of this wallet", async () => {
+    open({ request: { ...request, address: addr(1, 0) } });
+    expect(await screen.findByText("The recipient is an address of this wallet.")).toBeTruthy();
   });
 });

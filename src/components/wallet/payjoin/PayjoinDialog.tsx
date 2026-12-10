@@ -12,6 +12,7 @@ import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { createApiClient } from "@/lib/api/client";
 import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
+import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
 import { fmtN } from "@/lib/format";
 import { confirmDialog } from "@/lib/platform";
 import { isRawTxHex, parseLocalTx } from "@/lib/input/local-tx";
@@ -30,11 +31,13 @@ import { payjoinStore, storageIsPersistent, type PayjoinLock, type PayjoinProgre
 import type { PjInfo, SendOptions } from "@/lib/payjoin/types";
 import { getSigner } from "@/lib/payjoin/signer";
 import type { PayjoinClaim } from "@/lib/view/payjoin-claim";
-import { changeAddress, matchSigned, toBase64, walletId, walletKey, type Draft, type WalletKey } from "@/lib/wallet/psbt-builder";
+import { changeAddress, isOwnAddress, matchSigned, toBase64, walletId, walletKey, type Draft, type WalletKey } from "@/lib/wallet/psbt-builder";
 import { buildWarnings, describeMismatch, SignStep, type Built } from "../sign/SignStep";
 import { buildErrorText, buildFromPlan, KeyOriginFields, useKeyOrigin } from "../sign/build";
 import { useSignerName } from "./SignerQuestion";
-import { CheckStep, explainProposal, payScriptHex, type Explained } from "./CheckStep";
+import { CheckStep, explainProposal, payScriptHex, savedWalletName, type Explained } from "./CheckStep";
+import { bookmarkStore } from "@/hooks/useBookmarks";
+import { resolvePlaceholder } from "@/hooks/walletVault";
 import { StopScreen } from "./StopScreen";
 import { clock, GHOST, PRIMARY, SECONDARY, StepHeading, when } from "./ui";
 
@@ -72,7 +75,7 @@ const DAY_MS = 86_400_000;
 const STEPS = ["review", "sign1", "recipient", "check", "sign2", "send"] as const;
 const STEP_EN: Record<(typeof STEPS)[number], string> = { review: "Review", sign1: "Sign 1", recipient: "Recipient", check: "Check", sign2: "Sign 2", send: "Send" };
 /** Stepper position: the step shown, or (stop, outcomes) how far the payment got */
-function stepIndex(s: Shown): { at: number; done: number } {
+function stepIndex(s: Shown | "loading"): { at: number; done: number } {
   switch (s) {
     case "review": return { at: 0, done: 0 };
     case "sign1": return { at: 1, done: 1 };
@@ -81,6 +84,7 @@ function stepIndex(s: Shown): { at: number; done: number } {
     case "sign2": return { at: 4, done: 4 };
     case "send": return { at: 5, done: 5 };
     case "paid-payjoin": case "paid-fallback": return { at: -1, done: 6 };
+    case "loading": return { at: -1, done: 0 };
     default: return { at: -1, done: 2 };
   }
 }
@@ -99,7 +103,7 @@ function useRecord(id: string | null, updatedAt: number | undefined, fallback: P
 
 export function PayjoinDialog(p: PayjoinDialogProps) {
   const { t } = useTranslation();
-  const { config } = useNetwork();
+  const { configFor } = useNetwork();
   const { sessions, register, act, markSeen } = usePayjoinSessions();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [id, setId] = useState<string | null>(p.sessionId ?? null);
@@ -120,14 +124,25 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
 
   const machine: PjScreen = view?.screen ?? (rec ? screenOf(rec.lock, rec.progress !== null) : "waiting");
   // Sign 2 holds only while the session still waits at Check (a Stop from another tab wins)
-  const shown: Shown = local === "sign2" ? (machine === "check" ? "sign2" : machine) : local ?? machine;
+  const machineShown: Shown = local === "sign2" ? (machine === "check" ? "sign2" : machine) : local ?? machine;
+  // A resumed session shows nothing of its own (no step either) until its lock is read
+  const shown: Shown | "loading" = machineShown === "review" || machineShown === "sign1" || lock ? machineShown : "loading";
+  /** Sign 2's signed copy while it is stored (act "signed"), and whether that failed */
+  const [sign2Save, setSign2Save] = useState<{ hex: string; state: "saving" | "failed" } | null>(null);
+  const walletName = useMemo(
+    () => (rec && !(key && p.infos) ? savedWalletName(rec, bookmarkStore.getSnapshot(), resolvePlaceholder) : null),
+    [rec, key, p.infos],
+  );
 
   useFocusTrap(dialogRef, true);
-  // Focus the step's heading on every step change (the first one too)
+  // Focus the step's heading on every step change (the first one too) and while busy (the pressed button may go)
   useEffect(() => {
     const h = dialogRef.current?.querySelector<HTMLElement>("[data-step-heading]");
     (h ?? dialogRef.current)?.focus();
   }, [shown]);
+  useEffect(() => {
+    if (busy) dialogRef.current?.querySelector<HTMLElement>("[data-step-heading]")?.focus();
+  }, [busy]);
 
   // A final outcome (or a not-sent stop) shown: the records may go once confirmed
   useEffect(() => {
@@ -163,7 +178,8 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
     setBusy(true);
     setError(null);
     try {
-      const api = createApiClient(config);
+      // The session's backend, whatever network the app shows now
+      const api = createApiClient(configFor(lock.network));
       const parents = await Promise.all([...new Set(lock.outpoints.map(op => op.split(":")[0]!))].map(txid => api.getTxHex(txid)));
       const payload = finalizedPsbt(lock.originalTx, prevoutsOfTxs(parents));
       const claim = claimFromSession(lock.originalTx, payload, payScriptHex(lock.recipient.address, lock.network));
@@ -179,6 +195,24 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
   const title = t("wallet.payjoin.create", { defaultValue: "Pay with Payjoin" });
   const pos = stepIndex(shown);
 
+  /** Sign 2's copy: stored (payjoinTxid included) before Send can hand it over */
+  async function saveSigned(hex: string) {
+    if (!id) return;
+    setSign2Save({ hex, state: "saving" });
+    setBusy(true);
+    setError(null);
+    try {
+      const v = await act(id, { t: "signed", tx: hex });
+      if (!v || v.lock.payjoinTxid !== txidOf(hex)) throw new Error("not-stored");
+      setSign2Save(null);
+      setLocal(null);
+    } catch {
+      setSign2Save({ hex, state: "failed" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   let body: ReactNode;
   if (shown === "review" || shown === "sign1") {
     body = p.plan && p.request && p.feeRate !== undefined && key && p.infos
@@ -187,25 +221,19 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
           onCreated={(r) => { setCreated(r); setId(r.lock.id); setLocal(null); register(r.lock.id); }}
           onPayNormally={(payload) => { p.onSigned(payload); p.onClose(); }} onCancel={() => void close()} />
       : null;
-  } else if (!lock) {
-    body = <p className="flex items-center gap-2 text-muted"><Loader2 size={15} className="animate-spin" aria-hidden="true" />{t("common.loading", { defaultValue: "Loading..." })}</p>;
+  } else if (shown === "loading" || !lock) {
+    body = <p data-testid="pj-loading" className="flex items-center gap-2 text-muted"><Loader2 size={15} className="animate-spin" aria-hidden="true" />{t("common.loading", { defaultValue: "Loading..." })}</p>;
   } else if (shown === "waiting") {
     body = <Waiting lock={lock} relay={rec?.progress?.relay ?? null} busy={busy} onSendOriginal={() => void sendOriginal()} onStop={() => void actOn({ t: "stop" })} />;
   } else if (shown === "check") {
     body = rec ? (
-      <CheckStep rec={rec} wallet={key && p.infos ? { key, origin } : null} busy={busy} onSendOriginal={() => void sendOriginal()}
+      <CheckStep rec={rec} wallet={key && p.infos ? { key, origin } : null} walletName={walletName} busy={busy} onSendOriginal={() => void sendOriginal()}
         onContinue={(psbt, e) => { setRebuilt({ psbt, e }); setLocal("sign2"); }} />
     ) : null;
   } else if (shown === "sign2") {
     body = rebuilt && rec?.progress ? (
-      <Sign2 rebuilt={rebuilt.psbt} e={rebuilt.e} own={rec.progress.inputs} busy={busy}
-        onSigned={(hex) => run(async () => {
-          const v = await act(id!, { t: "signed", tx: hex });
-          // The Payjoin's txid is stored before anything can broadcast it
-          if (!v || v.lock.payjoinTxid !== txidOf(hex)) throw new Error("not-stored");
-          setLocal(null);
-        })}
-        error={error} onSendOriginal={() => void sendOriginal()} />
+      <Sign2 rebuilt={rebuilt.psbt} e={rebuilt.e} own={rec.progress.inputs} network={lock.network} busy={busy} save={sign2Save}
+        onSigned={(hex) => void saveSigned(hex)} onSendOriginal={() => void sendOriginal()} />
     ) : null;
   } else if (shown === "send") {
     body = rec ? <SendStep rec={rec} rebuilt={rebuilt?.psbt ?? null} busy={busy} onSendOriginal={() => void sendOriginal()}
@@ -254,7 +282,7 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
 
         <div className="px-5 sm:px-7 py-5 space-y-5 text-sm pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           {body}
-          {error && shown !== "sign2" && <p role="alert" className="text-severity-critical">{error}</p>}
+          {error && <p role="alert" className="text-severity-critical">{error}</p>}
         </div>
       </motion.div>
     </motion.div>,
@@ -341,7 +369,7 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.uri, config.mempoolBaseUrl]);
 
-  const warnings = buildWarnings(t, { fastest, feeRate, fee: plan.fee, amount: plan.paymentAmount, own: false, frozen: plan.selected.some(c => c.frozen) });
+  const warnings = buildWarnings(t, { fastest, feeRate, fee: plan.fee, amount: plan.paymentAmount, own: isOwnAddress(infos, request.address), frozen: plan.selected.some(c => c.frozen) });
   const warningsKey = warnings.join("\n");
   const warningsOk = warnings.length === 0 || confirmed === warningsKey;
   const limit = plan.change > 0 ? feeContribution(plan.change, changeAddress(key, 0), feeRate, recipientScriptType(request.address)) : 0;
@@ -559,7 +587,7 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
             {warnings.map(w => <li key={w} className="flex gap-2 text-foreground"><AlertTriangle size={15} className="shrink-0 mt-0.5 text-severity-medium" aria-hidden="true" />{w}</li>)}
           </ul>
           <label className="flex items-center gap-2 text-foreground cursor-pointer min-h-[44px]">
-            <input type="checkbox" checked={warningsOk} onChange={e => setConfirmed(e.target.checked ? warningsKey : null)} className="accent-bitcoin size-4" />
+            <input type="checkbox" data-testid="pj-confirm-warnings" checked={warningsOk} onChange={e => setConfirmed(e.target.checked ? warningsKey : null)} className="accent-bitcoin size-4" />
             {t("wallet.psbt.confirmWarnings", { defaultValue: "I checked this and want to continue" })}
           </label>
         </div>
@@ -587,9 +615,12 @@ function Waiting({ lock, relay, busy, onSendOriginal, onStop }: { lock: PayjoinL
   const { t, i18n } = useTranslation();
   const reduce = useReducedMotion();
   const [now, setNow] = useState(() => Date.now());
+  /** The live region mounts empty and is filled after, so screen readers announce it */
+  const [announce, setAnnounce] = useState(false);
   useEffect(() => {
     const iv = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(iv);
+    const a = setTimeout(() => setAnnounce(true), 50);
+    return () => { clearInterval(iv); clearTimeout(a); };
   }, []);
   const node = (label: string, sub?: string | null) => (
     <div className="flex flex-col items-center gap-1 min-w-0 text-center">
@@ -624,8 +655,8 @@ function Waiting({ lock, relay, busy, onSendOriginal, onStop }: { lock: PayjoinL
       </div>
 
       <div className="space-y-2">
-        <p role="status" className="text-[15px] text-foreground leading-relaxed">
-          {t("wallet.payjoin.waitingLine", { defaultValue: "Waiting for the recipient's wallet. Bull Bitcoin and Cake Wallet answer when the recipient's app is open." })}
+        <p role="status" className="text-[15px] text-foreground leading-relaxed min-h-[1.55em]">
+          {announce && t("wallet.payjoin.waitingLine", { defaultValue: "Waiting for the recipient's wallet. Bull Bitcoin and Cake Wallet answer when the recipient's app is open." })}
         </p>
         <p className="text-[13px] text-muted leading-relaxed">
           {t("wallet.payjoin.canClose", { defaultValue: "You can close this window. The payment keeps going while am-i.exposed is open, and picks up again after a reload." })}
@@ -670,20 +701,18 @@ function builtOf(rebuilt: string, e: Explained): Built {
   return { psbt, draft, changeIndex: null, changeAddr: e.change?.address ?? null };
 }
 
-function Sign2({ rebuilt, e, own, busy, error, onSigned, onSendOriginal }: {
-  rebuilt: string; e: Explained; own: OwnInput[]; busy: boolean; error: string | null;
-  onSigned: (hex: string) => Promise<void>; onSendOriginal: () => void;
+function Sign2({ rebuilt, e, own, network, busy, save, onSigned, onSendOriginal }: {
+  rebuilt: string; e: Explained; own: OwnInput[]; network: BitcoinNetwork; busy: boolean;
+  save: { hex: string; state: "saving" | "failed" } | null;
+  onSigned: (hex: string) => void; onSendOriginal: () => void;
 }) {
   const { t } = useTranslation();
-  const { network } = useNetwork();
   const built = useMemo(() => builtOf(rebuilt, e), [rebuilt, e]);
   const ownSet = useMemo(() => new Set(own.map(o => o.outpoint)), [own]);
-  const [pending, setPending] = useState<string | null>(null);
   const check = useCallback((payload: string): { ok: true; payload: string } | { ok: false; diffs: string[] } => {
     const r = checkSign2(rebuilt, payload, ownSet, network);
     return r.ok ? { ok: true, payload: r.finalTxHex } : { ok: false, diffs: r.diffs.map(d => t(`wallet.payjoin.diff.${d}`, { defaultValue: DIFF_EN[d] })) };
   }, [rebuilt, ownSet, network, t]);
-  const submit = (hex: string) => { setPending(hex); void onSigned(hex); };
 
   const lines = (
     <div data-testid="pj-device-lines" className="space-y-1">
@@ -709,21 +738,31 @@ function Sign2({ rebuilt, e, own, busy, error, onSigned, onSendOriginal }: {
       <StepHeading sub={t("wallet.payjoin.sign2Help", { defaultValue: "The same payment with the recipient's coin added. Your device shows a larger payment output: the recipient's coin comes back to them in it." })}>
         {t("wallet.payjoin.sign2Title", { defaultValue: "Sign the Payjoin version" })}
       </StepHeading>
-      {error && pending ? (
-        <div role="alert" className="rounded-lg border border-severity-critical/40 bg-severity-critical/10 px-4 py-3 space-y-3">
-          <p className="text-foreground">{t("wallet.payjoin.signedSaveFailed", { defaultValue: "The signed Payjoin could not be saved on this device, so it was not sent. Try again." })}</p>
-          <button type="button" data-testid="pj-retry" disabled={busy} onClick={() => submit(pending)} className={PRIMARY}>{t("errors.try_again", { defaultValue: "Try again" })}</button>
-        </div>
-      ) : busy ? (
+      {save?.state === "failed" ? (
+        <RetryAlert busy={busy} onRetry={() => onSigned(save.hex)} />
+      ) : save?.state === "saving" ? (
         <p className="flex items-center gap-2 text-muted"><Loader2 size={15} className="animate-spin" aria-hidden="true" />{t("wallet.payjoin.savingSigned", { defaultValue: "Saving the signed Payjoin on this device..." })}</p>
       ) : (
-        <SignStep built={built} amount={e.payment?.sats ?? 0} network={network} onExported={() => {}} check={check} deviceLines={lines} onSigned={submit} />
+        <SignStep built={built} amount={e.payment?.sats ?? 0} network={network} onExported={() => {}} check={check} deviceLines={lines} onSigned={onSigned} />
       )}
       <div className="flex justify-end">
         <button type="button" data-testid="pj-send-original" disabled={busy} onClick={onSendOriginal} className={SECONDARY}>
           {t("wallet.payjoin.sendOriginalInstead", { defaultValue: "Send the original instead" })}
         </button>
       </div>
+    </div>
+  );
+}
+
+/** Storing the signed Payjoin failed: nothing was handed over. Takes focus when it appears. */
+function RetryAlert({ busy, onRetry }: { busy: boolean; onRetry: () => void }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  return (
+    <div ref={ref} tabIndex={-1} role="alert" className="rounded-lg border border-severity-critical/40 bg-severity-critical/10 px-4 py-3 space-y-3 outline-none">
+      <p className="text-foreground">{t("wallet.payjoin.signedSaveFailed", { defaultValue: "The signed Payjoin could not be saved on this device, so it was not sent. Try again." })}</p>
+      <button type="button" data-testid="pj-retry" disabled={busy} onClick={onRetry} className={PRIMARY}>{t("errors.try_again", { defaultValue: "Try again" })}</button>
     </div>
   );
 }
@@ -744,7 +783,7 @@ function SendStep({ rec, rebuilt, busy, onBroadcast, onSendOriginal }: {
   onBroadcast: (payload: string, claim: PayjoinClaim) => void; onSendOriginal: () => void;
 }) {
   const { t } = useTranslation();
-  const { network } = useNetwork();
+  const network = rec.lock.network;
   const prepared = useMemo(() => {
     const signed = rec.progress?.signedPayjoin;
     const source = rebuilt ?? rec.progress?.proposal;
