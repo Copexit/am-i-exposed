@@ -367,6 +367,24 @@ export function claimFromSession(originalTxHex: string, proposalB64: string, pay
   };
 }
 
+/**
+ * The signed Original's own fee rate in sat/vB, floored to the sat/kwu the engine sends.
+ * The minimum fee rate given to the recipient must not be above it: the recipient takes
+ * that rate for its input out of the fee help, and the sender's own check allows only the
+ * Original's rate (the plan's rate can be a little higher than what the Original pays).
+ */
+export function originalFeeRate(signedB64: string): number {
+  const tx = fromB64(signedB64);
+  let fee = 0n;
+  for (const i of ins(tx)) {
+    const p = prevoutOf(i);
+    if (!p) throw new Error(`No previous output for ${outpointOf(i)}`);
+    fee += p.amount;
+  }
+  for (const o of outs(tx)) fee -= o.amount!;
+  return Math.floor((Number(fee) * 1000) / tx.weight) / 250;
+}
+
 /** INPUT_VB key of a script type. */
 export const vbKey = (t: ScriptType): keyof typeof INPUT_VB => (t === "p2sh-p2wpkh" ? "p2sh" : t);
 

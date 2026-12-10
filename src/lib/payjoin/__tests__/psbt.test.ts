@@ -6,7 +6,7 @@ import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import { buildPsbt, parsePath, RBF_SEQUENCE, toBase64, walletKey, type DraftCoin, type WalletKey } from "@/lib/wallet/psbt-builder";
 import {
-  checkSign2, claimFromSession, estimateSignedOriginalBytes, feeContribution, PJ_MAX_ORIGINAL_BYTES, rawToFinalizedPsbt,
+  checkSign2, claimFromSession, estimateSignedOriginalBytes, feeContribution, originalFeeRate, PJ_MAX_ORIGINAL_BYTES, rawToFinalizedPsbt,
   rebuildMetadata, stripForPayjoin, verifyRecipientInputs, type OwnInput,
 } from "../psbt";
 
@@ -457,6 +457,19 @@ describe("claimFromSession", () => {
     expect(claim.inputs).toEqual(["s", "r", "s"]);
     expect(claim.outputs[ci]).toBe("s");
     expect(claim.outputs[1 - ci]).toBe("r");
+  });
+});
+
+describe("originalFeeRate", () => {
+  it("is the signed Original's fee over its weight, floored to whole sat/kwu (the engine's unit)", () => {
+    for (const type of ["p2wpkh", "p2tr"] as const) {
+      const s = scenario(type);
+      const tx = btc.Transaction.fromRaw(hexToBytes(s.originalHex), RAW_OPTS);
+      const rate = originalFeeRate(stripForPayjoin(s.originalB64));
+      // fee 2,000 sats (scenario); what the engine sends: round(rate * 250) sat/kwu
+      expect(Math.round(rate * 250)).toBe(Math.floor((2_000 * 1000) / tx.weight));
+      expect(rate).toBeLessThanOrEqual((2_000 * 4) / tx.weight);
+    }
   });
 });
 

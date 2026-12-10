@@ -23,7 +23,7 @@ import { loadPayjoinEngine, PayjoinEngineError } from "@/lib/payjoin/engine";
 import { isOutcome, screenOf, type PjScreen } from "@/lib/payjoin/machine";
 import { recipientScriptType } from "@/lib/payjoin/plans";
 import {
-  checkSign2, claimFromSession, feeContribution, finalizedPsbt, PJ_MAX_ORIGINAL_BYTES, prevoutsOfPsbt, prevoutsOfTxs,
+  checkSign2, claimFromSession, feeContribution, finalizedPsbt, originalFeeRate, PJ_MAX_ORIGINAL_BYTES, prevoutsOfPsbt, prevoutsOfTxs,
   rawToFinalizedPsbt, stripForPayjoin, type OwnInput,
 } from "@/lib/payjoin/psbt";
 import { loadRecord } from "@/lib/payjoin/runner";
@@ -472,7 +472,7 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
       const sid = crypto.randomUUID();
       let events: string[];
       try {
-        events = await engine.start(sid, stripped, request.uri, built.opts);
+        events = await engine.start(sid, stripped, request.uri, { ...built.opts, minFeeRate: Math.min(built.opts.minFeeRate, originalFeeRate(stripped)) });
       } catch (e) {
         setFailure({ kind: "start", payload: signed, detail: e instanceof Error ? e.message : String(e) });
         return;
