@@ -3,6 +3,7 @@
 import { useSyncExternalStore, useCallback, useEffect } from "react";
 import { createLocalStorageStore } from "./createLocalStorageStore";
 import { isLocalPayloadPrefix } from "@/lib/analysis/detect-input";
+import { isLockOn } from "@/lib/backup/wallet-vault";
 
 export interface RecentScan {
   input: string;
@@ -38,6 +39,8 @@ export function useRecentScans() {
 
   const addScan = useCallback(
     (scan: Omit<RecentScan, "timestamp">) => {
+      // ponytail: every scan is skipped while the wallet lock is on, not only those opened from a locked wallet's lists
+      if (isLockOn()) return;
       const existing = store.getSnapshot();
 
       // Remove duplicate if exists
