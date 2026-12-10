@@ -184,6 +184,15 @@ async function nextWatch(page: Page) {
   await page.clock.fastForward("01:05");
 }
 
+/** Jumps the clock until the watch has seen the block: one jump can land before the timer is armed */
+async function watchUntil(page: Page, heading: string) {
+  const h = dialog(page).getByRole("heading", { name: heading, exact: true });
+  await expect(async () => {
+    await nextWatch(page);
+    await expect(h).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 45_000 });
+}
+
 test.describe.configure({ mode: "serial", timeout: 240_000 });
 
 for (const [w, h] of [[1440, 900], [390, 844]] as const) {
@@ -207,8 +216,7 @@ for (const [w, h] of [[1440, 900], [390, 844]] as const) {
     await expect(dialog(page).getByTestId("pj-paid-payjoin")).toContainText("Paid with Payjoin, confirming");
     await shot(page, `confirming-${w}`);
     chain.mine();
-    await nextWatch(page);
-    await expect(dialog(page).getByRole("heading", { name: "Paid with Payjoin", exact: true })).toBeVisible({ timeout: 30_000 });
+    await watchUntil(page, "Paid with Payjoin");
     await shot(page, `paid-${w}`);
     expect(chain.broadcasts).toHaveLength(1);
     expect(txid).toMatch(/^[0-9a-f]{64}$/);
@@ -287,8 +295,7 @@ test("the recipient never answers and broadcasts the original: paid normally", a
 
   // Confirmed and seen: the coins are free, the mailbox stays used
   chain.mine();
-  await nextWatch(page);
-  await expect(dialog(page).getByRole("heading", { name: "Paid normally", exact: true })).toBeVisible({ timeout: 30_000 });
+  await watchUntil(page, "Paid normally");
   await dialog(page).getByRole("button", { name: "Close" }).last().click();
   await enterUri(page, uri, watch);
   await expect(page.getByTestId("payjoin-reason")).toContainText("This payment request was already used. Ask the recipient for a new one.");
