@@ -4,25 +4,38 @@ import { renderHook, cleanup, act } from "@testing-library/react";
 
 const net = vi.hoisted(() => ({ apiReady: false }));
 vi.mock("@/context/NetworkContext", () => ({ useNetwork: () => net }));
+const run = vi.hoisted(() => ({ query: null as string | null, setHash: null as null | ReturnType<typeof vi.fn> }));
+vi.mock("@/hooks/useWalletAnalysis", async (orig) => ({
+  ...(await orig<typeof import("@/hooks/useWalletAnalysis")>()),
+  activeWalletQuery: () => run.query,
+}));
+vi.mock("@/lib/hash-nav", async (orig) => {
+  const real = await orig<typeof import("@/lib/hash-nav")>();
+  run.setHash = vi.fn(real.setHash);
+  return { ...real, setHash: run.setHash };
+});
 
 import { useHashRouting } from "../useHashRouting";
 import { bookmarkStore } from "../useBookmarks";
-import { enableLock, lockNow, vaultStore } from "../walletVault";
+import { enableLock, lockNow, rememberSessionWallet, vaultStore } from "../walletVault";
+import { walletHash } from "../useHashRouting";
 import { placeholderFor } from "@/lib/backup/wallet-vault";
 import { ZPUB } from "@/lib/wallet/__tests__/fake-chain";
 import { setHash } from "@/lib/hash-nav";
 
 const TXID = "a".repeat(64);
+const XPUB_OTHER = "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8";
 
 afterEach(() => {
   cleanup();
+  run.query = null;
   window.history.replaceState(null, "", "/");
 });
 
 function makeCallbacks() {
   return {
     analyze: vi.fn(), walletAnalyze: vi.fn(), reset: vi.fn(), walletReset: vi.fn(),
-    isThirdPartyApi: true, setPendingXpub: vi.fn(), setPendingLocked: vi.fn(), setConnect: vi.fn(),
+    isThirdPartyApi: true, setPendingXpub: vi.fn(), setPendingLocked: vi.fn(), setSessionWalletGone: vi.fn(), setConnect: vi.fn(),
   };
 }
 
@@ -154,5 +167,118 @@ describe("useHashRouting", () => {
     act(() => { setHash(`tx=${"b".repeat(64)}`); });
     act(() => { setHash(`tx=${TXID}`); });
     expect(callbacks.analyze).toHaveBeenLastCalledWith(TXID);
+  });
+
+  describe("placeholder hash", () => {
+    const SAFE = /^(xpub=wallet-locked:[0-9a-f]{16}|connect.*|tx=.*|addr=.*|)$/;
+    const fresh = () => { localStorage.clear(); bookmarkStore.remove(); vaultStore.remove(); lockNow(); net.apiReady = true; run.setHash?.mockClear(); };
+    const written = () => run.setHash!.mock.calls.map((c) => String(c[0]));
+
+    it("no setHash call ever contains the xpub (raw link, return to a running scan, wallet watch)", () => {
+      fresh();
+      // A raw #xpub= link
+      window.history.replaceState(null, "", `/#xpub=${ZPUB}`);
+      renderHook(() => useHashRouting({ ...makeCallbacks(), isThirdPartyApi: false }));
+      cleanup();
+      // Back on Scan with a scan still running
+      window.history.replaceState(null, "", "/");
+      run.query = ZPUB;
+      renderHook(() => useHashRouting(makeCallbacks()));
+      // The wallet watch's notification opens its wallet through the same hash
+      const watch = walletHash(ZPUB);
+      expect(written().length).toBeGreaterThanOrEqual(2);
+      for (const h of [...written(), watch, window.location.hash.slice(1)]) {
+        expect(h).toMatch(SAFE);
+        expect(h).not.toContain(ZPUB);
+      }
+    });
+
+    it("a raw #xpub= link is replaced in place and the scan runs", () => {
+      fresh();
+      window.history.replaceState(null, "", "/#tx=" + TXID);
+      window.history.pushState(null, "", `/#xpub=${ZPUB}`);
+      const length = window.history.length;
+      const callbacks = { ...makeCallbacks(), isThirdPartyApi: false };
+      renderHook(() => useHashRouting(callbacks));
+      expect(window.location.hash).toBe(`#xpub=${placeholderFor(ZPUB)}`);
+      expect(window.history.length).toBe(length);
+      expect(run.setHash).toHaveBeenCalledWith(`xpub=${placeholderFor(ZPUB)}`, { replace: true });
+      // The scan of the key runs once; the replacement is not handled as a second navigation
+      expect(callbacks.walletAnalyze).toHaveBeenCalledTimes(1);
+      expect(callbacks.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: true });
+      expect(callbacks.setSessionWalletGone).not.toHaveBeenCalledWith(true);
+    });
+
+    it("a raw session-only link keeps &session=1 next to its placeholder and does not save", () => {
+      fresh();
+      window.history.replaceState(null, "", `/#xpub=${ZPUB}&session=1`);
+      const callbacks = { ...makeCallbacks(), isThirdPartyApi: false };
+      renderHook(() => useHashRouting(callbacks));
+      expect(window.location.hash).toBe(`#xpub=${placeholderFor(ZPUB)}&session=1`);
+      expect(callbacks.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: false });
+    });
+
+    it("an unknown placeholder with no vault shows the session notice, not the password prompt", () => {
+      fresh();
+      window.history.replaceState(null, "", `/#xpub=${placeholderFor(ZPUB)}`);
+      const callbacks = makeCallbacks();
+      const { result } = renderHook(() => useHashRouting(callbacks));
+      expect(callbacks.setSessionWalletGone).toHaveBeenCalledWith(true);
+      expect(callbacks.setPendingLocked).not.toHaveBeenCalled();
+      expect(callbacks.walletAnalyze).not.toHaveBeenCalled();
+      expect(result.current.pendingHash).toBe(false);
+      // Any later navigation clears the notice
+      act(() => { setHash(`tx=${TXID}`); });
+      expect(callbacks.setSessionWalletGone).toHaveBeenLastCalledWith(false);
+    });
+
+    it("an unknown placeholder with a locked vault asks for the password", async () => {
+      fresh();
+      bookmarkStore.set([{ input: XPUB_OTHER, type: "wallet", grade: "C", score: 50, savedAt: 1, scriptType: "p2wpkh", network: "mainnet" }]);
+      expect(await enableLock("correct horse battery")).toBe(true);
+      lockNow();
+      window.history.replaceState(null, "", `/#xpub=${placeholderFor(ZPUB)}`);
+      const callbacks = makeCallbacks();
+      renderHook(() => useHashRouting(callbacks));
+      expect(callbacks.setPendingLocked).toHaveBeenCalledWith(placeholderFor(ZPUB));
+      expect(callbacks.setSessionWalletGone).not.toHaveBeenCalledWith(true);
+      vaultStore.remove(); lockNow();
+    }, 30_000);
+
+    it("a clear bookmark's placeholder scans its key and saves", () => {
+      fresh();
+      bookmarkStore.set([{ input: ZPUB, type: "wallet", grade: "C", score: 50, savedAt: 1, scriptType: "p2wpkh", network: "mainnet" }]);
+      window.history.replaceState(null, "", `/#xpub=${placeholderFor(ZPUB)}`);
+      const callbacks = { ...makeCallbacks(), isThirdPartyApi: false };
+      renderHook(() => useHashRouting(callbacks));
+      expect(callbacks.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: true });
+    });
+
+    it("a reload of a session-only tab never saves: a saved wallet's &session=1 hash scans without saving, an unsaved one is gone", () => {
+      fresh();
+      bookmarkStore.set([{ input: ZPUB, type: "wallet", grade: "C", score: 50, savedAt: 1, scriptType: "p2wpkh", network: "mainnet" }]);
+      window.history.replaceState(null, "", `/#xpub=${placeholderFor(ZPUB)}&session=1`);
+      const saved = { ...makeCallbacks(), isThirdPartyApi: false };
+      renderHook(() => useHashRouting(saved));
+      expect(saved.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: false });
+      cleanup();
+
+      // No bookmark, and the reload emptied this tab's memory (Lock now empties it the same way)
+      bookmarkStore.remove(); lockNow();
+      const gone = { ...makeCallbacks(), isThirdPartyApi: false };
+      renderHook(() => useHashRouting(gone));
+      expect(gone.walletAnalyze).not.toHaveBeenCalled();
+      expect(gone.setSessionWalletGone).toHaveBeenCalledWith(true);
+    });
+
+    it("a placeholder only this tab knows goes by how this tab scanned it, and never defaults to saving", () => {
+      fresh();
+      const ph = rememberSessionWallet(ZPUB);
+      window.history.replaceState(null, "", `/#xpub=${ph}`);
+      const callbacks = { ...makeCallbacks(), isThirdPartyApi: false };
+      renderHook(() => useHashRouting(callbacks));
+      // walletAnalyze is mocked: this tab never recorded how it scanned the key
+      expect(callbacks.walletAnalyze).toHaveBeenCalledWith(ZPUB, undefined, undefined, { persist: false });
+    });
   });
 });

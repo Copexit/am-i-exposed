@@ -15,6 +15,7 @@ import { ScanScreen } from "@/components/scan/ScanScreen";
 import { ErrorScreen } from "@/components/flows/ErrorScreen";
 import { WalletLoading } from "@/components/flows/WalletLoading";
 import { ConnectWalletSheet } from "@/components/connect/ConnectWalletSheet";
+import { openConnect } from "@/lib/hash-nav";
 // Result views pull the report UI and its engine helpers: loaded after first paint, not with the route
 const loadResults = () => import("@/components/results/Results");
 const loadDestination = () => import("@/components/flows/DestinationResult");
@@ -36,7 +37,7 @@ export default function ScannerPage() {
     analysis, wallet, walletActive, recent, bookmarks: bm, inputRef, pendingHash, pendingXpub,
     xpubAddressCount, apiEndpoint, isThirdPartyApi, isLocalApi, ariaStatus,
     handleSubmit, handleBack, handleBroadcastSuccess, handleXpubConfirm, handleXpubCancel,
-    pendingLocked, handleLockedUnlocked, handleLockedCancel, connect, closeConnect, startWalletScan,
+    pendingLocked, sessionWalletGone, handleLockedUnlocked, handleLockedCancel, connect, closeConnect, startWalletScan,
   } = useScanner();
   const {
     phase, query, inputType, steps, result, txData, addressData,
@@ -84,6 +85,17 @@ export default function ScannerPage() {
         Each view still animates in. Keys stay for React identity.
       */}
       <>
+        {/* A #xpub= placeholder of a wallet opened only for an earlier session: no key left to scan */}
+        {phase === "idle" && !walletActive && sessionWalletGone && (
+          <div key="session-gone" role="status" data-testid="session-wallet-gone"
+            className="mx-auto mt-6 w-full max-w-xl px-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
+            <p>{t("connect.sessionGone", { defaultValue: "This wallet was opened only for that session. Connect it again to see it." })}</p>
+            <button type="button" onClick={() => openConnect()}
+              className="min-h-11 px-4 rounded-lg bg-bitcoin hover:bg-bitcoin-hover text-black font-semibold transition-colors cursor-pointer">
+              {t("connect.cta", { defaultValue: "Connect a wallet" })}
+            </button>
+          </div>
+        )}
         {phase === "idle" && !pendingHash && !walletActive && (
           <HomeView
             key="hero"

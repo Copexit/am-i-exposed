@@ -62,15 +62,35 @@ const current = (): Unlocked | null => {
 let lockGen = 0;
 
 export const isUnlocked = () => current() !== null;
-export const lockNow = () => { lockGen++; setMem(null); };
+export const lockNow = () => { lockGen++; sessionWallets.clear(); setMem(null); };
 
 /** The key to scan for a bookmark, or null while its wallet is locked. Never returns a placeholder. */
 export function resolveBookmarkInput(b: Bookmark): string | null {
-  return b.locked === true ? resolvePlaceholder(b.input) : b.input;
+  return b.locked === true ? (current()?.entries[b.input]?.input ?? null) : b.input;
 }
 
-/** The key behind a placeholder (from a `#xpub=` hash), or null while locked or unknown. */
-export const resolvePlaceholder = (ph: string): string | null => current()?.entries[ph]?.input ?? null;
+/**
+ * Wallets scanned in this tab, by placeholder: a `#xpub=` hash holds the
+ * placeholder, never the key. Module memory only: a reload or Lock now forgets them.
+ */
+const sessionWallets = new Map<string, string>();
+
+/** Remembers `input` for this tab and returns the placeholder to put in the URL. */
+export function rememberSessionWallet(input: string): string {
+  const ph = placeholderFor(input);
+  sessionWallets.set(ph, input);
+  return ph;
+}
+
+/** The key behind a saved wallet's placeholder: the unlocked vault, else a clear wallet bookmark. Null for a wallet only this tab knows. */
+export function savedWalletKey(ph: string): string | null {
+  return current()?.entries[ph]?.input
+    ?? bookmarkStore.getSnapshot().find((b) => b.type === "wallet" && b.locked !== true && placeholderFor(b.input) === ph)?.input
+    ?? null;
+}
+
+/** The key behind a placeholder (from a `#xpub=` hash): a saved wallet or one scanned in this tab; null while locked or unknown. */
+export const resolvePlaceholder = (ph: string): string | null => savedWalletKey(ph) ?? sessionWallets.get(ph) ?? null;
 
 /** The vault entry behind a placeholder (key, name, fingerprint, ...), or null while locked or unknown. */
 export const vaultEntry = (ph: string): VaultEntry | null => current()?.entries[ph] ?? null;
@@ -80,12 +100,6 @@ export const snapshotDek = (): DataKey | null => {
   const u = current();
   return u && u.raw === rawOf(u.vault) ? u.dek : null;
 };
-
-/** The placeholder to show in the URL for `input` when it is a locked bookmark, else null. */
-export function lockedPlaceholder(input: string): string | null {
-  const ph = placeholderFor(input);
-  return bookmarkStore.getSnapshot().some((b) => b.locked === true && b.input === ph) ? ph : null;
-}
 
 /** The signer-answer id of an entry's wallet; null without a script type or for a key the PSBT builder does not take. */
 function signerIdOf(e: VaultEntry): string | null {

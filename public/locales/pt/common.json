@@ -4463,6 +4463,7 @@
   "connect.device.coldcard-mk4.addressHint": "Abra <mono>Address Explorer</mono> na Coldcard e compare o primeiro endereço.",
   "connect.title": "Conectar uma carteira",
   "connect.cta": "Conectar carteira",
+  "connect.sessionGone": "Esta carteira foi aberta só naquela sessão. Conecte-a de novo para vê-la.",
   "connect.card.body": "Acompanhe o saldo e a privacidade de uma carteira de hardware neste dispositivo.",
   "connect.menu.label": "Carteiras",
   "connect.menu.unnamed": "Carteira",

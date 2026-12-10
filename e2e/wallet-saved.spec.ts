@@ -154,7 +154,7 @@ test("wallet key lock: a locked bookmark asks for the password, then the wallet 
   await prompt.getByTestId("unlock-wallets-submit").click();
   await expect(stat(page, "Total balance")).toHaveText("39,852,779 sats", { timeout: 20_000 });
   // The URL (history, session restore) and the title hold the placeholder, never the key
-  expect(page.url()).toMatch(/#xpub=wallet-locked%3A[0-9a-f]{16}$/);
+  expect(page.url()).toMatch(/#xpub=wallet-locked:[0-9a-f]{16}$/);
   expect(page.url()).not.toContain(ZPUB);
   expect(await page.title()).not.toContain("pub");
 

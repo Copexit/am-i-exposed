@@ -4463,6 +4463,7 @@
   "connect.device.coldcard-mk4.addressHint": "Abre <mono>Address Explorer</mono> en la Coldcard y compara la primera dirección.",
   "connect.title": "Conectar una billetera",
   "connect.cta": "Conectar billetera",
+  "connect.sessionGone": "Esta billetera se abrió solo para esa sesión. Conéctala de nuevo para verla.",
   "connect.card.body": "Consulta el saldo y la privacidad de una billetera de hardware desde este dispositivo.",
   "connect.menu.label": "Billeteras",
   "connect.menu.unnamed": "Billetera",

@@ -4733,6 +4733,7 @@
   "connect.device.coldcard-mk4.addressHint": "Otwórz <mono>Address Explorer</mono> na Coldcard i porównaj pierwszy adres.",
   "connect.title": "Połącz portfel",
   "connect.cta": "Połącz portfel",
+  "connect.sessionGone": "Ten portfel został otwarty tylko na tamtą sesję. Połącz go ponownie, aby go zobaczyć.",
   "connect.card.body": "Obserwuj saldo i prywatność portfela sprzętowego z tego urządzenia.",
   "connect.menu.label": "Portfele",
   "connect.menu.unnamed": "Portfel",

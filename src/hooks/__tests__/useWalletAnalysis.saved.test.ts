@@ -202,7 +202,7 @@ describe("useWalletAnalysis saved wallets", () => {
       let running: Promise<void> | undefined;
       const callbacks = {
         analyze: vi.fn(async () => {}), reset: vi.fn(), walletReset: hook.result.current.reset, isThirdPartyApi: false,
-        setPendingXpub: vi.fn(), setPendingLocked: vi.fn(), setConnect: vi.fn(),
+        setPendingXpub: vi.fn(), setPendingLocked: vi.fn(), setSessionWalletGone: vi.fn(), setConnect: vi.fn(),
         walletAnalyze: vi.fn((...a: Parameters<typeof hook.result.current.analyze>) => (running = hook.result.current.analyze(...a))),
       };
       renderHook(() => useHashRouting(callbacks));

@@ -3,18 +3,18 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useAnalysis } from "@/hooks/useAnalysis";
-import { useWalletAnalysis } from "@/hooks/useWalletAnalysis";
+import { useWalletAnalysis, walletScanPersists } from "@/hooks/useWalletAnalysis";
 import { isXpubOrDescriptor, parseAndDerive } from "@/lib/bitcoin/descriptor";
 import { detectInputType, type ScanOptions } from "@/lib/analysis/detect-input";
 import { useNetwork } from "@/context/NetworkContext";
 import { useRecentScans } from "@/hooks/useRecentScans";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useKeyboardNav } from "@/hooks/useKeyboardNav";
-import { useHashRouting } from "@/hooks/useHashRouting";
+import { useHashRouting, walletHash } from "@/hooks/useHashRouting";
 import { isXpubPrivacyAcked } from "@/components/wallet/XpubPrivacyWarning";
 import { setHash } from "@/lib/hash-nav";
-import { isPlaceholder } from "@/lib/backup/wallet-vault";
-import { lockedPlaceholder, resolvePlaceholder } from "@/hooks/walletVault";
+import { isLockOn, isPlaceholder } from "@/lib/backup/wallet-vault";
+import { isUnlocked, resolvePlaceholder, savedWalletKey } from "@/hooks/walletVault";
 import { payjoinHandoff, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { formatPayjoinClaim } from "@/lib/view/payjoin-claim";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
@@ -100,6 +100,8 @@ export function useScanner() {
   }, [askXpub]);
   /** A locked wallet's placeholder (bookmark or `#xpub=` hash) waiting for the wallet lock's password */
   const [pendingLocked, setPendingLocked] = useState<string | null>(null);
+  /** A `#xpub=` placeholder of a wallet opened only for an earlier session: nothing left to scan */
+  const [sessionWalletGone, setSessionWalletGone] = useState(false);
   const [connect, setConnectState] = useState<ConnectState | null>(null);
   // Read by closeConnect, so a second close from a stale closure sees the sheet already closed
   const connectRef = useRef<ConnectState | null>(null);
@@ -116,7 +118,7 @@ export function useScanner() {
 
   // Hash routing (refs, hashchange listener, initial hash detection)
   const { pendingHash, dismissPendingHash, skipNextHashChangeRef } = useHashRouting(
-    { analyze, walletAnalyze: wallet.analyze, reset, walletReset: wallet.reset, isThirdPartyApi, setPendingXpub: askXpubFromLink, setPendingLocked, setConnect },
+    { analyze, walletAnalyze: wallet.analyze, reset, walletReset: wallet.reset, isThirdPartyApi, setPendingXpub: askXpubFromLink, setPendingLocked, setSessionWalletGone, setConnect },
   );
 
   // Back to the hash the sheet was opened over; a result shown there stays (no re-analysis)
@@ -180,9 +182,10 @@ export function useScanner() {
    */
   const startWalletScan = useCallback((input: string, opts: WalletScanOptions) => {
     if (!opts.acknowledged && isThirdPartyApi && !isXpubPrivacyAcked()) { askXpub(input, opts); return; }
-    // A locked bookmark's key never goes into the URL (history, session restore): its placeholder does
-    // A session-only scan says so in the hash: Back or a reload re-scans it without saving
-    const newHash = `xpub=${encodeURIComponent(lockedPlaceholder(input) ?? input)}${opts.persist ? "" : "&session=1"}`;
+    // A wallet key never goes into the URL (history, session restore, a shared link): its placeholder does.
+    // A session-only scan says so in the hash: Back re-scans it without saving
+    const newHash = walletHash(input, !opts.persist);
+    setSessionWalletGone(false);
     const oldHash = window.location.hash.slice(1);
     if (oldHash !== newHash) skipNextHashChangeRef.current = true;
     setHash(newHash);
@@ -212,7 +215,13 @@ export function useScanner() {
     let input = submitted;
     if (isPlaceholder(submitted)) {
       const key = resolvePlaceholder(submitted);
-      if (!key) { setPendingLocked(submitted); return; }
+      if (!key) {
+        if (isLockOn() && !isUnlocked()) setPendingLocked(submitted);
+        else setSessionWalletGone(true);
+        return;
+      }
+      // A wallet only this tab knows saves only if this tab saved it
+      if (!savedWalletKey(submitted)) { startWalletScan(key, { persist: walletScanPersists(key) === true, acknowledged: true, source: "paste" }); return; }
       input = key;
     }
     if (isXpubOrDescriptor(input)) {
@@ -232,12 +241,14 @@ export function useScanner() {
     setHash(newHash);
     // Fire-and-forget: the callee catches its own errors.
     if (oldHash === newHash) { wallet.reset(); void analyze(input); }
-  }, [analyze, isThirdPartyApi, network, startXpubScan, wallet, askXpub]);
+  }, [analyze, isThirdPartyApi, network, startXpubScan, startWalletScan, wallet, askXpub]);
 
   const handleLockedUnlocked = useCallback(() => {
     const key = pendingLocked && resolvePlaceholder(pendingLocked);
     setPendingLocked(null);
     if (key) handleSubmit(key);
+    // Unlocked, and still no wallet behind it: it was opened only for an earlier session
+    else if (pendingLocked) setSessionWalletGone(true);
   }, [pendingLocked, handleSubmit]);
 
   const handleLockedCancel = useCallback(() => {
@@ -305,6 +316,7 @@ export function useScanner() {
     pendingHash,
     pendingXpub,
     pendingLocked,
+    sessionWalletGone,
     connect,
     closeConnect,
     startWalletScan,
