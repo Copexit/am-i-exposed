@@ -19,6 +19,8 @@ interface HashRoutingCallbacks {
   setPendingXpub: (xpub: string | null) => void;
   /** A locked wallet's placeholder in the hash, waiting for the wallet lock's password */
   setPendingLocked: (placeholder: string | null) => void;
+  /** `#connect[=<deviceId>]` opens the connect sheet; any other hash change closes it. `returnHash` is the hash before it ("" on a fresh load). */
+  setConnect: (c: { deviceId: string | null; returnHash: string } | null) => void;
 }
 
 interface HashRoutingResult {
@@ -43,6 +45,7 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
   const isThirdPartyRef = useRef(callbacks.isThirdPartyApi);
   const setPendingXpubRef = useRef(callbacks.setPendingXpub);
   const setPendingLockedRef = useRef(callbacks.setPendingLocked);
+  const setConnectRef = useRef(callbacks.setConnect);
 
   useEffect(() => {
     analyzeRef.current = callbacks.analyze;
@@ -52,6 +55,7 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
     isThirdPartyRef.current = callbacks.isThirdPartyApi;
     setPendingXpubRef.current = callbacks.setPendingXpub;
     setPendingLockedRef.current = callbacks.setPendingLocked;
+    setConnectRef.current = callbacks.setConnect;
   });
 
   // Wait for both the local API probe and Tor detection to settle before
@@ -79,7 +83,7 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
   const pendingHash = hasInitialHash && !pendingHashDismissed;
 
   useEffect(() => {
-    function handleHash() {
+    function handleHash(e?: HashChangeEvent) {
       // Skip when hash was changed programmatically by startXpubScan
       if (skipNextHashChangeRef.current) {
         skipNextHashChangeRef.current = false;
@@ -88,6 +92,13 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
       }
 
       const hash = window.location.hash.slice(1);
+      const params = new URLSearchParams(hash);
+      // The connect sheet opens over whatever is shown: no reset, no scan
+      if (params.has("connect")) {
+        setConnectRef.current({ deviceId: params.get("connect") || null, returnHash: e?.oldURL ? new URL(e.oldURL).hash.slice(1) : "" });
+        return;
+      }
+      setConnectRef.current(null);
       if (!hash) {
         setPendingHashDismissed(true);
         resetRef.current();
@@ -95,7 +106,6 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
         return;
       }
 
-      const params = new URLSearchParams(hash);
       const txid = params.get("tx");
       const addr = params.get("addr");
       const check = params.get("check");

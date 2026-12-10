@@ -20,6 +20,9 @@ import { formatPayjoinClaim } from "@/lib/view/payjoin-claim";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
+/** The open connect sheet: its device (null = the grid) and the hash to restore on close. */
+export interface ConnectState { deviceId: string | null; returnHash: string }
+
 type TranslationFn = (key: string, options?: Record<string, unknown>) => string;
 
 /** Minimal shape needed by getAriaStatus (shared by ScoringResult and WalletAuditResult). */
@@ -82,6 +85,15 @@ export function useScanner() {
   const [pendingXpub, setPendingXpub] = useState<string | null>(null);
   /** A locked wallet's placeholder (bookmark or `#xpub=` hash) waiting for the wallet lock's password */
   const [pendingLocked, setPendingLocked] = useState<string | null>(null);
+  const [connect, setConnectState] = useState<ConnectState | null>(null);
+  // Read by closeConnect, so a second close from a stale closure sees the sheet already closed
+  const connectRef = useRef<ConnectState | null>(null);
+  const setConnect = useCallback((next: ConnectState | null) => {
+    // #connect=a -> #connect=b while open: still return to where the sheet was opened from
+    const value = next && connectRef.current ? { ...next, returnHash: connectRef.current.returnHash } : next;
+    connectRef.current = value;
+    setConnectState(value);
+  }, []);
 
   // Detect third-party API (not Umbrel and no custom API)
   const { network, customApiUrl, isUmbrel, config } = useNetwork();
@@ -89,8 +101,17 @@ export function useScanner() {
 
   // Hash routing (refs, hashchange listener, initial hash detection)
   const { pendingHash, dismissPendingHash, skipNextHashChangeRef } = useHashRouting(
-    { analyze, walletAnalyze: wallet.analyze, reset, walletReset: wallet.reset, isThirdPartyApi, setPendingXpub, setPendingLocked },
+    { analyze, walletAnalyze: wallet.analyze, reset, walletReset: wallet.reset, isThirdPartyApi, setPendingXpub, setPendingLocked, setConnect },
   );
+
+  // Back to the hash the sheet was opened over; a result shown there stays (no re-analysis)
+  const closeConnect = useCallback(() => {
+    const c = connectRef.current;
+    if (!c) return;
+    if (c.returnHash && window.location.hash.slice(1) !== c.returnHash) skipNextHashChangeRef.current = true;
+    setHash(c.returnHash, { replace: true });
+    setConnect(null);
+  }, [setConnect, skipNextHashChangeRef]);
 
   // Register service worker
   useEffect(() => {
@@ -256,6 +277,8 @@ export function useScanner() {
     pendingHash,
     pendingXpub,
     pendingLocked,
+    connect,
+    closeConnect,
     xpubAddressCount,
     apiEndpoint,
     isThirdPartyApi,

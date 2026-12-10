@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Wallet, X } from "lucide-react";
+import { openConnect } from "@/lib/hash-nav";
 import { AddressInput } from "@/components/AddressInput";
 import { ScanHistory } from "@/components/ScanHistory";
 import { EXAMPLES, truncateId } from "@/lib/constants";
@@ -10,6 +12,7 @@ import type { HomeProps } from "@/components/home/Home";
 import { SupportCard } from "./SupportCard";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_MOBILE_APP = process.env.NEXT_PUBLIC_DESKTOP === "1" && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mobile";
+const CONNECT_CARD_KEY = "ami-connect-card-dismissed";
 
 /**
  * Scan screen of the native apps. The website's landing (hero, Analyst Lens,
@@ -25,6 +28,9 @@ export function NativeHome({
   // A few examples teach the idea; the full list is one tap away
   const [allExamples, setAllExamples] = useState(false);
   const examples = allExamples ? EXAMPLES : EXAMPLES.slice(0, 5);
+  // First launch: offer the guided import until a wallet is saved or the card is closed
+  const [connectDismissed, setConnectDismissed] = useState(() => typeof window === "undefined" || localStorage.getItem(CONNECT_CARD_KEY) === "1");
+  const showConnectCard = !connectDismissed && !bookmarks.some((b) => b.type === "wallet");
 
   return (
     <div className="w-full max-w-3xl mx-auto px-6 py-8 space-y-6">
@@ -38,6 +44,40 @@ export function NativeHome({
           })}
         </p>
       </div>
+
+      {showConnectCard && (
+        <aside className="relative rounded-xl border border-hairline bg-surface-1/60 p-4 pr-11" aria-labelledby="connect-card-title">
+          <button
+            type="button"
+            onClick={() => { localStorage.setItem(CONNECT_CARD_KEY, "1"); setConnectDismissed(true); }}
+            aria-label={t("connect.card.dismiss", { defaultValue: "Dismiss" })}
+            className="absolute top-1.5 right-1.5 grid place-items-center size-11 rounded-lg text-muted hover:text-foreground hover:bg-surface-inset cursor-pointer"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+          <div className="flex gap-3">
+            <Wallet size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <h2 id="connect-card-title" className="text-sm font-medium text-foreground">
+                  {t("connect.cta", { defaultValue: "Connect a wallet" })}
+                </h2>
+                <p className="text-sm text-muted leading-relaxed">
+                  {t("connect.card.body", { defaultValue: "Watch a hardware wallet's balance and privacy from this device." })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openConnect()}
+                className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg border border-hairline-strong text-sm text-foreground hover:bg-surface-inset cursor-pointer"
+              >
+                <Wallet size={16} aria-hidden="true" />
+                {t("connect.cta", { defaultValue: "Connect a wallet" })}
+              </button>
+            </div>
+          </div>
+        </aside>
+      )}
 
       <AddressInput
         onSubmit={onSubmit}

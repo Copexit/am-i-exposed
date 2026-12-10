@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { renderHook, cleanup } from "@testing-library/react";
+import { renderHook, cleanup, act } from "@testing-library/react";
 
 const net = vi.hoisted(() => ({ apiReady: false }));
 vi.mock("@/context/NetworkContext", () => ({ useNetwork: () => net }));
@@ -10,6 +10,7 @@ import { bookmarkStore } from "../useBookmarks";
 import { enableLock, lockNow, vaultStore } from "../walletVault";
 import { placeholderFor } from "@/lib/backup/wallet-vault";
 import { ZPUB } from "@/lib/wallet/__tests__/fake-chain";
+import { setHash } from "@/lib/hash-nav";
 
 const TXID = "a".repeat(64);
 
@@ -21,7 +22,7 @@ afterEach(() => {
 function makeCallbacks() {
   return {
     analyze: vi.fn(), walletAnalyze: vi.fn(), reset: vi.fn(), walletReset: vi.fn(),
-    isThirdPartyApi: true, setPendingXpub: vi.fn(), setPendingLocked: vi.fn(),
+    isThirdPartyApi: true, setPendingXpub: vi.fn(), setPendingLocked: vi.fn(), setConnect: vi.fn(),
   };
 }
 
@@ -62,4 +63,41 @@ describe("useHashRouting", () => {
     expect(open.walletAnalyze).toHaveBeenCalledWith(ZPUB);
     expect(open.setPendingLocked).not.toHaveBeenCalled();
   }, 30_000);
+
+  it("#connect opens the sheet at the grid", () => {
+    window.history.replaceState(null, "", "/#connect");
+    net.apiReady = true;
+    const callbacks = makeCallbacks();
+    renderHook(() => useHashRouting(callbacks));
+    expect(callbacks.setConnect).toHaveBeenCalledWith({ deviceId: null, returnHash: "" });
+  });
+
+  it("#connect=coldcard-q passes the device id", () => {
+    window.history.replaceState(null, "", "/#connect=coldcard-q");
+    net.apiReady = true;
+    const callbacks = makeCallbacks();
+    renderHook(() => useHashRouting(callbacks));
+    expect(callbacks.setConnect).toHaveBeenCalledWith({ deviceId: "coldcard-q", returnHash: "" });
+  });
+
+  it("#connect does not show the pending-hash loader and does not reset a running wallet scan", () => {
+    window.history.replaceState(null, "", "/#connect");
+    net.apiReady = false;
+    const fresh = makeCallbacks();
+    const first = renderHook(() => useHashRouting(fresh));
+    expect(first.result.current.pendingHash).toBe(false);
+    cleanup();
+
+    window.history.replaceState(null, "", `/#tx=${TXID}`);
+    net.apiReady = true;
+    const callbacks = makeCallbacks();
+    renderHook(() => useHashRouting(callbacks));
+    vi.clearAllMocks();
+    act(() => { setHash("connect"); });
+    expect(callbacks.setConnect).toHaveBeenCalledWith({ deviceId: null, returnHash: `tx=${TXID}` });
+    expect(callbacks.reset).not.toHaveBeenCalled();
+    expect(callbacks.walletReset).not.toHaveBeenCalled();
+    expect(callbacks.analyze).not.toHaveBeenCalled();
+    expect(callbacks.walletAnalyze).not.toHaveBeenCalled();
+  });
 });

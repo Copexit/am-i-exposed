@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   walletReset: vi.fn(),
   setHash: vi.fn(),
   skip: { current: false },
+  hr: null as null | { setConnect: (c: { deviceId: string | null; returnHash: string } | null) => void },
   act: vi.fn(async () => null),
   local: null as null | { payjoin: { claim: { inputs: ("s" | "r")[]; outputs: ("s" | "r")[] }; sessionId: string; sent: "original" | "payjoin" }; txid: string },
 }));
@@ -26,7 +27,7 @@ vi.mock("@/hooks/useRecentScans", () => ({ useRecentScans: () => ({ addScan: vi.
 vi.mock("@/hooks/useBookmarks", () => ({ useBookmarks: () => ({}) }));
 vi.mock("@/hooks/useKeyboardNav", () => ({ useKeyboardNav: vi.fn() }));
 vi.mock("@/hooks/useHashRouting", () => ({
-  useHashRouting: () => ({ pendingHash: null, dismissPendingHash: vi.fn(), skipNextHashChangeRef: m.skip }),
+  useHashRouting: (cb: NonNullable<typeof m.hr>) => { m.hr = cb; return { pendingHash: null, dismissPendingHash: vi.fn(), skipNextHashChangeRef: m.skip }; },
 }));
 vi.mock("@/lib/hash-nav", () => ({ setHash: m.setHash }));
 vi.mock("@/components/wallet/XpubPrivacyWarning", () => ({ isXpubPrivacyAcked: () => true }));
@@ -135,5 +136,56 @@ describe("useScanner Payjoin send path", () => {
     const payjoin = { claim, sessionId: "s1", sent: "original" as const };
     act(() => { payjoinHandoff.send(PSBT, { payjoin }); });
     expect(m.analyze).toHaveBeenCalledWith(PSBT, { payjoin });
+  });
+});
+
+describe("useScanner connect sheet", () => {
+  // The real setHash writes the URL; the hashchange routing is mocked out here
+  const writeHash = (h: string) => { window.history.replaceState(null, "", h ? `#${h.replace(/^#/, "")}` : "/"); };
+  beforeEach(() => { m.setHash.mockImplementation(writeHash); });
+
+  function openSheet(returnHash: string) {
+    writeHash("connect");
+    act(() => { m.hr?.setConnect({ deviceId: null, returnHash }); });
+  }
+
+  it("closing the sheet opened over #tx=<txid> restores #tx=<txid> and does not re-analyze", () => {
+    writeHash(`tx=${TXID}`);
+    const { result } = renderHook(() => useScanner());
+    act(() => { result.current.handleSubmit(TXID); });
+    openSheet(`tx=${TXID}`);
+    expect(result.current.connect).toEqual({ deviceId: null, returnHash: `tx=${TXID}` });
+    act(() => { result.current.closeConnect(); });
+    expect(window.location.hash).toBe(`#tx=${TXID}`);
+    expect(m.setHash).toHaveBeenLastCalledWith(`tx=${TXID}`, { replace: true });
+    expect(m.skip.current).toBe(true);
+    expect(m.analyze).toHaveBeenCalledTimes(1);
+    expect(result.current.connect).toBeNull();
+  });
+
+  it("closing the sheet opened from a fresh load clears the hash", () => {
+    const { result } = renderHook(() => useScanner());
+    openSheet("");
+    act(() => { result.current.closeConnect(); });
+    expect(window.location.hash).toBe("");
+    expect(m.setHash).toHaveBeenCalledWith("", { replace: true });
+    expect(m.skip.current).toBe(false);
+    expect(result.current.connect).toBeNull();
+  });
+
+  it("onPayload then onClose leaves the hash handleSubmit wrote", () => {
+    const { result } = renderHook(() => useScanner());
+    openSheet("");
+    act(() => { result.current.closeConnect(); result.current.handleSubmit(TXID); });
+    act(() => { result.current.closeConnect(); });
+    expect(window.location.hash).toBe(`#tx=${TXID}`);
+    expect(m.setHash).toHaveBeenCalledTimes(2);
+  });
+
+  it("a second #connect=<id> while open keeps the first return hash", () => {
+    const { result } = renderHook(() => useScanner());
+    openSheet(`tx=${TXID}`);
+    act(() => { m.hr?.setConnect({ deviceId: "coldcard-q", returnHash: "connect" }); });
+    expect(result.current.connect).toEqual({ deviceId: "coldcard-q", returnHash: `tx=${TXID}` });
   });
 });

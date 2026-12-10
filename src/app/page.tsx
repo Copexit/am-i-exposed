@@ -14,6 +14,7 @@ import { scanActivity } from "@/lib/updates";
 import { ScanScreen } from "@/components/scan/ScanScreen";
 import { ErrorScreen } from "@/components/flows/ErrorScreen";
 import { WalletLoading } from "@/components/flows/WalletLoading";
+import { ConnectWalletSheet } from "@/components/connect/ConnectWalletSheet";
 // Result views pull the report UI and its engine helpers: loaded after first paint, not with the route
 const loadResults = () => import("@/components/results/Results");
 const loadDestination = () => import("@/components/flows/DestinationResult");
@@ -35,7 +36,7 @@ export default function ScannerPage() {
     analysis, wallet, walletActive, recent, bookmarks: bm, inputRef, pendingHash, pendingXpub,
     xpubAddressCount, apiEndpoint, isThirdPartyApi, isLocalApi, ariaStatus,
     handleSubmit, handleBack, handleBroadcastSuccess, handleXpubConfirm, handleXpubCancel,
-    pendingLocked, handleLockedUnlocked, handleLockedCancel,
+    pendingLocked, handleLockedUnlocked, handleLockedCancel, connect, closeConnect,
   } = useScanner();
   const {
     phase, query, inputType, steps, result, txData, addressData,
@@ -212,6 +213,17 @@ export default function ScannerPage() {
             <UnlockWalletsPrompt onUnlocked={handleLockedUnlocked} onCancel={handleLockedCancel} />
           </div>
         </div>
+      )}
+
+      {/* Keyed by device: the sheet reads it once, so #connect=a -> #connect=b remounts it.
+          The hash is restored before handleSubmit writes its own; the sheet's later onClose is a no-op. */}
+      {connect && (
+        <ConnectWalletSheet
+          key={`connect:${connect.deviceId ?? ""}`}
+          initialDevice={connect.deviceId}
+          onClose={closeConnect}
+          onPayload={(p) => { closeConnect(); handleSubmit(p); }}
+        />
       )}
 
       {pendingXpub && (
