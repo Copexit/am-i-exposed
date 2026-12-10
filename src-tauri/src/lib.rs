@@ -86,7 +86,7 @@ pub fn run() {
         .manage(store::Store::default())
         // Entity data memory-mapped in Rust; the matching logic stays in TypeScript
         .manage(entity::Entity::default())
-        // Payjoin sender engine (BIP77 v2), same crate as the website's WASM
+        // Payjoin engine (BIP77 v2, sender and receiver), same crate as the website's WASM
         .manage(payjoin::Payjoin::default())
         // USB hardware wallets (desktop; the commands answer "unsupported" on Android)
         .manage(hw::Hw::default())
@@ -136,6 +136,19 @@ pub fn run() {
             payjoin::payjoin_process_response,
             payjoin::payjoin_resume,
             payjoin::payjoin_version,
+            payjoin::payjoin_recv_create,
+            payjoin::payjoin_recv_next_request,
+            payjoin::payjoin_recv_process_response,
+            payjoin::payjoin_recv_original,
+            payjoin::payjoin_recv_check,
+            payjoin::payjoin_recv_contribute,
+            payjoin::payjoin_recv_to_sign,
+            payjoin::payjoin_recv_finalize,
+            payjoin::payjoin_recv_cancel,
+            payjoin::payjoin_recv_classify,
+            payjoin::payjoin_recv_close,
+            payjoin::payjoin_recv_resume,
+            payjoin::payjoin_ohttp_keys,
             hw::hw_list,
             hw::hw_fingerprint,
             hw::hw_xpub,

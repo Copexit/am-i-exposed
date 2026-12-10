@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-payjoin-recv-to-sign"
+description = "Enables the payjoin_recv_to_sign command without any pre-configured scope."
+commands.allow = ["payjoin_recv_to_sign"]
+
+[[permission]]
+identifier = "deny-payjoin-recv-to-sign"
+description = "Denies the payjoin_recv_to_sign command without any pre-configured scope."
+commands.deny = ["payjoin_recv_to_sign"]

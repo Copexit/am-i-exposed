@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-payjoin-recv-create"
+description = "Enables the payjoin_recv_create command without any pre-configured scope."
+commands.allow = ["payjoin_recv_create"]
+
+[[permission]]
+identifier = "deny-payjoin-recv-create"
+description = "Denies the payjoin_recv_create command without any pre-configured scope."
+commands.deny = ["payjoin_recv_create"]

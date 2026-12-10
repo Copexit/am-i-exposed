@@ -185,7 +185,7 @@ pub fn psbt_from_json(value: &serde_json::Value) -> Psbt {
 }
 
 /// Sign the receiver's P2WPKH input for real.
-fn sign_own_input(psbt: &Psbt) -> Psbt {
+pub fn sign_own_input(psbt: &Psbt) -> Psbt {
     let (outpoint, txout) = utxo();
     let mut psbt = psbt.clone();
     let i = psbt

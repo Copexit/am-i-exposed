@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-payjoin-recv-contribute"
+description = "Enables the payjoin_recv_contribute command without any pre-configured scope."
+commands.allow = ["payjoin_recv_contribute"]
+
+[[permission]]
+identifier = "deny-payjoin-recv-contribute"
+description = "Denies the payjoin_recv_contribute command without any pre-configured scope."
+commands.deny = ["payjoin_recv_contribute"]

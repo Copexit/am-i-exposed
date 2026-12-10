@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-payjoin-ohttp-keys"
+description = "Enables the payjoin_ohttp_keys command without any pre-configured scope."
+commands.allow = ["payjoin_ohttp_keys"]
+
+[[permission]]
+identifier = "deny-payjoin-ohttp-keys"
+description = "Denies the payjoin_ohttp_keys command without any pre-configured scope."
+commands.deny = ["payjoin_ohttp_keys"]
