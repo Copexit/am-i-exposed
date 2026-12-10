@@ -65,6 +65,10 @@ describe("usbDescriptor", () => {
     expect(() => usbDescriptor("0011223", "m/84'/0'/0'", xpub, "p2wpkh")).toThrow();
     expect(() => usbDescriptor("00112233", "m/84'/0'/x", xpub, "p2wpkh")).toThrow();
   });
+  it("refuses coin types other than 0 and 1", () => {
+    expect(() => usbDescriptor("00112233", "m/84h/2h/0h", xpub, "p2wpkh")).toThrow("Unsupported coin type");
+    expect(() => usbDescriptor("00112233", "m/84'/00'/0'", xpub, "p2wpkh")).toThrow("Unsupported coin type");
+  });
   it("derives the same first receive address as the plain descriptor", () => {
     const viaUsb = deriveOneAddress(parseXpub(usbDescriptor("00112233", "m/84'/0'/0'", xpub, "p2wpkh")), 0, 0);
     const plain = deriveOneAddress(parseXpub(`wpkh(${xpub}/0/*)`), 0, 0);

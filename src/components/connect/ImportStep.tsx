@@ -10,11 +10,12 @@ import { toWalletPayload, type WalletPayloadResult } from "@/lib/connect/payload
 import type { DeviceSpec, ImportVia } from "@/lib/connect/devices";
 import type { ConnectError } from "@/lib/connect/state";
 import { APP_INSTALL_PATH } from "@/lib/install";
+import { UsbImport } from "./UsbImport";
 
-// Inlined per module, not imported: Turbopack folds the env check here
+// Inlined per module, not imported: Turbopack folds the env checks here
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
-// USB import arrives with the desktop USB panel; until then no platform has it
-const USB_IMPORT = false;
+// USB import: the desktop app only (HW_AVAILABLE in src/lib/hw)
+const USB_IMPORT = IS_NATIVE && process.env.NEXT_PUBLIC_NATIVE_TARGET !== "mobile";
 
 /** The tab to show: the device's best method this platform can use (USB skipped where it is unavailable). */
 export function firstAvailable(importVia: readonly ImportVia[], usb: boolean): ImportVia | null {
@@ -40,7 +41,7 @@ export function ImportStep({ spec, method, error, onMethod, onImported, onFileEr
   const [scanStopped, setScanStopped] = useState(false);
   const [dragging, setDragging] = useState(false);
 
-  // Web: USB stays visible but inert, with the line saying why. Apps: no USB tab yet.
+  // Web: USB stays visible but inert, with the line saying why. Android app: no USB tab.
   const tabs = spec.importVia.filter((v) => v !== "usb" || USB_IMPORT || !IS_NATIVE);
   const selected = method && (method !== "usb" || USB_IMPORT) ? method : firstAvailable(spec.importVia, USB_IMPORT);
   const usbLine = !USB_IMPORT && !IS_NATIVE && spec.importVia.includes("usb");
@@ -168,6 +169,8 @@ export function ImportStep({ spec, method, error, onMethod, onImported, onFileEr
           />
         </div>
       )}
+
+      {selected === "usb" && <UsbImport onPayload={submit} />}
 
       {selected === "paste" && (
         <form

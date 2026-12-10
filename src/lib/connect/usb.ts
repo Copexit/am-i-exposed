@@ -20,6 +20,7 @@ export function usbDescriptor(fingerprint: string, path: string, xpub: string, s
   if (!/^[0-9a-f]{8}$/i.test(fingerprint)) throw new Error("Invalid master fingerprint");
   const m = /^m\/\d+['h]\/(\d+)['h]\/\d+['h]$/.exec(path);
   if (!m) throw new Error("Invalid account path");
+  if (m[1] !== "0" && m[1] !== "1") throw new Error("Unsupported coin type");
   const origin = path.slice(1).replace(/'/g, "h");
   const [open, close] = WRAP[scriptType];
   const body = `${open}[${fingerprint.toLowerCase()}${origin}]${xpub}/<0;1>/*${close}`;
