@@ -69,7 +69,7 @@ Users it is aimed at: a Spanish-speaking Sparrow + Coldcard user who expects dev
 ### Entry points
 
 1. **Landing (web, `src/components/home/Home.tsx`):** an outline button "Connect a wallet" directly under the hero's `AddressInput`. Outline (`border-hairline-strong`, `text-foreground`), never orange: the scan stays the primary action. Icon: lucide `Wallet`.
-2. **Header (`src/components/chrome/SiteHeader.tsx`):** a "Wallets" icon button next to `PayjoinPill` / `ApiSettings` (44 px, `aria-label` "Wallets"). It opens a popover (`bg-surface-float`, `shadow-(--shadow-pop)`) listing saved wallet bookmarks (name or "Wallet", script type, network; locked ones with a lock glyph) and a "Connect a wallet" row at the bottom. Picking a saved wallet runs the existing bookmark submit (`handleSubmit(bookmark.input)`, which already resolves placeholders and asks for the password). Shown in the native shell too.
+2. **Header (`src/components/chrome/SiteHeader.tsx`):** a "Wallets" icon button next to `PayjoinPill` / `ApiSettings` (44 px, `aria-label` "Wallets"). It opens a popover (`bg-surface-float`, `shadow-(--shadow-pop)`) listing saved wallet bookmarks and a "Connect a wallet" row at the bottom. Clear wallets show name (or "Wallet"), script type and network. While the lock is on and locked, the popover shows only one row "N locked wallets" with an Unlock button: no names, script types or networks; the per-wallet rows appear after unlock (builder's call settled 2026-12-10). Picking a saved wallet runs the existing bookmark submit (`handleSubmit(bookmark.input)`, which already resolves placeholders and asks for the password). Shown in the native shell too.
 3. **Native first launch (`src/components/native/NativeHome.tsx`):** a card above the input while the user has no wallet bookmark: title "Connect a wallet", one line "Watch a hardware wallet's balance and privacy from this device.", button. Dismissible (`ami-connect-card-dismissed`, local only).
 4. **Deep links:** `/#connect` opens the sheet at the device grid; `/#connect=<deviceId>` opens it at that device's export step (unknown id: grid). Handled in `src/hooks/useHashRouting.ts` beside `#xpub=`. Closing the sheet clears the hash (`setHash("", { replace: true })`).
 
@@ -77,7 +77,7 @@ Users it is aimed at: a Spanish-speaking Sparrow + Coldcard user who expects dev
 
 One component, `ConnectWalletSheet`, rendered through `SheetPanel` (`src/components/native/SheetPanel.tsx`): centered dialog >= 640 px, bottom sheet with drag handle below. Max width 560 px on desktop; on phones full width, max height `calc(100svh - 24px)`, content scrolls inside. A header row shows the step title, a back arrow (from step 2), and a close button. Progress is a quiet "Step 3 of 7" eyebrow, not a stepper bar.
 
-State lives in one reducer (`connect/state.ts`, pure, unit tested): `{ step, deviceId, method, payload, parsed, fingerprint, accountPath, network, connectionAck, storage, error }`. Leaving the sheet mid-way discards everything (nothing was written yet: the first write happens at step 6).
+State lives in one reducer (`connect/state.ts`, pure, unit tested): `{ step, deviceId, method, payload, parsed, fingerprint, accountPath, network, connectionAck, storage, error }`. Leaving the sheet mid-way discards everything. Steps 1-6 write nothing about the wallet: choices are held in memory, and the bookmark (with its name, fingerprint and signer answer) is written only when the first scan completes, because grade, score and `snapshotKey` exist only then. The one earlier write is the vault itself when "encrypt" is chosen and no vault exists: it is created (password set) at step 5, empty of this wallet (builder's call settled 2026-12-10).
 
 Steps:
 
@@ -141,7 +141,7 @@ Top: the device's numbered steps (`ol`, 3-5 lines, mono menu paths, "to verify o
 
 | Tab | Web | Desktop app | Android app | Implementation |
 |---|---|---|---|---|
-| Scan QR | camera | camera | camera (webview scanner hand-off already in QrScanner) | `QrScanner` (`src/components/QrScanner.tsx`) rendered inline in the sheet instead of its own overlay (add an `inline` prop). It already assembles BBQr and UR parts with "n of m parts" progress and screen-reader announcements, and reports multisig. |
+| Scan QR | camera | camera | camera (webview scanner hand-off already in QrScanner) | `QrScanner` (`src/components/QrScanner.tsx`) rendered inline in the sheet instead of its own overlay. This is a refactor, not a prop flip: the component is built as a portal overlay (its own backdrop, close button, Escape and focus handling), so split the camera + assembler body from the overlay shell and keep the overlay as a thin wrapper used by `InputExtras`. It already assembles BBQr and UR parts with "n of m parts" progress and screen-reader announcements, and reports multisig. |
 | Load file | file picker + drop zone | same | file picker | `readInputFile` (`src/lib/input/file.ts`) and `useFileDrop` (`src/components/InputExtras.tsx`); wallet JSON goes through `walletJsonToPayload` (`src/lib/input/wallet-json.ts`: Coldcard generic JSON, Sparrow, Bitcoin Core, Electrum, Wasabi; picks bip84 > bip86 > bip49 > bip44, widens `/0/*` to `/<0;1>/*`, returns `MULTISIG` for multisig exports). |
 | USB | not offered: a line "USB needs the desktop app." with a link to the download page, and the Paste tab selected | `hwList` / `hwFingerprint` / `hwXpub` (`src/lib/hw/index.ts`) | not offered (`HW_AVAILABLE` false) | see below |
 | Paste | textarea | textarea | textarea | the existing input detection (`isXpubOrDescriptor`), UR strings via `urToPayload` (`src/lib/input/ur/registry.ts`) |
@@ -180,9 +180,9 @@ Primary button "Yes, continue". Secondary text button "Different address: go bac
 
 **Bare xpub** (no origin): the fingerprint row is an empty field labeled "Master fingerprint", helper "Needed to sign. Shown on the device as XFP or fingerprint.", validated with `isFingerprint`. It is skippable: "Skip: watch only. Create transaction will ask for it later." Skipping is fine and not nagged.
 
-**Fingerprint memory.** The confirmed fingerprint is held in the sheet state and written at step 5 through the existing `rememberFingerprint(query, fp)` (`src/components/wallet/sign/build.tsx`): onto the wallet bookmark when one is saved, else the hashed fallback entry (`src/lib/wallet/fingerprint-memory.ts`). With the lock on, phase 4 changes the destination from session memory to the vault entry (see "Storage fixes"), so CreateTxDialog no longer asks after a reload. Descriptor and USB imports carry the fingerprint inside the key itself; nothing extra is stored.
+**Fingerprint memory.** The confirmed fingerprint is held in the sheet state and written when the first scan completes (with the bookmark) (builder's call settled 2026-12-10) through the existing `rememberFingerprint(query, fp)` (`src/components/wallet/sign/build.tsx`): onto the wallet bookmark when one is saved, else the hashed fallback entry (`src/lib/wallet/fingerprint-memory.ts`). With the lock on, phase 4 changes the destination from session memory to the vault entry (see "Storage fixes"), so CreateTxDialog no longer asks after a reload. Descriptor and USB imports carry the fingerprint inside the key itself; nothing extra is stored.
 
-**Signer pre-answer.** If the device tile maps to a `SignerDevice`, the sheet calls `setSigner(walletId(key), spec.signer)` (`src/lib/payjoin/signer.ts`, `walletId` from `src/lib/wallet/psbt-builder.ts`) at step 5 (not before: nothing is written before storage is chosen; session-only keeps it in memory, see step 5). PayjoinDialog stops asking which device signs. On the confirm card, one line by `signerSupport`:
+**Signer pre-answer.** If the device tile maps to a `SignerDevice`, the sheet calls `setSigner(walletId(key), spec.signer)` (`src/lib/payjoin/signer.ts`, `walletId` from `src/lib/wallet/psbt-builder.ts`) when the first scan completes, together with the bookmark (builder's call settled 2026-12-10) (session-only keeps it in module memory for the tab, see step 5). PayjoinDialog stops asking which device signs. On the confirm card, one line by `signerSupport`:
 
 - `blocked` (Trezor, BitBox02): low-severity note "Trezor cannot sign a Payjoin. Normal payments work." (device name interpolated).
 - `unverified` (Keystone, Passport, SeedSigner, other): faint note "Payjoin signing on Keystone is untested."
@@ -202,7 +202,8 @@ Shows where the lookups go before any lookup happens. Content, top to bottom:
 **Setup detection** (pure function `connectionGrade(ctx)` in `src/lib/connect/connection.ts`, unit tested over the whole matrix):
 
 - `IS_NATIVE`: the saved setup (`savedSetup()` / `backendChoiceStore`, `proxyStore`, `customApiStore` in BackendSetup.tsx): public direct, public via Tor, own mempool, own Electrum.
-- Web: `isUmbrel` from `useNetwork` (true on the Umbrel and StartOS packages, which serve `/api` from the node: `src/hooks/useLocalApi.ts`) means self-hosted; else `backendClass({ isUmbrel, customApiUrl })` (`src/lib/api/backend-class.ts`) `self-hosted` means hosted site + own node; else public, and Tor when the page itself is an onion or `useTorDetection()` reports `tor`, or the custom URL is mempool.space's onion.
+- Web: `isUmbrel` from `useNetwork()` (the hook exported by `src/context/NetworkContext.tsx`; true on the Umbrel and StartOS packages, which serve `/api` from the node: `src/hooks/useLocalApi.ts`) means self-hosted; else `backendClass({ isUmbrel, customApiUrl })` (`src/lib/api/backend-class.ts`) `self-hosted` means hosted site + own node; else public, and Tor when the page itself is an onion or `useTorDetection()` reports `tor`, or the custom URL is mempool.space's onion.
+- Tor is tri-state in `connectionGrade`'s input: `tor: "checking" | true | false` (`useTorDetection`'s `checking` maps to `"checking"`, `unknown` to `false`). While it is `"checking"` and the setup would otherwise grade on Tor (web, public backend), the step shows a neutral chip "Checking connection..." (`text-muted`, no severity color), the sentence and table are withheld, and Continue is disabled; it never flashes "Exposed" first (builder's call settled 2026-12-10).
 
 **Matrix (binding copy, English source):**
 
@@ -230,23 +231,29 @@ Cells that are a concern take the row's severity text color; the rest are `text-
 
 **Buttons:**
 
-- high, web: "Use my node" (primary outline; expands `NetworkSettings` (`src/components/settings/NetworkSettings.tsx`) in place inside the step; the grade recomputes live as the URL is saved), "Get the app" (link to the download page), "Continue anyway" (plain text button, `text-muted`, underline on hover).
+- high, web: "Use my node" (primary outline; expands `NetworkSettings` (`src/components/settings/NetworkSettings.tsx`) in place inside the step; the grade recomputes live as the URL is saved), "Get the app" (link to the existing install page, constant `APP_INSTALL_PATH = "/install/"`, `src/app/install/`) (builder's call settled 2026-12-10), "Continue anyway" (plain text button, `text-muted`, underline on hover).
 - high, app: "Change server" (opens the app's backend setup, `reopenBackendSetup()`), "Continue anyway".
 - medium: "Use my node" / "Change server", then "Continue" (plain text button).
 - good: "Continue" (orange primary). The step still shows, briefly, so the user sees it is private; no extra click is asked beyond Continue.
 
-**Acknowledgment.** Continuing from this step counts as the xpub privacy acknowledgment for the scan that follows: the sheet starts the scan through a path that skips `XpubPrivacyWarning` (`startXpubScan` directly, not `handleSubmit`; `src/hooks/useScanner.ts`). It does not set the session-wide ack (`isXpubPrivacyAcked`), so a later paste in the main field still shows the warning. The paste path is unchanged.
+**Acknowledgment and the scan entry.** Continuing from this step counts as the xpub privacy acknowledgment for the scan that follows. A new function in `src/hooks/useScanner.ts`:
+
+```ts
+startWalletScan(input: string, opts: { persist: boolean; acknowledged: boolean; source: "connect" | "paste" }): void
+```
+
+It owns the hash placeholder logic (Fix 1), skips `XpubPrivacyWarning` when `acknowledged`, and passes `{ persist }` into the scan. `startXpubScan` becomes a thin wrapper (`startWalletScan(input, { persist: true, acknowledged: false, source: "paste" })`). There is no scanner React context today: `src/app/page.tsx` calls `useScanner()` directly, so `startWalletScan` is added to the hook's return value and page.tsx passes it to `ConnectWalletSheet` as a prop. This refactor lands in phase 3, where acknowledgment starts (builder's call settled 2026-12-10). It does not set the session-wide ack (`isXpubPrivacyAcked`), so a later paste in the main field still shows the warning. The paste path is unchanged.
 
 ### Step 5: storage
 
 **Web.** Two choices (radio cards), the first preselected:
 
 1. **"Remember on this device"**, with a checkbox under it, checked by default: "Encrypt with a password". 
-   - Lock off and checked: password + repeat (min 8 characters, `MIN_PASSWORD_LENGTH`), then a checkbox "Also unlock with a passkey" (shown only when passkey unlock is possible, phase 7, see "Passkey unlock"). Saving turns the wallet lock on (`enableLock`) and saves the bookmark into the vault (`saveWalletBookmark`).
+   - Lock off and checked: password + repeat (min 8 characters, `MIN_PASSWORD_LENGTH`), then a checkbox "Also unlock with a passkey" (shown only when passkey unlock is possible, phase 7, see "Passkey unlock"). Pressing "Save and sync" turns the wallet lock on (`enableLock`, which runs `sealAllClearRecords`, see Fix 2) before the scan starts; the wallet's own entry is added to the vault (`saveWalletBookmark`) only when the scan completes (builder's call settled 2026-12-10).
    - Lock already on and unlocked: no fields; one line "Saved under your wallet lock."
-   - Lock on and locked: password field (or "Unlock with passkey"), then save.
+   - Lock on and locked: password field (or "Unlock with passkey"); the unlock happens at step 5, the entry is added at scan completion.
    - Unchecked (lock off only; with the lock on there is no clear option, as today `walletAllowed` refuses clear wallets beside a vault): a faint line "Anyone using this browser profile can open this wallet and see its addresses and balance." Saves a clear bookmark as today.
-2. **"Only this session"**: nothing is written. No bookmark, no snapshot (the scan is started with a `persist: false` option that skips `saveSnapshot` and the response cache writes for this scan), no fingerprint entry, no signer entry (both kept in module memory for the tab). Line: "Closing or reloading this tab forgets the wallet."
+2. **"Only this session"**: nothing is written. No bookmark, no snapshot, no fingerprint entry, no signer entry (both kept in module memory for the tab). Mechanism: a per-scan options object `{ persist: false }` threaded from `startWalletScan` into `useWalletAnalysis` (every `saveSnapshot` call site, including quick refresh, checks it) and into the analysis-cache writes (`withIdbCache` in `src/lib/api/cached-client.ts` gets the flag through the client options for that scan). No module-level ephemeral mode exists (builder's call settled 2026-12-10). Line: "Closing or reloading this tab forgets the wallet."
 
 Wallet name field (optional, 40 characters, as bookmark labels today) above the choices, placeholder "My Coldcard".
 
@@ -269,7 +276,7 @@ Copy under the encrypted option, always visible (honest about what the lock does
 
 ### Step 6: first sync
 
-The sheet runs the scan itself and shows progress inside the sheet, reusing `WalletLoading`'s phase list (`src/components/flows/WalletLoading.tsx`: derive, fetch, trace, analyze; extract its phase list into a component both use). Header line names the host: "Looking up 40 addresses on mempool.space" (host from `endpointHost(config.mempoolBaseUrl)`; own node shows its host in mono; self-hosted shows "your node"). The existing hosted slow note (`wallet.hostedSlowNote`) shows on public APIs. A "Cancel" button aborts (`wallet.reset()`), returns to step 5 with nothing saved (the snapshot is only written on a complete scan, as today).
+The sheet runs the scan itself and shows progress inside the sheet, reusing `WalletLoading`'s phase list (`src/components/flows/WalletLoading.tsx`: derive, fetch, trace, analyze; extract its phase list into a component both use). Header line names the host: "Looking up 40 addresses on mempool.space" (host from `endpointHost(config.mempoolBaseUrl)`; own node shows its host in mono; self-hosted shows "your node"). The existing hosted slow note (`wallet.hostedSlowNote`) shows on public APIs. A "Cancel" button aborts (`wallet.reset()`) and returns to step 5. Nothing about the wallet is written: no bookmark, no vault entry, no snapshot (the snapshot is only written on a complete scan, as today). A vault created at step 5 stays (it is the user's lock, now on), holding no entry for this wallet (builder's call settled 2026-12-10).
 
 When `useWalletAnalysis` completes, the sheet closes (close animation) and the page shows WalletResults with the wallet bar. A failed or partial scan closes the sheet too: WalletResults already explains partial scans (`wallet-scan-partial`).
 
@@ -293,7 +300,7 @@ The bar shows for every wallet scan, connected through the sheet or pasted.
 Shown at the top of the review step of `CreateTxDialog` and `PayjoinDialog`, only when the page is the hosted website: `!IS_NATIVE && !isUmbrel`. Hidden in the apps and on self-hosted copies. Non-blocking, never a modal, never a checkbox.
 
 - **testnet4 / signet:** low, faint text with an info icon: "Practice network. For real funds, the desktop or Android app, or a copy on your own node, is safer for spending."
-- **mainnet:** medium (amber) panel: "This page loads from am-i.exposed on every visit. A changed copy could swap the address being paid. Check the address and amount on the signer's screen before approving. For spending, the desktop or Android app, or a copy on your own node, is safer." Links: "Get the app", "Self-host".
+- **mainnet:** medium (amber) panel: "This page loads from am-i.exposed on every visit. A changed copy could swap the address being paid. Check the address and amount on the signer's screen before approving. For spending, the desktop or Android app, or a copy on your own node, is safer." Links: "Get the app" (`APP_INSTALL_PATH`), "Self-host".
 
 ### Privacy and storage fixes
 
@@ -321,6 +328,7 @@ Change, while the lock is on:
 | Raw xpub / descriptor | vault | vault (unchanged) |
 | Snapshot `data` record (addresses, UTXOs, txs, traces, labels) | clear JSON | sealed under the vault data key (format below); `meta` record stays clear (key hash, script type, backend, time, size: no addresses) |
 | Bookmark name | clear `label` | moved into the vault entry; the bookmark keeps no label |
+| Bookmark `scriptType` / `network` | clear | v2: moved into the vault entry for locked wallets (`isValidWallet` in `src/hooks/useBookmarks.ts` currently requires both as strings: relax it for v2 locked entries); v1 vaults keep them on the bookmark as today for compatibility (builder's call settled 2026-12-10) |
 | Master fingerprint (bare xpub) | session memory only | vault entry |
 | Signer answer | clear `ami-signer-<walletId>` | vault entry (key by `walletId`); `getSigner` reads the vault first while unlocked |
 | `aie-cache` address responses from wallet scans | clear | not written: wallet scans use the cache read-only while the lock is on (enabling the lock offers "Also clear the response cache") |
@@ -328,10 +336,11 @@ Change, while the lock is on:
 Rules:
 
 - **Locked (lock on, not unlocked in this tab):** no snapshot is read or written. Opening a remembered wallet needs the unlock anyway (its key is in the vault), so nothing changes for the user.
-- **Turning the lock on:** every existing clear `data` record is sealed in one pass (snapshots hold no raw key, so no xpub is needed), names/fingerprints/signer answers move into the vault, clear fallback entries are deleted.
+- **One sealing pass, `sealAllClearRecords(dek)`** (builder's call settled 2026-12-10): idempotent (already sealed records are skipped), it seals every clear bookmark name (and v2 `scriptType`/`network`), snapshot `data` record, fingerprint fallback entry and signer answer present at that moment into the vault / under the DEK, then deletes the clear copies. Snapshots hold no raw key, so no xpub is needed. It runs (a) whenever the lock is turned on, including mid-flow from the sheet's step 5, and (b) on the first unlock after the v2 upgrade (v1 migration, below).
+- **v1 users before their first unlock:** their clear records stay exactly as today (names, snapshots, fingerprints, signer answers in clear beside the v1 vault) until they unlock once. This is v1 behavior unchanged, not a regression.
 - **Turning the lock off:** records are decrypted back to clear, entries move back to bookmarks and fallback keys (mirror of `disableLock`).
 - **Forgot password (`forgetLockedWallets`):** sealed `data` records and their `meta` are deleted with the vault.
-- **Backups:** `exportSavedWallets` carries sealed records as they are, next to the vault (already in full backups). Restored under the same lock (same `kid`, below) they open; under another lock they are skipped and the wallet rescans.
+- **Backups** (builder's call settled 2026-12-10): `exportSavedWallets` carries sealed records as they are, next to the vault (already in full backups). Restore never relies on `kid` equality. A restored record is opened by trying the device's in-memory DEK first; if that fails, the user is asked for the backup's password: v2 backups unwrap the backup vault's password wrap to the backup DEK; v1 backups derive the key from the v1 envelope's own salt. Opened records are re-sealed under the device DEK. When the backup's password is not given, its locked wallets and sealed snapshots are skipped and those wallets rescan.
 - **Native:** unchanged. The whole store is already SQLCipher; nothing is sealed twice.
 - Onboarding defaults to encrypted (step 5).
 
@@ -367,16 +376,29 @@ entries v2 = { [placeholder]: { input: string, label?: string, fingerprint?: str
 - **Password KEK:** PBKDF2-SHA256(NFC password, salt, 600,000) to a non-extractable AES-GCM-256 key with usages `encrypt`/`decrypt`: exactly today's `deriveKey`. Unlock cost is unchanged.
 - **Passkey KEK:** HKDF-SHA256(ikm = PRF output (32 bytes), salt = empty, info = `"ami-vault-v2|passkey|" + credId`) to AES-GCM-256.
 - **Body and snapshots** are sealed with the DEK, fresh 12-byte random IV per seal. Sealed snapshot records use `{ format: "am-i-exposed-dek", v: 1, kid, iv, gzip, ct }` as the stored `json` string. Random 96-bit IVs are safe for this volume (one seal per save; far below 2^32 seals per key).
-- **"Same lock"** (backup restore, `openVaultWithKey` today compares salt and iterations): becomes `kid` equality plus a successful body decrypt with the in-memory DEK.
+- **"Same lock"** (backup restore, `openVaultWithKey` today compares salt and iterations): no longer decided by `kid`. `kid` is only a hint for messages; the test is a successful decrypt (device DEK, else the backup's password), see the Backups rule under Fix 2 (builder's call settled 2026-12-10).
 - **Rewrapping:** changing the password or adding a passkey rewraps the DEK only; body and snapshots are untouched. Both require the current password (or an unlock in the same tab followed by the password for adding a passkey, see below), because the in-memory DEK is non-extractable and cannot be rewrapped from memory.
 
 Implementation home: extend `src/lib/crypto/envelope.ts` with `newDataKey()`, `wrapDataKey(rawDek, kek, aad)`, `unwrapDataKey(...)`, `sealWithDek` / `openWithDek`; vault logic in `src/lib/backup/wallet-vault.ts`; `walletVault.ts` keeps `{ dek, kid, entries, raw }` in memory instead of `SealKey`. The CAS write discipline stays exactly as it is.
 
+**`VaultEntries` changes shape** (builder's call settled 2026-12-10): from `Record<placeholder, string>` to `Record<placeholder, { input, label?, fingerprint?, signer?, scriptType?, network? }>`. Every reader of the entries must move to `.input` (or the new fields). Consumers found by grep (`resolvePlaceholder`, `resolveBookmarkInput`, `current()?.entries`, `VaultEntries`) on 2026-12-10:
+
+- `src/hooks/walletVault.ts`: `resolveBookmarkInput`, `resolvePlaceholder`, `commit` (pruning), `lockWallets`, `unlock`, `disableLock`, `prepareWalletImport` (`fileEntries[b.input] ?? u.entries[b.input]`)
+- `src/lib/backup/wallet-vault.ts`: `VaultEntries`, `toEntries`, `sealVault`, `openVault`, `openVaultWithKey`
+- `src/hooks/useScanner.ts` (`handleSubmit`, `handleLockedUnlocked`), `src/hooks/useHashRouting.ts` (`#xpub=` placeholder)
+- `src/components/flows/WalletResults.tsx` (spend query), `src/components/wallet/useCoinControl.ts` (hash check)
+- `src/components/wallet/payjoin/PayjoinDialog.tsx` and `CheckStep.tsx` (`savedWalletName(rec, bookmarks, resolvePlaceholder)`: the name of a locked wallet now comes from the vault entry, not `bookmark.label`)
+- `src/components/history/BookmarkList.tsx` (`resolveBookmarkInput`; also shows labels, which move into the vault for locked wallets)
+- `src/components/wallet/sign/build.tsx` (`rememberedFingerprint`: vault entry first while unlocked), `src/lib/payjoin/signer.ts` (`getSigner`: vault entry first)
+
+Keep `resolvePlaceholder` returning the raw input string so most callers do not change; add `vaultEntry(ph)` for the new fields.
+
 #### Migration of existing vaults (v1 to v2)
 
 - `parseVault` accepts both v1 (`am-i-exposed-sealed`) and v2.
-- On the first successful password unlock of a v1 vault: the PBKDF2 key just derived from the v1 salt becomes the password KEK (same usages, no second 600k run; the v1 salt and iterations go into the password wrap record), a new DEK and `kid` are created, entries are converted to the v2 shape (`{ input }`), any clear names/fingerprints/signer answers for locked wallets are moved in, clear snapshot records are sealed, and the v2 vault is written with the same compare-and-swap `commit`. If the write loses a race, the unlock still succeeds on v1 and migration retries next unlock.
-- Backup files carrying a v1 vault still restore (opened by password, then migrated on adoption).
+- On the first successful password unlock of a v1 vault: the PBKDF2 key just derived from the v1 salt becomes the password KEK (same usages, no second 600k run; the v1 salt and iterations go into the password wrap record), a new DEK and `kid` are created, entries are converted to the v2 shape (`{ input }`), `sealAllClearRecords(dek)` runs, and the v2 vault is written with the same compare-and-swap `commit`. If the write loses a race, the unlock still succeeds on v1 and migration retries next unlock.
+- **Legacy wrap** (builder's call settled 2026-12-10): the password wrap created by migration uses the v1 salt and iterations and is marked `legacy: true`. It is kept across later rewraps (adding or removing passkeys), so a password typed for an old v1 backup derives a key that opens both. Spec refinement: a password change drops it (keeping it would let the old password open the vault); after that, v1 backups still open by their own password because each v1 envelope carries its own salt.
+- Backup files carrying a v1 vault still restore (opened by password, then re-sealed under the device DEK).
 - **Downgrade:** an older build sees a v2 vault as unparseable and treats the lock as off. Release notes say a v2 vault needs this version or newer; backups made after the upgrade do not restore in older versions. No downgrade path is built.
 
 #### Passkey unlock (WebAuthn PRF, phase 7)
@@ -677,6 +699,7 @@ Each phase merges on its own, behind no flag, and leaves the app working. Tests 
 - `ConnectWalletSheet` with steps 1 and 2 (QR via inline `QrScanner`, file via `readInputFile` / `useFileDrop`, paste); USB tab shows the "needs the desktop app" line on the web and is absent in the apps until phase 6.
 - Entry points: landing button, header "Wallets" popover, NativeHome card, `#connect` / `#connect=<id>` deep links.
 - Until phases 2-5 land, a valid payload ends the sheet by handing it to the existing `handleSubmit` (xpub warning, scan, results as today).
+- `QrScanner` split into body + overlay shell (refactor, see step 2).
 - Tests: reducer and `toWalletPayload` units (xpub, descriptor, Coldcard JSON, Sparrow JSON, UR crypto-account, multisig refused, PSBT redirected); DEVICES table test (every id unique, every step key exists in `en`, every `signer` in `SIGNER_DEVICES`, no USB on `jade`); e2e `connect-wallet.spec.ts`: open from landing, pick Coldcard Mk4, load a fixture JSON, land on results; deep link opens the right device. Locale parity.
 
 ### Phase 2: confirm card, fingerprint, signer pre-answer
@@ -688,14 +711,15 @@ Each phase merges on its own, behind no flag, and leaves the app working. Tests 
 ### Phase 3: connection matrix
 
 - Export `RouteLine`; `src/lib/connect/connection.ts` `connectionGrade(ctx)`; step 4 with chip, sentence, who-sees-what table, buttons; inline `NetworkSettings` on the web; `reopenBackendSetup` in the apps.
-- Sheet scans through `startXpubScan` (skips `XpubPrivacyWarning` for this scan only).
-- Tests: `connectionGrade` table test over all 7 rows (and onion custom URL = medium, mempool.space onion = public); component test that "Continue anyway" is a text button with no severity-critical classes; e2e: onboarding scan shows no xpub warning, a later paste does.
+- `startWalletScan(input, { persist, acknowledged, source })` added to `useScanner` (returned by the hook, passed from `src/app/page.tsx` to the sheet); `startXpubScan` becomes a wrapper; the sheet scans with `acknowledged: true` (skips `XpubPrivacyWarning` for this scan only). `persist` is threaded but always true until phase 4.
+- Tri-state Tor input and the neutral "Checking connection..." chip.
+- Tests: `connectionGrade` table test over all 7 rows (and onion custom URL = medium, mempool.space onion = public; `tor: "checking"` yields the neutral state, never `high`); component test that "Continue anyway" is a text button with no severity-critical classes; e2e: onboarding scan shows no xpub warning, a later paste does.
 
 ### Phase 4: storage step, placeholder hash, encrypted snapshots
 
 - Step 5 (web and native), including Safari note and Persist-cache line; `persist: false` scan option for session-only.
 - Fix 1: placeholder hash, session map, `resolvePlaceholder` order, unresolvable-placeholder notice.
-- Vault v2 (data key + password wrap) with v1 migration; entries v2 (name, fingerprint, signer); sealed snapshot records; response cache not written for wallet scans while the lock is on; lock on/off/forget passes over `aie-wallets`.
+- Vault v2 (data key + password wrap, legacy v1 wrap) with v1 migration; entries v2 (name, fingerprint, signer, scriptType, network); `sealAllClearRecords`; backup restore by decrypt attempt then password; header popover locked state; bookmark written at scan completion; sealed snapshot records; response cache not written for wallet scans while the lock is on; lock on/off/forget passes over `aie-wallets`.
 - Tests: envelope units (wrap/unwrap round trip, AAD binding: a wrap moved to another `kid` or kind fails, wrong password = `WrongPasswordError`); v1 vault fixture migrates and still opens; `walletVault` CAS tests extended for v2; saved-wallets tests: sealed record round trip, locked = no read/no write, enable seals all, disable restores, forget deletes; useScanner/useHashRouting tests: hash never contains an xpub (assert on every `setHash` call across a scan, bookmark open, return-to-scan); e2e: reload of a session-only wallet shows the notice; IndexedDB contains no address string after a locked save (scan the stored JSON for the fixture's first address).
 
 ### Phase 5: wallet bar and spending warning
@@ -726,5 +750,4 @@ Each phase merges on its own, behind no flag, and leaves the app working. Tests 
 ## Open questions
 
 1. **Menu paths:** every device's export path and the "where to see the address" hint need a tester with real firmware (Coldcard Q/Mk4 first) before the strings ship.
-2. **App download link target:** "Get the app" points where (GitHub releases, a site page, platform stores)? Needed in phases 3 and 5.
-3. **Response cache with the lock on:** this spec stops writing `aie-cache` for wallet scans while locked-on, which makes non-snapshot repeat scans slower. Acceptable, or seal those entries too (more code)?
+2. **Response cache with the lock on:** this spec stops writing `aie-cache` for wallet scans while locked-on, which makes non-snapshot repeat scans slower. Acceptable, or seal those entries too (more code)?
