@@ -4491,9 +4491,12 @@
   "connect.confirm.switchTo": "Switch to {{network}}",
   "connect.confirm.firstAddress": "First receive address",
   "connect.confirm.sameAddress": "Does the device show the same address?",
-  "connect.confirm.deepKey": "This key is below the account level, so the device may show a different first address.",
+  "connect.confirm.deepKey": "The account path is unknown, so the device may show a different first address.",
   "connect.confirm.signerBlocked": "{{device}} cannot sign a Payjoin. Normal payments work.",
   "connect.confirm.signerUnverified": "Payjoin signing on {{device}} is untested.",
   "connect.confirm.continue": "Yes, continue",
-  "connect.confirm.goBack": "Different address: go back"
+  "connect.confirm.goBack": "Different address: go back",
+  "connect.confirm.pinned": "This backend serves only {{network}}, so this key cannot be watched here.",
+  "connect.confirm.pathInvalid": "This path does not fit the key: it needs {{n}} levels.",
+  "connect.confirm.copyFingerprint": "Copy fingerprint"
 }

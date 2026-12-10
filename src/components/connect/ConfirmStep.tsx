@@ -8,7 +8,7 @@ import { useNetwork } from "@/context/NetworkContext";
 import { describeImport } from "@/lib/connect/confirm";
 import { deviceById } from "@/lib/connect/devices";
 import type { ConnectState } from "@/lib/connect/state";
-import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
+import { NETWORK_CONFIG, type BitcoinNetwork } from "@/lib/bitcoin/networks";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import { isFingerprint, parsePath } from "@/lib/wallet/psbt-builder";
 import { signerSupport } from "@/lib/payjoin/signer";
@@ -23,10 +23,11 @@ export interface ConfirmStepProps {
   onBack: () => void;
 }
 
-const NETWORK_NAME: Record<BitcoinNetwork, string> = { mainnet: "Mainnet", testnet4: "Testnet4", signet: "Signet" };
-
 /** "m/84h/0h/0h" or "84'/0'/0'" -> "m/84'/0'/0'" */
-const normalizePath = (p: string) => `m${p.trim().replace(/^m/, "").replace(/[hH]/g, "'")}`;
+function normalizePath(p: string): string {
+  const rest = p.trim().replace(/^m/, "").replace(/^\//, "").replace(/[hH]/g, "'");
+  return rest ? `m/${rest}` : "m";
+}
 
 const button = "inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg px-4 text-sm font-medium transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none";
 const textButton = "min-h-[44px] text-left text-sm text-bitcoin hover:underline underline-offset-4 cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none rounded";
@@ -44,7 +45,7 @@ function Row({ label, labelFor, children }: { label: string; labelFor?: string; 
 /** Step 3: what was imported, so the user can check it against the device. */
 export function ConfirmStep({ state, appNetwork, onConfirm, onBack }: ConfirmStepProps): JSX.Element | null {
   const { t } = useTranslation();
-  const { setNetwork } = useNetwork();
+  const { setNetwork, networkPinned } = useNetwork();
   const fpId = useId();
   const pathId = useId();
   const { parsed } = state;
@@ -55,11 +56,20 @@ export function ConfirmStep({ state, appNetwork, onConfirm, onBack }: ConfirmSte
 
   const spec = deviceById(state.deviceId);
   // No origin: the path is a guess (or unknown) and must be editable
-  const pathEditable = info.pathGuessed;
-  const pathValid = !pathEditable || parsePath(path)?.length === parsed.hdKey.depth;
+  const depth = parsed.hdKey.depth;
+  // Editable when guessed, unknown, or the origin does not fit the key depth (as useKeyOrigin decides)
+  const pathEditable = !parsed.origin || parsePath(info.accountPath ?? "")?.length !== depth;
+  const pathValid = !pathEditable || parsePath(normalizePath(path))?.length === depth;
+  const pathInvalidShown = pathEditable && path.trim() !== "" && !pathValid;
   const confirmedPath = pathEditable ? (pathValid ? normalizePath(path) : null) : info.accountPath;
   // Unknown path and no origin: the key may sit below the account, so index 0 may not be the device's first address
   const deepKey = !parsed.origin && info.accountPath === null;
+  const skip = () => onConfirm(null, confirmedPath);
+  const skipButton = (
+    <button type="button" onClick={skip} className={textButton}>
+      {t("connect.confirm.skip", { defaultValue: "Skip: watch only. Create transaction will ask for it later." })}
+    </button>
+  );
   const fpOk = info.fingerprint !== null || isFingerprint(fp);
 
   const typeLabel: Record<ScriptType, string> = {
@@ -83,37 +93,50 @@ export function ConfirmStep({ state, appNetwork, onConfirm, onBack }: ConfirmSte
           {info.networkMismatch ? (
             <div className="space-y-2">
               <p role="alert" className="text-sm text-severity-high">
-                {info.keyNetwork === "mainnet"
+                {networkPinned
+                  ? t("connect.confirm.pinned", { network: NETWORK_CONFIG[appNetwork].label, defaultValue: "This backend serves only {{network}}, so this key cannot be watched here." })
+                  : info.keyNetwork === "mainnet"
                   ? t("connect.confirm.mismatchMainnet", { defaultValue: "This key is for mainnet. Switch to mainnet to watch it." })
                   : t("connect.confirm.mismatchTestnet", { defaultValue: "This key is for testnet. Switch to testnet4 or signet to watch it." })}
               </p>
-              <div className="flex flex-wrap gap-2">
-                {switchTargets.map((n) => (
-                  <button key={n} type="button" onClick={() => setNetwork(n)} className={`${button} bg-surface-inset text-foreground border border-hairline hover:bg-surface-2`}>
-                    {t("connect.confirm.switchTo", { network: NETWORK_NAME[n], defaultValue: "Switch to {{network}}" })}
-                  </button>
-                ))}
-              </div>
+              {!networkPinned && (
+                <div className="flex flex-wrap gap-2">
+                  {switchTargets.map((n) => (
+                    <button key={n} type="button" onClick={() => setNetwork(n)} className={`${button} bg-surface-inset text-foreground border border-hairline hover:bg-surface-2`}>
+                      {t("connect.confirm.switchTo", { network: NETWORK_CONFIG[n].label, defaultValue: "Switch to {{network}}" })}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
-            <span className="text-sm text-foreground">{NETWORK_NAME[appNetwork]}</span>
+            <span className="text-sm text-foreground">{NETWORK_CONFIG[appNetwork].label}</span>
           )}
         </Row>
 
         <Row label={t("connect.confirm.path", { defaultValue: "Derivation path" })} labelFor={pathEditable ? pathId : undefined}>
           {pathEditable ? (
-            <div className="flex items-center gap-2">
-              <input
-                id={pathId}
-                value={path}
-                onChange={(e) => setPath(e.target.value)}
-                aria-invalid={!pathValid}
-                spellCheck={false}
-                autoCapitalize="off"
-                autoComplete="off"
-                className={field}
-              />
-              {info.accountPath !== null && <span className="shrink-0 text-[13px] text-muted">{t("connect.confirm.guessed", { defaultValue: "guessed" })}</span>}
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <input
+                  id={pathId}
+                  value={path}
+                  onChange={(e) => setPath(e.target.value)}
+                  aria-invalid={pathInvalidShown}
+                  aria-describedby={pathInvalidShown ? `${pathId}-err` : undefined}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  className={field}
+                />
+                {!parsed.origin && info.accountPath !== null && <span className="shrink-0 text-[13px] text-muted">{t("connect.confirm.guessed", { defaultValue: "guessed" })}</span>}
+              </div>
+              {pathInvalidShown && (
+                <p id={`${pathId}-err`} className="text-[13px] text-severity-high">
+                  {t("connect.confirm.pathInvalid", { n: depth, defaultValue: "This path does not fit the key: it needs {{n}} levels." })}
+                </p>
+              )}
+              {info.fingerprint !== null && !pathValid && !info.networkMismatch && skipButton}
             </div>
           ) : (
             <code className="font-mono text-[13px] text-foreground">{info.accountPath}</code>
@@ -124,7 +147,7 @@ export function ConfirmStep({ state, appNetwork, onConfirm, onBack }: ConfirmSte
           {info.fingerprint ? (
             <span className="inline-flex items-center gap-2">
               <code className="font-mono text-[13px] text-foreground">{info.fingerprint}</code>
-              <CopyButton text={info.fingerprint} variant="inline" iconSize={14} />
+              <CopyButton text={info.fingerprint} variant="inline" iconSize={14} label={t("connect.confirm.copyFingerprint", { defaultValue: "Copy fingerprint" })} />
             </span>
           ) : (
             <div className="space-y-1">
@@ -142,11 +165,7 @@ export function ConfirmStep({ state, appNetwork, onConfirm, onBack }: ConfirmSte
               <p id={`${fpId}-help`} className="text-[13px] text-muted">
                 {t("connect.confirm.fingerprintHelp", { defaultValue: "Needed to sign. Shown on the device as XFP or fingerprint." })}
               </p>
-              {!info.networkMismatch && (
-                <button type="button" onClick={() => onConfirm(null, confirmedPath)} className={textButton}>
-                  {t("connect.confirm.skip", { defaultValue: "Skip: watch only. Create transaction will ask for it later." })}
-                </button>
-              )}
+              {!info.networkMismatch && skipButton}
             </div>
           )}
         </Row>
@@ -159,7 +178,7 @@ export function ConfirmStep({ state, appNetwork, onConfirm, onBack }: ConfirmSte
           </div>
           {deepKey ? (
             <p className="text-[13px] text-severity-medium">
-              {t("connect.confirm.deepKey", { defaultValue: "This key is below the account level, so the device may show a different first address." })}
+              {t("connect.confirm.deepKey", { defaultValue: "The account path is unknown, so the device may show a different first address." })}
             </p>
           ) : (
             <>

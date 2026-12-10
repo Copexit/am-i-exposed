@@ -4491,15 +4491,18 @@
   "connect.confirm.guessed": "presumido",
   "connect.confirm.fingerprint": "Impressão digital mestre",
   "connect.confirm.fingerprintHelp": "Necessária para assinar. O dispositivo a mostra como XFP ou fingerprint.",
-  "connect.confirm.skip": "Pular: somente observação. Criar transação vai pedi-la depois.",
+  "connect.confirm.skip": "Pular: somente leitura. Criar transação vai pedi-la depois.",
   "connect.confirm.mismatchTestnet": "Esta chave é de testnet. Mude para testnet4 ou signet para observá-la.",
   "connect.confirm.mismatchMainnet": "Esta chave é de mainnet. Mude para mainnet para observá-la.",
   "connect.confirm.switchTo": "Mudar para {{network}}",
   "connect.confirm.firstAddress": "Primeiro endereço de recebimento",
   "connect.confirm.sameAddress": "O dispositivo mostra o mesmo endereço?",
-  "connect.confirm.deepKey": "Esta chave está abaixo do nível de conta, então o dispositivo pode mostrar outro primeiro endereço.",
+  "connect.confirm.deepKey": "O caminho da conta é desconhecido, então o dispositivo pode mostrar outro primeiro endereço.",
   "connect.confirm.signerBlocked": "{{device}} não consegue assinar um Payjoin. Pagamentos normais funcionam.",
   "connect.confirm.signerUnverified": "A assinatura de Payjoin no {{device}} não foi testada.",
   "connect.confirm.continue": "Sim, continuar",
-  "connect.confirm.goBack": "Endereço diferente: voltar"
+  "connect.confirm.goBack": "Endereço diferente: voltar",
+  "connect.confirm.pinned": "Este backend serve apenas {{network}}, então esta chave não pode ser observada aqui.",
+  "connect.confirm.pathInvalid": "Este caminho não corresponde à chave: ele precisa de {{n}} níveis.",
+  "connect.confirm.copyFingerprint": "Copiar impressão digital"
 }

@@ -17,7 +17,8 @@ vi.mock("react-i18next", async () => {
 });
 
 const setNetwork = vi.fn();
-vi.mock("@/context/NetworkContext", () => ({ useNetwork: () => ({ setNetwork }) }));
+let networkPinned = false;
+vi.mock("@/context/NetworkContext", () => ({ useNetwork: () => ({ setNetwork, networkPinned }) }));
 
 import { ConfirmStep } from "../ConfirmStep";
 import { connectReducer, initialConnect } from "@/lib/connect/state";
@@ -31,7 +32,7 @@ const XPUB4 = new HDKey({ versions: { public: 0x0488b21e, private: 0x0488ade4 },
 const DESC_BODY = `wpkh([deadbeef/84h/0h/2h]${ZPUB}/<0;1>/*)`;
 const DESC = `${DESC_BODY}#${descriptorChecksum(DESC_BODY)}`;
 
-afterEach(() => { cleanup(); setNetwork.mockClear(); });
+afterEach(() => { cleanup(); setNetwork.mockClear(); networkPinned = false; });
 
 function show(text: string, deviceId = "xpub", appNetwork: BitcoinNetwork = "mainnet") {
   const r = toWalletPayload(text);
@@ -50,6 +51,8 @@ describe("ConfirmStep", () => {
     const { onConfirm } = show(DESC);
     expect(screen.getByText("Native SegWit (bc1q...)")).toBeTruthy();
     expect(screen.getByText("deadbeef")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy fingerprint" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Skip/ })).toBeNull();
     expect(screen.getByText("m/84'/0'/2'")).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByText("guessed")).toBeNull();
@@ -117,11 +120,14 @@ describe("ConfirmStep", () => {
     expect(path.value).toBe("");
     expect(screen.queryByText("guessed")).toBeNull();
     expect(screen.queryByText("Does the device show the same address?")).toBeNull();
-    expect(screen.getByText(/below the account level/)).toBeTruthy();
+    expect(screen.getByText("The account path is unknown, so the device may show a different first address.")).toBeTruthy();
+    expect(path.getAttribute("aria-invalid")).toBe("false");
     fireEvent.change(screen.getByRole("textbox", { name: "Master fingerprint" }), { target: { value: "deadbeef" } });
     expect(cont().disabled).toBe(true);
     fireEvent.change(path, { target: { value: "m/84'/0'/0'" } });
     expect(cont().disabled).toBe(true);
+    expect(path.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("This path does not fit the key: it needs 4 levels.")).toBeTruthy();
     fireEvent.change(path, { target: { value: "m/84h/0h/0h/0" } });
     expect(cont().disabled).toBe(false);
     fireEvent.click(cont());
@@ -132,5 +138,36 @@ describe("ConfirmStep", () => {
     const { onBack } = show(DESC);
     fireEvent.click(screen.getByRole("button", { name: "Different address: go back" }));
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("a pinned backend hides the switch and says which network it serves", () => {
+    networkPinned = true;
+    show(TPUB);
+    expect(screen.getByText("This backend serves only Mainnet, so this key cannot be watched here.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Switch to/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Yes, continue" })).toBeNull();
+  });
+
+  it("a path without m/ is accepted", () => {
+    const { onConfirm } = show(ZPUB);
+    fireEvent.change(screen.getByRole("textbox", { name: "Derivation path" }), { target: { value: "84h/0h/1h" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Master fingerprint" }), { target: { value: "deadbeef" } });
+    fireEvent.click(cont());
+    expect(onConfirm).toHaveBeenCalledWith("deadbeef", "m/84'/0'/1'");
+  });
+
+  it("an origin that does not fit the key depth is editable; Skip shows with the known fingerprint", () => {
+    const body = `wpkh([deadbeef/84h/0h]${ZPUB}/<0;1>/*)`;
+    const { onConfirm } = show(`${body}#${descriptorChecksum(body)}`);
+    const path = screen.getByRole("textbox", { name: "Derivation path" }) as HTMLInputElement;
+    expect(path.value).toBe("m/84'/0'");
+    expect(screen.queryByText("guessed")).toBeNull();
+    expect(cont().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /^Skip/ }));
+    expect(onConfirm).toHaveBeenLastCalledWith(null, null);
+    fireEvent.change(path, { target: { value: "m/84'/0'/0'" } });
+    expect(screen.queryByRole("button", { name: /^Skip/ })).toBeNull();
+    fireEvent.click(cont());
+    expect(onConfirm).toHaveBeenLastCalledWith("deadbeef", "m/84'/0'/0'");
   });
 });

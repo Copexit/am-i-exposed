@@ -4491,9 +4491,12 @@
   "connect.confirm.switchTo": "Zu {{network}} wechseln",
   "connect.confirm.firstAddress": "Erste Empfangsadresse",
   "connect.confirm.sameAddress": "Zeigt das Gerät dieselbe Adresse?",
-  "connect.confirm.deepKey": "Dieser Schlüssel liegt unterhalb der Kontoebene, daher kann das Gerät eine andere erste Adresse zeigen.",
+  "connect.confirm.deepKey": "Der Kontopfad ist unbekannt, daher kann das Gerät eine andere erste Adresse zeigen.",
   "connect.confirm.signerBlocked": "{{device}} kann keinen Payjoin signieren. Normale Zahlungen funktionieren.",
   "connect.confirm.signerUnverified": "Payjoin-Signieren auf {{device}} ist ungetestet.",
   "connect.confirm.continue": "Ja, weiter",
-  "connect.confirm.goBack": "Andere Adresse: zurück"
+  "connect.confirm.goBack": "Andere Adresse: zurück",
+  "connect.confirm.pinned": "Dieses Backend bedient nur {{network}}, daher kann dieser Schlüssel hier nicht beobachtet werden.",
+  "connect.confirm.pathInvalid": "Dieser Pfad passt nicht zum Schlüssel: Er braucht {{n}} Ebenen.",
+  "connect.confirm.copyFingerprint": "Fingerprint kopieren"
 }
