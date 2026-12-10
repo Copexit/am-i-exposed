@@ -35,6 +35,10 @@ vi.mock("@/lib/platform", async (orig) => {
   return { ...m, notifySignatureNeeded: () => plat.notify!() };
 });
 
+/** Native plugin calls (Tauri invoke): none may go out while the Android app is hidden */
+const tauri = vi.hoisted(() => ({ invoke: vi.fn(async (..._a: unknown[]) => undefined) }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: tauri.invoke }));
+
 const T0 = Date.now();
 function session(id = "s1"): { lock: PayjoinLock; progress: PayjoinProgress } {
   return {
@@ -564,6 +568,82 @@ describe("usePayjoinSessions", () => {
       expect(openReceive).toHaveBeenCalled();
       await waitFor(() => expect(result.current.receives.map((r) => [r.lock.id, r.screen])).toEqual([[id, "connecting"]]));
       expect(result.current.openCount).toBe(1);
+    });
+
+    describe("in the Android app (foreground only)", () => {
+      let vis: DocumentVisibilityState = "visible";
+      const setVisible = (v: DocumentVisibilityState) => { vis = v; document.dispatchEvent(new Event("visibilitychange")); };
+      beforeEach(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => vis });
+        vis = "hidden";
+      });
+      afterEach(() => { vis = "visible"; vi.unstubAllEnvs(); });
+      /** The provider as built for the Android app (the target is read when the module loads) */
+      async function mobile() {
+        vi.resetModules();
+        vi.stubEnv("NEXT_PUBLIC_DESKTOP", "1");
+        vi.stubEnv("NEXT_PUBLIC_NATIVE_TARGET", "mobile");
+        const m = await import("../usePayjoinSessions");
+        const wrapper = (d: Partial<ProviderDeps>) => function Wrapper({ children }: { children: ReactNode }) {
+          return createElement(m.PayjoinSessionsProvider, { deps: d }, children);
+        };
+        return { use: m.usePayjoinSessions, wrapper };
+      }
+
+      it("hidden: no relay, chain or native plugin request; on return a chain check before the poll; hidden again cuts the request", async () => {
+        await payjoinStore().createReceive(receiveRec("m1", { openedAt: T0 }));
+        const log: string[] = [];
+        let relaySignal: AbortSignal | undefined;
+        const engine = createFakeReceiveEngine({
+          recvResume: async () => ({ state: "polling", fallbackTxHex: null }),
+          recvNextRequest: async () => ({ reqId: "q1", url: "https://relay.invalid/", bodyB64: "", contentType: "message/ohttp-req" }),
+        });
+        const relayPost = vi.fn((_req: unknown, signal?: AbortSignal) => { log.push("relay"); relaySignal = signal; return new Promise<never>(() => {}); });
+        const addressTxs = vi.fn(async () => { log.push("chain"); return []; });
+        const notify = vi.fn();
+        const { use, wrapper } = await mobile();
+        const { result } = renderHook(() => use(), { wrapper: wrapper(deps({ loadReceiveEngine: async () => engine, relayPost, addressTxs, notifySignatureNeeded: notify })) });
+        await waitFor(() => expect(result.current.receives.map((r) => r.lock.id)).toEqual(["m1"]));
+        await new Promise((r) => setTimeout(r, 100));
+        expect(log).toEqual([]);
+        expect(tauri.invoke).not.toHaveBeenCalled();
+        expect(notify).not.toHaveBeenCalled();
+
+        act(() => setVisible("visible"));
+        await waitFor(() => expect(log).toContain("relay"));
+        expect(log).toEqual(["chain", "relay"]);
+
+        act(() => setVisible("hidden"));
+        await waitFor(() => expect(relaySignal!.aborted).toBe(true));
+        await new Promise((r) => setTimeout(r, 100));
+        expect(log).toEqual(["chain", "relay"]);
+        expect(tauri.invoke).not.toHaveBeenCalled();
+      });
+
+      it("back after the signature window: an address check, then the Original's broadcast, never a poll", async () => {
+        await payjoinStore().createReceive(receiveRec("m2", {
+          state: "sign", originalTx: "02aa", originalTxid: "cd".repeat(32), senderOutpoints: [`${"e".repeat(64)}:0`],
+          originalAt: T0 - 120_000, signDeadline: T0 - 1, reservedOutpoint: `${"f".repeat(64)}:1`, payjoinTxid: "ef".repeat(32),
+        }));
+        const log: string[] = [];
+        const relayPost = vi.fn(async () => { log.push("relay"); return { status: 200, bodyB64: "" }; });
+        const addressTxs = vi.fn(async () => { log.push("chain"); return []; });
+        const broadcast = vi.fn(async () => { log.push("broadcast"); return "ok" as const; });
+        const { use, wrapper } = await mobile();
+        const { result } = renderHook(() => use(), { wrapper: wrapper(deps({ relayPost, addressTxs, broadcast })) });
+        await waitFor(() => expect(result.current.receives.map((r) => r.lock.id)).toEqual(["m2"]));
+        await new Promise((r) => setTimeout(r, 100));
+        expect(log).toEqual([]);
+        expect(result.current.receives[0]!.lock.state).toBe("sign");
+
+        act(() => setVisible("visible"));
+        await waitFor(() => expect(result.current.receives[0]!.lock.state).toBe("confirming"));
+        expect(broadcast).toHaveBeenCalledWith("mainnet", "02aa");
+        expect(log[0]).toBe("chain");
+        expect(log.lastIndexOf("chain")).toBeLessThan(log.indexOf("broadcast"));
+        expect(relayPost).not.toHaveBeenCalled();
+        expect(tauri.invoke).not.toHaveBeenCalled();
+      });
     });
 
     it("a broadcast the node already has counts as accepted", () => {

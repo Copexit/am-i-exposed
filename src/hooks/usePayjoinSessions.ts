@@ -136,6 +136,8 @@ export function showingReceive(id: string): () => void {
 
 
 const visibleDefault = () => (IS_NATIVE && !IS_MOBILE_APP) || typeof document === "undefined" || document.visibilityState === "visible";
+/** The Android app while hidden: receive sessions send nothing (no foreground service); their runners stop until it returns */
+const appHidden = () => IS_MOBILE_APP && typeof document !== "undefined" && document.visibilityState !== "visible";
 
 async function defaultDeps(configFor: () => (n: BitcoinNetwork) => NetworkConfig): Promise<ProviderDeps> {
   const [{ payjoinStore }, { createApiClient }, { getTxStatus, broadcastTx }, { nextRelayFor }, keys] = await Promise.all([
@@ -291,6 +293,7 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
     const pending = claims.get(id);
     if (pending) return pending;
     const rx = rxKnown.has(id);
+    if (rx && appHidden()) return Promise.resolve(false);
     const p = (async () => {
       const d = await getDeps();
       const lease = await d.acquireLease(id, () => {
@@ -303,7 +306,8 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
       const run = disposed ? null : rx
         ? await d.loadReceiveEngine().then((e) => () => startRx(id, d, e, lease), () => null)
         : await d.loadEngine().then((e) => () => start(id, d, e, lease), () => null);
-      if (!run || disposed) {
+      // Hidden while the lease or the engine was loading: started on return
+      if (!run || disposed || (rx && appHidden())) {
         lease.release();
         return false;
       }
@@ -398,7 +402,19 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
     })();
   }
 
-  const onVisible = () => { for (const r of runners.values()) r.wake(); };
+  const onVisible = () => {
+    if (appHidden()) {
+      // The request in flight is cut and nothing more goes out. A new runner on return starts as after a restart:
+      // a chain check and a tick come before any poll, so an overdue window broadcasts the Original after the address check
+      for (const id of rxKnown) {
+        runners.get(id)?.ctrl.abort();
+        runners.delete(id);
+      }
+      return;
+    }
+    for (const r of runners.values()) r.wake();
+    if (IS_MOBILE_APP) for (const id of rxKnown) void claim(id);
+  };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
   // Takeover after another tab closes; a store that was unavailable is read again; a periodic reload as a backstop
   const tick = setInterval(() => {
