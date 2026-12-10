@@ -115,8 +115,8 @@ async function storedUri(page: Page, address: string): Promise<string> {
 }
 
 /**
- * Receive -> Payjoin switch (consent, with the website's mainnet warning confirmed, and signer the
- * first time for this wallet) -> the request
+ * Receive -> Payjoin switch (the website's mainnet warning confirmed every time; consent and signer
+ * the first time for this wallet) -> the request
  * shows once the gateway answered. Returns the address and the stored URI.
  */
 async function startRequest(page: Page, w: Watch, first: boolean): Promise<{ address: string; uri: string }> {
@@ -125,11 +125,10 @@ async function startRequest(page: Page, w: Watch, first: boolean): Promise<{ add
   const address = (await rs.getByTestId("receive-address").textContent())!.trim();
   w.started ??= w.requests.length;
   await rs.getByTestId("pj-receive-switch").click();
-  if (first) {
-    await rs.getByTestId("pj-receive-confirm-experimental").check();
-    await rs.getByTestId("pj-receive-accept").click();
-    await rs.getByTestId("payjoin-signer").getByRole("button", { name: "Sparrow or other software" }).click();
-  }
+  // The website on mainnet: the warning's confirm on every turn-on (with the consent lines the first time)
+  await rs.getByTestId("pj-receive-confirm-experimental").check();
+  await rs.getByTestId("pj-receive-accept").click();
+  if (first) await rs.getByTestId("payjoin-signer").getByRole("button", { name: "Sparrow or other software" }).click();
   await expect(rs.getByTestId("pj-receive-copy")).toBeVisible({ timeout: 60_000 });
   const uri = await storedUri(page, address);
   expect(uri).toMatch(/pj=/i);
