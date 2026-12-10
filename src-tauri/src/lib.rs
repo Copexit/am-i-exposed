@@ -70,6 +70,9 @@ pub fn run() {
                     let _ = handle.deep_link().register_all();
                 });
             }
+            // BitBox02 pairing codes reach the webview as an event
+            #[cfg(desktop)]
+            hw::set_pairing_prompt(app.handle().clone());
             #[cfg(not(desktop))]
             let _ = app;
             Ok(())

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw, Usb } from "lucide-react";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
-import { HwError, hwFingerprint, hwList, hwSignPsbt, psbtFingerprints, type HwCode, type HwDevice } from "@/lib/hw";
+import { HwError, hwFingerprint, hwList, hwSignPsbt, onPairingCode, psbtFingerprints, type HwCode, type HwDevice } from "@/lib/hw";
 import { SIGNER_DEVICES, signerSupport } from "@/lib/payjoin/signer";
 import { openExternal } from "@/lib/platform";
 import { toBase64 } from "@/lib/wallet/psbt-builder";
@@ -21,6 +21,7 @@ export const HW_ERR_EN: Record<HwCode, string> = {
   unsupported: "This device cannot do this here.",
   transport: "The device could not be reached. Reconnect it and close other wallet apps that may hold it.",
   "wrong-network": "The device is set up for another network. Open the app or settings for this network on it.",
+  "account-path": "This device cannot sign for this wallet's account path.",
   invalid: "The request was malformed and was not sent to the device.",
 };
 
@@ -45,9 +46,17 @@ export function UsbPanel({ psbt, network, payjoin, onSending, onSigned }: {
   const [fp, setFp] = useState<string | null>(null);
   const [busy, setBusy] = useState<"list" | "fp" | "sign" | null>("list");
   const [error, setError] = useState<HwCode | null>(null);
+  /** BitBox02 pairing code of the current operation */
+  const [pairing, setPairing] = useState<string | null>(null);
+
+  useEffect(() => {
+    let off: (() => void) | null = null, live = true;
+    void onPairingCode(setPairing).then(f => { if (live) off = f; else f(); });
+    return () => { live = false; off?.(); };
+  }, []);
 
   const readFp = useCallback(async (dev: string) => {
-    setId(dev); setFp(null); setError(null); setBusy("fp");
+    setId(dev); setFp(null); setError(null); setPairing(null); setBusy("fp");
     try { setFp(await hwFingerprint(dev)); } catch (e) { setError(codeOf(e)); } finally { setBusy(null); }
   }, []);
 
@@ -67,7 +76,7 @@ export function UsbPanel({ psbt, network, payjoin, onSending, onSigned }: {
 
   async function sign() {
     if (!device) return;
-    setBusy("sign"); setError(null);
+    setBusy("sign"); setError(null); setPairing(null);
     onSending();
     try { onSigned(await hwSignPsbt(device.id, toBase64(psbt), network)); } catch (e) { setError(codeOf(e)); } finally { setBusy(null); }
   }
@@ -112,6 +121,11 @@ export function UsbPanel({ psbt, network, payjoin, onSending, onSigned }: {
         </ul>
       )}
 
+      {busy !== null && pairing && (
+        <p role="status" data-testid="usb-pairing" className="text-[13px] text-foreground">
+          {t("wallet.psbt.usb.pairing", { code: pairing, defaultValue: "Pairing code {{code}}: check that the device shows the same code, then confirm on it." })}
+        </p>
+      )}
       {busy === "fp" && <p role="status" className="text-[13px] text-muted">{t("wallet.psbt.usb.reading", { defaultValue: "Reading the device..." })}</p>}
       {mismatch && (
         <p role="alert" data-testid="usb-mismatch" className="text-[13px] text-severity-critical">

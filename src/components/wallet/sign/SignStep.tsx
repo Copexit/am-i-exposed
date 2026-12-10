@@ -69,7 +69,7 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
   const { t } = useTranslation();
   const [tab, setTab] = useState<ExportTab>(() => {
     try { const s = localStorage.getItem(EXPORT_KEY); if (s === "ur" || s === "bbqr" || s === "file" || s === "copy" || (s === "usb" && HW_AVAILABLE)) return s; } catch { /* storage unavailable */ }
-    return HW_AVAILABLE ? "usb" : "ur";
+    return HW_AVAILABLE ? "file" : "ur";
   });
   const pick = (k: ExportTab) => { setTab(k); try { localStorage.setItem(EXPORT_KEY, k); } catch { /* storage unavailable */ } };
   const [paste, setPaste] = useState("");

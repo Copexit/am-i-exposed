@@ -40,8 +40,10 @@ test("build, sign on the USB device, and open it for broadcast", async ({ page }
 
   const dialog = page.getByTestId("create-tx-dialog");
   await dialog.getByTestId("create-tx-build").click();
-  // The USB tab comes first in the desktop app and opens by default
-  await expect(dialog.getByTestId("psbt-tab-usb")).toHaveAttribute("aria-selected", "true");
+  // The USB tab comes first in the desktop app (the default stays File, the last-used tab is remembered)
+  await expect(dialog.getByRole("tab").first()).toHaveAttribute("data-testid", "psbt-tab-usb");
+  await expect(dialog.getByTestId("psbt-tab-file")).toHaveAttribute("aria-selected", "true");
+  await dialog.getByTestId("psbt-tab-usb").click();
   await expect(dialog.getByTestId("usb-fingerprint")).toHaveText(FP);
   await dialog.getByTestId("usb-sign").click();
   await expect(dialog.getByTestId("psbt-match")).toBeVisible();

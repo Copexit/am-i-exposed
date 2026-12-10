@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (k: string, o: Record<string, unknown> = {}) => (typeof o.defaultValue === "string" ? o.defaultValue.replace(/\{\{(\w+)\}\}/g, (_, n: string) => String(o[n])) : k) }),
@@ -8,6 +8,8 @@ vi.mock("react-i18next", () => ({
 vi.mock("@/components/InputExtras", () => ({ InputExtras: () => null }));
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) as unknown }));
+let pairingHandler: ((e: { payload: string }) => void) | null = null;
+vi.mock("@tauri-apps/api/event", () => ({ listen: async (_: string, h: (e: { payload: string }) => void) => { pairingHandler = h; return () => {}; } }));
 const matchSigned = vi.fn(() => []);
 vi.mock("@/lib/wallet/psbt-builder", async (orig) => ({
   ...(await orig<typeof import("@/lib/wallet/psbt-builder")>()),
@@ -67,7 +69,8 @@ async function load(desktop: boolean) {
   return (await import("../sign/SignStep")).SignStep;
 }
 
-beforeEach(() => { invoke.mockReset(); matchSigned.mockClear(); localStorage.clear(); });
+// The USB tab was the last one used, so it opens (the last-used tab is remembered)
+beforeEach(() => { invoke.mockReset(); matchSigned.mockClear(); localStorage.clear(); localStorage.setItem("ami-psbt-export", "usb"); pairingHandler = null; });
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 describe("SignStep Device (USB) tab", () => {
@@ -78,7 +81,24 @@ describe("SignStep Device (USB) tab", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
-  it("is the first tab in the desktop app and lists the device with its fingerprint", async () => {
+  it("is listed first but is not the default: the desktop default stays File", async () => {
+    localStorage.clear();
+    device("aabbccdd");
+    const SignStep = await load(true);
+    render(<SignStep {...base} />);
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs[0]!.getAttribute("data-testid")).toBe("psbt-tab-usb");
+    expect(screen.getByTestId("psbt-tab-file").getAttribute("aria-selected")).toBe("true");
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("a remembered USB tab is ignored on the website", async () => {
+    const SignStep = await load(false);
+    render(<SignStep {...base} />);
+    expect(screen.getByTestId("psbt-tab-ur").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("reopens when it was the last tab used and lists the device with its fingerprint", async () => {
     device("aabbccdd");
     const SignStep = await load(true);
     render(<SignStep {...base} />);
@@ -128,6 +148,33 @@ describe("SignStep Device (USB) tab", () => {
     await screen.findByTestId("usb-fingerprint");
     fireEvent.click(screen.getByTestId("usb-sign"));
     expect((await screen.findByTestId("usb-error")).textContent).toContain("cancelled on the device");
+  });
+
+  it("a Ledger account path without a policy has its own message", async () => {
+    device("aabbccdd", [LEDGER], () => { throw "account-path"; });
+    const SignStep = await load(true);
+    render(<SignStep {...base} />);
+    await screen.findByTestId("usb-fingerprint");
+    fireEvent.click(screen.getByTestId("usb-sign"));
+    expect((await screen.findByTestId("usb-error")).textContent).toBe("This device cannot sign for this wallet's account path.");
+  });
+
+  it("a BitBox02 pairing code is shown while the device is opened", async () => {
+    let answer: (fp: string) => void = () => {};
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "hw_list") return [{ id: "hid:03eb:2403:z", kind: "bitbox02", model: "bitbox02", label: "BitBox02", needsUnlock: false }];
+      if (cmd === "hw_fingerprint") return new Promise<string>(r => { answer = r; });
+      throw new Error(cmd);
+    });
+    const SignStep = await load(true);
+    render(<SignStep {...base} />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("hw_fingerprint", expect.anything()));
+    await waitFor(() => expect(pairingHandler).not.toBeNull());
+    act(() => pairingHandler!({ payload: "1234 5678" }));
+    expect((await screen.findByTestId("usb-pairing")).textContent).toContain("1234 5678");
+    act(() => answer("aabbccdd"));
+    expect((await screen.findByTestId("usb-fingerprint")).textContent).toBe("aabbccdd");
+    expect(screen.queryByTestId("usb-pairing")).toBeNull();
   });
 
   it("an unknown error is a transport error", async () => {

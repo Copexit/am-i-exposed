@@ -6,7 +6,10 @@
 //!
 //! Errors are stable codes the frontend translates: "not-found", "locked", "busy",
 //! "rejected" (cancelled on the device), "unsupported", "transport", "wrong-network",
+//! "account-path" (a Ledger cannot infer a wallet policy for the PSBT's account path),
 //! and "invalid" (a malformed argument, caught before any device is contacted).
+//! A BitBox02 pairs on every opening: its pairing code is emitted as the
+//! "hw-pairing-code" event so the user can compare it with the device screen.
 //! On Android and iOS every command answers "unsupported".
 
 use serde::Serialize;
@@ -35,7 +38,19 @@ mod imp {
     use bhwi::bitcoin::{address::AddressType, bip32::DerivationPath, psbt::Psbt, Network};
     use bhwi_async::{device::DeviceManager, DisplayAddress, ErrorKind};
     use bhwi_async_transport::{classify_error, DeviceSelector, NativeSource};
+    use bhwi_async_transport::PairingCodePrompt;
     use std::str::FromStr;
+    use std::sync::{Arc, OnceLock};
+
+    static PAIRING: OnceLock<PairingCodePrompt> = OnceLock::new();
+
+    /// BitBox02 pairing codes go to the webview as the "hw-pairing-code" event.
+    pub fn set_pairing_prompt(app: tauri::AppHandle) {
+        use tauri::Emitter;
+        let _ = PAIRING.set(Arc::new(move |code: &str| {
+            let _ = app.emit("hw-pairing-code", code.to_owned());
+        }));
+    }
 
     pub type Res<T> = Result<T, &'static str>;
 
@@ -89,6 +104,15 @@ mod imp {
         }
     }
 
+    /// A Ledger policy that cannot be inferred (non-standard account path) has its own code.
+    pub fn sign_fail(err: &bhwi_async::signing::SignError) -> &'static str {
+        use bhwi_async::signing::{ledger::LedgerSigningError, SignError};
+        match err {
+            SignError::Ledger(LedgerSigningError::BadArgument(_)) => "account-path",
+            other => fail(other),
+        }
+    }
+
     fn fail(err: &(dyn std::error::Error + 'static)) -> &'static str {
         code(classify_error(err).kind())
     }
@@ -110,7 +134,11 @@ mod imp {
 
     fn manager(id: Option<&str>, net: Network) -> DeviceManager<NativeSource> {
         let selector = DeviceSelector { network: net, device_path: id.map(str::to_owned), ..DeviceSelector::default() };
-        DeviceManager::new(NativeSource::default(), selector)
+        let m = DeviceManager::new(NativeSource::default(), selector);
+        match PAIRING.get() {
+            Some(prompt) => m.with_pairing_code_prompt(prompt.clone()),
+            None => m,
+        }
     }
 
     pub async fn list() -> Res<Vec<Device>> {
@@ -147,7 +175,7 @@ mod imp {
     pub async fn sign(id: String, psbt: Psbt, net: Network) -> Res<String> {
         let mut d = open(&id, net).await?;
         // One sign_tx per wallet policy on a Ledger; a plain sign_tx elsewhere
-        let signed = bhwi_async::signing::sign_psbt(&mut d, psbt, net).await.map_err(|e| fail(&e))?;
+        let signed = bhwi_async::signing::sign_psbt(&mut d, psbt, net).await.map_err(|e| sign_fail(&e))?;
         if !signed.signed {
             // Nothing of this device's keys in the PSBT (or it declined silently)
             return Err("rejected");
@@ -161,6 +189,9 @@ mod imp {
         d.device().display_address(req, None).await.map_err(|e| fail(&e))
     }
 }
+
+#[cfg(desktop)]
+pub use imp::set_pairing_prompt;
 
 #[cfg(desktop)]
 mod cmd {
@@ -288,6 +319,14 @@ mod tests {
         assert_eq!(code(ErrorKind::Disconnected), "not-found");
         assert_eq!(code(ErrorKind::Transport), "transport");
         assert_eq!(code(ErrorKind::Other), "transport");
+    }
+
+    #[test]
+    fn a_ledger_policy_that_cannot_be_inferred_is_an_account_path_error() {
+        use bhwi_async::signing::{ledger::LedgerSigningError, SignError};
+        assert_eq!(sign_fail(&SignError::Ledger(LedgerSigningError::BadArgument("path".into()))), "account-path");
+        let cancelled = bhwi_async::HWIDeviceError::new(bhwi::common::Error::new(ErrorKind::UserCancelled, "no"));
+        assert_eq!(sign_fail(&SignError::Device(cancelled)), "rejected");
     }
 
     #[test]

@@ -13,7 +13,7 @@ const IS_MOBILE_APP = IS_NATIVE && process.env.NEXT_PUBLIC_NATIVE_TARGET === "mo
 /** USB signing is offered: the desktop app only */
 export const HW_AVAILABLE = IS_NATIVE && !IS_MOBILE_APP;
 
-export const HW_CODES = ["not-found", "locked", "busy", "rejected", "unsupported", "transport", "wrong-network", "invalid"] as const;
+export const HW_CODES = ["not-found", "locked", "busy", "rejected", "unsupported", "transport", "wrong-network", "account-path", "invalid"] as const;
 export type HwCode = (typeof HW_CODES)[number];
 
 export class HwError extends Error {
@@ -26,7 +26,7 @@ export class HwError extends Error {
 export interface HwDevice {
   /** Discovery path, passed back to the other calls */
   id: string;
-  /** coldcard, keepkey, ledger, specter, trezor */
+  /** bitbox02, coldcard, keepkey, ledger, specter, trezor */
   kind: string;
   model: string;
   label: string;
@@ -51,6 +51,12 @@ export const hwFingerprint = (id: string) => call<string>("hw_fingerprint", { id
 export const hwXpub = (id: string, path: string, network: BitcoinNetwork) => call<string>("hw_xpub", { id, path, network });
 /** The device's signed PSBT, base64 */
 export const hwSignPsbt = (id: string, psbtBase64: string, network: BitcoinNetwork) => call<string>("hw_sign_psbt", { id, psbtBase64, network });
+/** A BitBox02 shows a pairing code on every opening; the same code arrives here to compare. Returns the unsubscribe. */
+export async function onPairingCode(cb: (code: string) => void): Promise<() => void> {
+  if (!HW_AVAILABLE) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<string>("hw-pairing-code", (e) => cb(e.payload));
+}
 export const hwDisplayAddress = (id: string, path: string, scriptType: HwScriptType, network: BitcoinNetwork) =>
   call<string>("hw_display_address", { id, path, scriptType, network });
 
