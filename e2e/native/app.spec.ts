@@ -157,6 +157,32 @@ test("scan shows a graded result through http_fetch, then it is in the sidebar's
   await expect(score).toBeVisible({ timeout: 15_000 });
 });
 
+test("right-click in a text field: the app's own edit menu (Cut and Copy only with a selection), not the webview's", async ({ page }) => {
+  await mockTauri(page, { local: CUSTOM_BACKEND });
+  await page.goto("/");
+  const field = page.locator("[data-testid='address-input']");
+  const menuTexts = async (from: number) => (await page.evaluate(() => (window as unknown as { __e2eMenus: { text?: string }[] }).__e2eMenus))
+    .slice(from).flatMap((o) => (o?.text ? [o.text] : []));
+  const count = () => page.evaluate(() => (window as unknown as { __e2eMenus: unknown[] }).__e2eMenus.length);
+  const prevented = () => page.evaluate(() => new Promise<boolean>((done) => {
+    document.addEventListener("contextmenu", (e) => setTimeout(() => done(e.defaultPrevented)), { once: true });
+  }));
+
+  let from = await count();
+  let wasPrevented = prevented();
+  await field.click({ button: "right" });
+  expect(await wasPrevented).toBe(true);
+  await expect.poll(() => menuTexts(from)).toEqual(["Paste", "Select all"]);
+
+  await field.fill(LEGACY_TX);
+  await field.selectText();
+  from = await count();
+  wasPrevented = prevented();
+  await field.click({ button: "right" });
+  expect(await wasPrevented).toBe(true);
+  await expect.poll(() => menuTexts(from)).toEqual(["Cut", "Copy", "Paste", "Select all"]);
+});
+
 test("sidebar sections, and the Settings pane with the backend entry", async ({ page }) => {
   await mockTauri(page, { local: CUSTOM_BACKEND });
   await page.goto("/");

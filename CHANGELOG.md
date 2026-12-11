@@ -17,6 +17,7 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 ### Changed
 
 - The recipient reuse check answers a plain green "All good: this address has never been used." when the server shows no history for the address.
+- Desktop apps: right-clicking a text field shows the app's own short menu (Cut, Copy, Paste, Select all, in the app's language) instead of the system's, which on Linux added Insert Emoji and Unicode control characters in English.
 
 ## [0.46.1] - 2026-12-11
 

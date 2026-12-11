@@ -167,17 +167,19 @@ export function NativeShell({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // No webview context menu (Reload, Inspect, Back): text fields keep theirs, a selection gets Copy
+  // No webview context menu (Reload, Inspect, Back, GTK's Insert Emoji): the app's own, in the app's language
   useEffect(() => {
     const onMenu = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, [contenteditable='true']")) return;
       // Android: long-press is the system's text selection, not a menu
       if (document.documentElement.dataset.os === "android") return;
       e.preventDefault();
+      if (!live.current) return;
+      const field = target?.closest<HTMLElement>("input, textarea, [contenteditable='true']");
+      if (field) { void popupEditMenu(live.current.menuText, hasFieldSelection(field)); return; }
       const data = dataTargetAt(target, network);
-      if (data && live.current) void popupDataMenu(data, live.current.menuText, live.current.dataActions);
-      else if (window.getSelection()?.toString()) void popupCopyMenu();
+      if (data) void popupDataMenu(data, live.current.menuText, live.current.dataActions);
+      else if (window.getSelection()?.toString()) void popupCopyMenu(live.current.menuText);
     };
     document.addEventListener("contextmenu", onMenu);
     return () => document.removeEventListener("contextmenu", onMenu);
@@ -515,7 +517,7 @@ function choiceIsOwn(): boolean {
   return savedSetup().server !== "public";
 }
 
-interface DataMenuText { copy: string; copyUri: string; scan: string; graph: string; explorer: string }
+interface DataMenuText { copy: string; copyUri: string; scan: string; graph: string; explorer: string; cut: string; paste: string; selectAll: string }
 interface DataMenuActions {
   copy: (value: string) => void;
   scan: (d: DataTarget) => void;
@@ -530,6 +532,9 @@ function dataMenuText(t: (k: string, o: { defaultValue: string }) => string): Da
     scan: t("native.ctx.scan", { defaultValue: "Scan" }),
     graph: t("native.ctx.graph", { defaultValue: "Open in Graph" }),
     explorer: t("native.ctx.explorer", { defaultValue: "Open in Explorer" }),
+    cut: t("native.ctx.cut", { defaultValue: "Cut" }),
+    paste: t("native.ctx.paste", { defaultValue: "Paste" }),
+    selectAll: t("native.ctx.selectAll", { defaultValue: "Select all" }),
   };
 }
 
@@ -588,9 +593,30 @@ function FindBar({ onClose }: { onClose: () => void }) {
   );
 }
 
-async function popupCopyMenu(): Promise<void> {
+async function popupCopyMenu(text: DataMenuText): Promise<void> {
   const { Menu, PredefinedMenuItem } = await import("@tauri-apps/api/menu");
-  const menu = await Menu.new({ items: [await PredefinedMenuItem.new({ item: "Copy" })] });
+  const menu = await Menu.new({ items: [await PredefinedMenuItem.new({ item: "Copy", text: text.copy })] });
+  await menu.popup();
+}
+
+/** Selected text inside a field (number inputs have no selection range: none) */
+function hasFieldSelection(field: HTMLElement): boolean {
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+    try { return field.selectionStart !== null && field.selectionStart !== field.selectionEnd; } catch { return false; }
+  }
+  return !!window.getSelection()?.toString();
+}
+
+/** Right-click in a text field: the edit actions in the app's language (Cut and Copy only with a selection). */
+async function popupEditMenu(text: DataMenuText, selected: boolean): Promise<void> {
+  const { Menu, PredefinedMenuItem } = await import("@tauri-apps/api/menu");
+  const items = [
+    ...(selected ? [await PredefinedMenuItem.new({ item: "Cut", text: text.cut }), await PredefinedMenuItem.new({ item: "Copy", text: text.copy })] : []),
+    await PredefinedMenuItem.new({ item: "Paste", text: text.paste }),
+    await PredefinedMenuItem.new({ item: "Separator" }),
+    await PredefinedMenuItem.new({ item: "SelectAll", text: text.selectAll }),
+  ];
+  const menu = await Menu.new({ items });
   await menu.popup();
 }
 

@@ -310,6 +310,9 @@ function tauriShim({ local, lockPassphrase, tor, storeOpenError, electrumError }
   // [url, proxy] of each http_fetch and electrum_call: a test can check the route a request took
   const routes: [string, unknown][] = [];
   w.__e2eRoutes = routes;
+  // The options of each menu and menu item created (a right-click menu is built item by item)
+  const menus: unknown[] = [];
+  w.__e2eMenus = menus;
 
   async function invoke(cmd: string, args: Args = {}): Promise<unknown> {
     log.push(cmd);
@@ -437,6 +440,7 @@ function tauriShim({ local, lockPassphrase, tor, storeOpenError, electrumError }
       case "plugin:event|listen":
         return args.handler;
       case "plugin:menu|new":
+        menus.push(args.options);
         return [rid++, `menu-${rid}`];
       default:
         // window, webview, menu calls, deep-link, startup_link, ...: nothing to return
