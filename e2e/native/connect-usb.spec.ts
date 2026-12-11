@@ -68,7 +68,9 @@ test("BitBox02 over USB: the pairing code shows while the device is read", async
   const calls: string[] = [];
   let release: () => void = () => {};
   const paired = new Promise<void>((r) => { release = r; });
+  // A saved server: a first run would open the server setup over the sheet
   await mockTauri(page, {
+    local: CUSTOM_BACKEND,
     hw: async (cmd, a) => {
       calls.push(cmd);
       if (cmd === "hw_list") return [BITBOX];
