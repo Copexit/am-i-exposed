@@ -3,22 +3,45 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isXpubPrivacyAcked } from "@/components/wallet/XpubPrivacyWarning";
 import { useNetwork } from "@/context/NetworkContext";
-import { isPlaceholder } from "@/lib/backup/wallet-vault";
-import { lockedPlaceholder, resolvePlaceholder } from "@/hooks/walletVault";
-import { activeWalletQuery } from "@/hooks/useWalletAnalysis";
+import { isLockOn, isPlaceholder } from "@/lib/backup/wallet-vault";
+import { isUnlocked, rememberSessionWallet, resolvePlaceholder, savedWalletKey } from "@/hooks/walletVault";
+import { activeWalletQuery, walletScanPersists } from "@/hooks/useWalletAnalysis";
 import { setHash } from "@/lib/hash-nav";
 
 const subscribeNoop = () => () => {};
 
+/** Where a `#xpub=` key came from: a raw key in the link, a saved wallet's placeholder, or the placeholder of a wallet only this tab scanned. */
+export type LinkSource = "raw" | "saved" | "session";
+
+/**
+ * Whether a `#xpub=` scan saves. As this tab last scanned the key; else (a
+ * reload, a link) not for a session-only hash (`&session=1`), yes for a saved
+ * wallet, never by default for a wallet only this tab knows, and for a raw key
+ * only while the wallet lock is off.
+ */
+export function linkPersists(key: string, params: URLSearchParams, source: LinkSource): boolean {
+  return !params.has("session") && (walletScanPersists(key) ?? (source === "saved" || (source === "raw" && !isLockOn())));
+}
+
+/** The `#xpub=` hash of a wallet: its placeholder (remembered for this tab), `&session=1` when this tab scans it without saving. */
+export function walletHash(key: string, session = walletScanPersists(key) === false): string {
+  return `xpub=${rememberSessionWallet(key)}${session ? "&session=1" : ""}`;
+}
+
 interface HashRoutingCallbacks {
   analyze: (input: string) => Promise<void>;
-  walletAnalyze: (input: string) => Promise<void>;
+  walletAnalyze: (input: string, scriptTypeOverride?: undefined, gapLimitOverride?: undefined, opts?: { persist?: boolean }) => Promise<void>;
   reset: () => void;
   walletReset: () => void;
   isThirdPartyApi: boolean;
-  setPendingXpub: (xpub: string | null) => void;
+  /** The xpub warning for a `#xpub=` key; `persist` is how its scan saves once confirmed */
+  setPendingXpub: (xpub: string | null, persist?: boolean) => void;
   /** A locked wallet's placeholder in the hash, waiting for the wallet lock's password */
   setPendingLocked: (placeholder: string | null) => void;
+  /** A placeholder no vault, bookmark or this tab knows: its key is not kept on this device */
+  setSessionWalletGone: (gone: boolean) => void;
+  /** `#connect[=<deviceId>]` opens the connect sheet; any other hash change closes it. `returnHash` is the hash before it ("" on a fresh load). */
+  setConnect: (c: { deviceId: string | null; returnHash: string } | null) => void;
 }
 
 interface HashRoutingResult {
@@ -43,6 +66,8 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
   const isThirdPartyRef = useRef(callbacks.isThirdPartyApi);
   const setPendingXpubRef = useRef(callbacks.setPendingXpub);
   const setPendingLockedRef = useRef(callbacks.setPendingLocked);
+  const setSessionWalletGoneRef = useRef(callbacks.setSessionWalletGone);
+  const setConnectRef = useRef(callbacks.setConnect);
 
   useEffect(() => {
     analyzeRef.current = callbacks.analyze;
@@ -52,6 +77,8 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
     isThirdPartyRef.current = callbacks.isThirdPartyApi;
     setPendingXpubRef.current = callbacks.setPendingXpub;
     setPendingLockedRef.current = callbacks.setPendingLocked;
+    setSessionWalletGoneRef.current = callbacks.setSessionWalletGone;
+    setConnectRef.current = callbacks.setConnect;
   });
 
   // Wait for both the local API probe and Tor detection to settle before
@@ -61,6 +88,8 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
   const initialHashProcessedRef = useRef(false);
   /** Skip the next hashchange handler (set when startXpubScan changes the hash programmatically). */
   const skipNextHashChangeRef = useRef(false);
+  /** The hash the open connect sheet returns to (the first one when #connect is nested), null when closed */
+  const connectReturnRef = useRef<string | null>(null);
 
   // Detect if initial URL has a hash so we can suppress the landing flash.
   // useSyncExternalStore reads the hash synchronously on the client (preventing
@@ -79,15 +108,30 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
   const pendingHash = hasInitialHash && !pendingHashDismissed;
 
   useEffect(() => {
-    function handleHash() {
+    function handleHash(e?: HashChangeEvent) {
       // Skip when hash was changed programmatically by startXpubScan
       if (skipNextHashChangeRef.current) {
         skipNextHashChangeRef.current = false;
+        connectReturnRef.current = null;
         setPendingHashDismissed(true);
         return;
       }
 
+      setSessionWalletGoneRef.current(false);
       const hash = window.location.hash.slice(1);
+      const params = new URLSearchParams(hash);
+      // The connect sheet opens over whatever is shown: no reset, no scan
+      if (params.has("connect")) {
+        const returnHash = e?.oldURL ? new URL(e.oldURL).hash.slice(1) : "";
+        connectReturnRef.current ??= returnHash;
+        setConnectRef.current({ deviceId: params.get("connect") || null, returnHash });
+        return;
+      }
+      setConnectRef.current(null);
+      // Back from the sheet to what it was opened over: still shown, nothing to reset or scan again
+      const returned = connectReturnRef.current === hash;
+      connectReturnRef.current = null;
+      if (returned) return;
       if (!hash) {
         setPendingHashDismissed(true);
         resetRef.current();
@@ -95,7 +139,6 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
         return;
       }
 
-      const params = new URLSearchParams(hash);
       const txid = params.get("tx");
       const addr = params.get("addr");
       const check = params.get("check");
@@ -104,15 +147,24 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
       // Handle xpub/descriptor via wallet analysis flow
       if (xpub) {
         initialHashProcessedRef.current = true;
-        // A locked bookmark's placeholder: its key from the vault, after the password while locked
+        let source: LinkSource = "raw";
         if (isPlaceholder(xpub)) {
+          // A placeholder: its key from the vault, a clear bookmark or this tab; the password first while locked
           const key = resolvePlaceholder(xpub);
           if (!key) {
-            setPendingLockedRef.current(xpub);
+            if (isLockOn() && !isUnlocked()) setPendingLockedRef.current(xpub);
+            else setSessionWalletGoneRef.current(true);
             setPendingHashDismissed(true);
             return;
           }
+          source = savedWalletKey(xpub) ? "saved" : "session";
           xpub = key;
+        } else {
+          // A raw key never stays in the URL (history, session restore, a shared link): its placeholder replaces it
+          skipNextHashChangeRef.current = true;
+          // Only the xpub value changes: the rest of the hash (rank, coins, absorb, to, session) stays byte for byte
+          const ph = walletHash(xpub, !params.has("session") && walletScanPersists(xpub) === false);
+          setHash(hash.split("&").map((p) => (p.startsWith("xpub=") ? ph : p)).join("&"), { replace: true });
         }
         // Already running or shown (back from another page): reattach, no restart, no second warning
         if (activeWalletQuery() === xpub) {
@@ -120,14 +172,15 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
           return;
         }
         // Guard: show privacy warning if using a third-party API
+        const persist = linkPersists(xpub, params, source);
         if (isThirdPartyRef.current && !isXpubPrivacyAcked()) {
-          setPendingXpubRef.current(xpub);
+          setPendingXpubRef.current(xpub, persist);
           setPendingHashDismissed(true);
           return;
         }
         resetRef.current();
         // Fire-and-forget: the callee catches its own errors.
-        void walletAnalyzeRef.current(xpub);
+        void walletAnalyzeRef.current(xpub, undefined, undefined, { persist });
         return;
       }
 
@@ -150,7 +203,9 @@ export function useHashRouting(callbacks: HashRoutingCallbacks): HashRoutingResu
       initialHashProcessedRef.current = true;
       // Back on Scan with a wallet scan still running (or done) from before: show it again
       const running = activeWalletQuery();
-      if (!window.location.hash && running) setHash(`xpub=${encodeURIComponent(lockedPlaceholder(running) ?? running)}`, { replace: true });
+      if (!window.location.hash && running) {
+        setHash(walletHash(running), { replace: true });
+      }
       else handleHash();
     }
 

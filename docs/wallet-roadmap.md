@@ -9,7 +9,8 @@ Goal: a user with a hardware signer can receive, choose coins and spend from am-
 | Watch-only wallet | xpub/zpub/tpub and single-sig descriptors, gap limit up to 1000, script-type detection, backend network detection |
 | Coins | UTXO list, on-chain links, BIP329 labels (import/export, Sparrow-compatible), freezing |
 | Coin control | Ranked plans, manual selection, small change to miners, spending decision tree with recipient checks |
-| Persistence | Saved wallets with quick refresh, opt-in wallet bookmarks |
+| Persistence | Saved wallets with quick refresh, opt-in wallet bookmarks, wallet lock (vault v2: one data key wrapped by a password and optional passkeys) that seals bookmarked keys and saved scans |
+| Connect a wallet | One sheet from device choice to a synced wallet (QR, wallet file, paste; the device list is `src/lib/connect/devices.ts`), a connection step naming who sees the addresses, a storage step (remember encrypted, remember in clear, or only this session), a wallet bar with balance, grade and sync state, and a spending warning on the hosted website |
 | Transactions | PSBT parsing and privacy analysis before sending (Before You Send), opt-in broadcast |
 | Signer I/O | Animated QR scanning: BBQr (Coldcard) and UR (Keystone, Passport, Jade, SeedSigner) |
 | Backends | mempool.space, own node (Umbrel/StartOS/custom URL), Tor |

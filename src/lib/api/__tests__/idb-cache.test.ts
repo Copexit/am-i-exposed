@@ -25,6 +25,13 @@ beforeEach(async () => {
 
 describe("idb-cache", () => {
   describe("idbPut / idbGet", () => {
+    it("skip is asked again right before the write: turning true meanwhile drops it", async () => {
+      let asks = 0;
+      await idbPut("skip:key", 1, undefined, () => asks++ > 0);
+      expect(asks).toBeGreaterThan(1);
+      expect(await idbGet("skip:key")).toBeUndefined();
+    });
+
     it("stores and retrieves a value", async () => {
       await idbPut("test:key", { foo: "bar" });
       const result = await idbGet<{ foo: string }>("test:key");

@@ -28,7 +28,7 @@ export function SavedScanBar({ saved, saveError, onFullRescan, onForget }: {
     : coins.running ? ` · ${t("wallet.saved.verifying", { n: fmtN(coins.verified), m: fmtN(coins.total), defaultValue: "Verifying coins {{n}}/{{m}}" })}`
     : ` ${t("wallet.saved.coinsVerified", { n: fmtN(coins.verified), m: fmtN(coins.total), defaultValue: "(coins verified {{n}}/{{m}})" })}`;
 
-  const btn = "inline-flex items-center gap-1.5 min-h-[36px] px-2 rounded-md text-muted hover:text-foreground hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
+  const btn = "inline-flex items-center gap-1.5 min-h-[44px] px-2 rounded-md text-muted hover:text-foreground hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">

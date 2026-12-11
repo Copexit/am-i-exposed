@@ -45,6 +45,18 @@ describe("locale parity", () => {
     }
   });
 
+  it("es connect.* values never say cartera or monedero", () => {
+    for (const [k, v] of Object.entries(readLocale("es"))) {
+      if (k.startsWith("connect.")) expect(v, `es/${k}`).not.toMatch(/\b(cartera|monedero)/i);
+    }
+  });
+
+  it("en connect.* values never use we, us or our", () => {
+    for (const [k, v] of Object.entries(readLocale("en"))) {
+      if (k.startsWith("connect.")) expect(v, `en/${k}`).not.toMatch(/\b(we|us|our)\b/i);
+    }
+  });
+
   it("no locale value contains an em dash", () => {
     for (const lang of locales) {
       const data = readLocale(lang);

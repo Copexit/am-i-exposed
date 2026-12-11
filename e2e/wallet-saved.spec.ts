@@ -46,11 +46,21 @@ test("a scanned wallet reopens at once from its saved scan, then refreshes to up
   await page.goto(`/#xpub=${ZPUB}`);
   await expect(stat(page, "Total balance")).toHaveText("39,852,779 sats", { timeout: 20_000 });
   await expect(page.getByTestId("saved-scan-status")).toHaveText("Saved on this device");
+  // The URL holds the placeholder, never the key
+  expect(page.url()).toMatch(/#xpub=wallet-locked:[0-9a-f]{16}$/);
 
+  // Not bookmarked: a reload has no key behind the placeholder, so the notice shows and nothing is scanned
+  await page.reload();
+  const gone = page.getByTestId("session-wallet-gone");
+  await expect(gone).toContainText("This wallet's key is not kept on this device. Connect it again to see it.");
+  await expect(gone.getByRole("button", { name: "Connect a wallet" })).toBeVisible();
+  await expect(page.getByText("Total balance", { exact: true })).toHaveCount(0);
+
+  // Opening the link again reopens the saved scan
   const release = await holdRefresh(page);
   const historyFetches: string[] = [];
   page.on("request", (req) => { if (/\/api\/address\/[^/]+\/txs/.test(req.url())) historyFetches.push(req.url()); });
-  await page.reload();
+  await page.goto(`/#xpub=${ZPUB}`);
 
   const status = page.getByTestId("saved-scan-status");
   await expect(status).toContainText("Saved scan ");
@@ -111,6 +121,8 @@ test("wallet bookmark: privacy dialog, one-click reopen, export excludes wallets
 });
 
 test("wallet key lock: a locked bookmark asks for the password, then the wallet scan starts", async ({ page }) => {
+  // Three password-key derivations and three scans: slow on CI runners
+  test.slow();
   const PASSWORD = "correct horse battery";
   await page.goto(`/#xpub=${ZPUB}`);
   await expect(stat(page, "Total balance")).toHaveText("39,852,779 sats", { timeout: 20_000 });
@@ -136,12 +148,12 @@ test("wallet key lock: a locked bookmark asks for the password, then the wallet 
   await expect(lock.getByTestId("wallet-lock-now")).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(ZPUB);
 
-  // A reload locks again: the row shows the name and script type, never a key
+  // A reload locks again: the name is sealed with the key, so the row says only "Locked wallet"
   await page.reload();
   await page.getByRole("tab", { name: /Bookmarks/ }).click();
   const item = page.getByTestId("wallet-bookmark-item");
-  await expect(item).toContainText("Savings");
-  await expect(item).toContainText("p2wpkh");
+  await expect(item).toContainText("Locked wallet");
+  await expect(item).not.toContainText("Savings");
   await expect(item).not.toContainText("zpub");
   const apiCalls: string[] = [];
   page.on("request", (req) => { if (req.url().includes("wallet-locked")) apiCalls.push(req.url()); });
@@ -154,7 +166,7 @@ test("wallet key lock: a locked bookmark asks for the password, then the wallet 
   await prompt.getByTestId("unlock-wallets-submit").click();
   await expect(stat(page, "Total balance")).toHaveText("39,852,779 sats", { timeout: 20_000 });
   // The URL (history, session restore) and the title hold the placeholder, never the key
-  expect(page.url()).toMatch(/#xpub=wallet-locked%3A[0-9a-f]{16}$/);
+  expect(page.url()).toMatch(/#xpub=wallet-locked:[0-9a-f]{16}$/);
   expect(page.url()).not.toContain(ZPUB);
   expect(await page.title()).not.toContain("pub");
 

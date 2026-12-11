@@ -27,6 +27,7 @@ import {
   walletKey, loadSnapshot, saveSnapshot, forgetWallet, fullRescanReason, lastUsedIndex, savedEpoch, onSavedWalletsChanged,
   SavedWalletError, SNAPSHOT_VERSION, type WalletSnapshot,
 } from "@/lib/wallet/saved-wallets";
+import { snapshotDek } from "@/hooks/walletVault";
 
 export type { UtxoTraceResult } from "@/lib/wallet/scan";
 
@@ -75,6 +76,8 @@ interface WalletAnalysisState {
   saved: SavedStatus | null;
   /** Hashed id of this wallet's saved scan (set whether or not one exists) */
   snapshotKey: string | null;
+  /** A saved scan of this wallet existed when this scan started (its snapshot and labels are not this scan's to drop) */
+  savedBefore: boolean;
   /** The scan could not be saved on this device */
   saveError: { code: SavedWalletError["code"]; size: number } | null;
 }
@@ -114,6 +117,7 @@ const INITIAL_STATE: WalletAnalysisState = {
   labels: [],
   saved: null,
   snapshotKey: null,
+  savedBefore: false,
   saveError: null,
 };
 
@@ -156,7 +160,13 @@ function setState(next: WalletAnalysisState | ((prev: WalletAnalysisState) => Wa
 }
 const abortRef: { current: AbortController | null } = { current: null };
 /** The saved snapshot behind the shown results (labels are written through it) */
-const savedRef: { current: { key: string; xpub: string; backend: string; snap: WalletSnapshot; epoch: string } | null } = { current: null };
+const savedRef: { current: { key: string; xpub: string; backend: string; snap: WalletSnapshot; epoch: string; persist: boolean } | null } = { current: null };
+
+/** Whether each wallet query scanned in this tab saves (false: session only). Module memory: a reload forgets it. */
+const scanPersists = new Map<string, boolean>();
+
+/** How this tab last scanned `query`: true saved, false session only, undefined not scanned here. */
+export const walletScanPersists = (query: string): boolean | undefined => scanPersists.get(query);
 
 /** The wallet query whose scan is running or shown, so a returning Scan page reattaches to it. */
 export function activeWalletQuery(): string | null {
@@ -169,6 +179,7 @@ export function resetWalletStoreForTests(): void {
   abortRef.current = null;
   savedRef.current = null;
   walletState = INITIAL_STATE;
+  scanPersists.clear();
 }
 
 // ---------- Hook ----------
@@ -179,7 +190,9 @@ export function useWalletAnalysis() {
   const { network, setNetwork, config, configFor, customApiUrl, isUmbrel, isCustomApi, networkUnverified } = useNetwork();
 
   const analyze = useCallback(
-    async (input: string, scriptTypeOverride?: ScriptType, gapLimitOverride?: number, { fullRescan = false } = {}) => {
+    /** `persist: false` (session only): no snapshot and no response cache is written. Unset: as this tab last scanned the query (a rescan stays session only). */
+    async (input: string, scriptTypeOverride?: ScriptType, gapLimitOverride?: number, { fullRescan = false, persist = scanPersists.get(input) ?? true }: { fullRescan?: boolean; persist?: boolean } = {}) => {
+      scanPersists.set(input, persist);
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -206,7 +219,7 @@ export function useWalletAnalysis() {
         const findSaved = async (base: string) => {
           for (const scriptType of bareKey ? engine.BARE_KEY_TYPES : [parsed.scriptType]) {
             const k = walletKey({ ...parsed, scriptType }, base);
-            const found = await loadSnapshot(k, parsed.xpub);
+            const found = await loadSnapshot(k, parsed.xpub, snapshotDek());
             if (found) return { snap: found, key: k, scriptType };
           }
           return null;
@@ -250,7 +263,9 @@ export function useWalletAnalysis() {
           setNetwork(detected);
         }
 
-        const api = createApiClient(cfg, controller.signal);
+        // Session only, or wallet lock on (responses would sit unsealed in the cache): no response cache
+        // createApiClient skips the response cache while the wallet lock is on, asked per request
+        const api = createApiClient(cfg, controller.signal, { fresh: !persist });
         const backend = cfg.mempoolBaseUrl;
         found ??= await findSaved(backend);
         if (controller.signal.aborted) return;
@@ -282,6 +297,7 @@ export function useWalletAnalysis() {
           },
           progress: { fetched: 0, total: 0 },
           snapshotKey: key,
+          savedBefore: found !== null,
           autoSwitchedNetwork: switchedTo,
           scriptTypeDetected: bareKey,
         }));
@@ -312,7 +328,7 @@ export function useWalletAnalysis() {
         if (snap && !fullRescan && gapLimitOverride === undefined && fullRescanReason(snap, settingGap) === null) {
           const base = snap;
           const savedTraces = new Map(base.traces);
-          savedRef.current = { key, xpub: parsed.xpub, backend, snap: base, epoch };
+          savedRef.current = { key, xpub: parsed.xpub, backend, snap: base, epoch, persist };
           setState(prev => ({
             ...prev,
             phase: "complete",
@@ -357,7 +373,10 @@ export function useWalletAnalysis() {
             }));
             if (ctx?.key === key) {
               ctx.snap = next;
-              const saveError = await saveSnapshot(key, parsed.xpub, backend, next, epoch).then(() => null, toSaveError);
+              if (!persist) return;
+              const saveError = await saveSnapshot(key, parsed.xpub, backend, next, epoch, snapshotDek()).then(() => null, toSaveError);
+              // Reset during the write: nothing of this scan comes back
+              if (controller.signal.aborted) return;
               if (saveError) setState(prev => ({ ...prev, saveError }));
             }
           };
@@ -471,7 +490,7 @@ export function useWalletAnalysis() {
         // Save a complete scan (a partial one would hide the failed addresses from every quick refresh)
         let saved: SavedStatus | null = null;
         let saveError: WalletAnalysisState["saveError"] = null;
-        if (failedAddresses.length === 0 && getAnalysisSettings().enableCache) {
+        if (persist && failedAddresses.length === 0 && getAnalysisSettings().enableCache) {
           const now = Date.now();
           const next: WalletSnapshot = {
             v: SNAPSHOT_VERSION, scannedAt: now, fullScanAt: now, gapLimit: walletGapLimit,
@@ -479,9 +498,11 @@ export function useWalletAnalysis() {
             lastUsed: lastUsedIndex(allInfos), infos: allInfos, traces: utxoTraces ? [...utxoTraces] : [], labels,
           };
           if (controller.signal.aborted) return;
-          const written = await saveSnapshot(key, parsed.xpub, backend, next, epoch).catch((e: unknown) => { saveError = toSaveError(e); return false; });
+          const written = await saveSnapshot(key, parsed.xpub, backend, next, epoch, snapshotDek()).catch((e: unknown) => { saveError = toSaveError(e); return false; });
+          // Reset during the write (Cancel, a dismissed connect): the cancelled results never come back
+          if (controller.signal.aborted) return;
           if (written) {
-            savedRef.current = { key, xpub: parsed.xpub, backend, snap: next, epoch };
+            savedRef.current = { key, xpub: parsed.xpub, backend, snap: next, epoch, persist };
             saved = { scannedAt: now, status: "saved", newTxs: 0 };
           }
         }
@@ -543,8 +564,9 @@ export function useWalletAnalysis() {
     const ctx = savedRef.current;
     if (!ctx) return;
     ctx.snap = { ...ctx.snap, labels };
+    if (!ctx.persist) return;
     // ponytail: last write wins between tabs editing the same wallet's labels; a merge if that ever matters
-    saveSnapshot(ctx.key, ctx.xpub, ctx.backend, ctx.snap, ctx.epoch).catch((e: unknown) => {
+    saveSnapshot(ctx.key, ctx.xpub, ctx.backend, ctx.snap, ctx.epoch, snapshotDek()).catch((e: unknown) => {
       const saveError = toSaveError(e);
       if (saveError) setState(prev => ({ ...prev, saveError }));
     });

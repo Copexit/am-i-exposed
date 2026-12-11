@@ -29,7 +29,7 @@ export const HW_ERR_EN: Record<HwCode, string> = {
 export const hwErrorText = (code: HwCode, t: T) => t(`wallet.psbt.usb.err.${code}`, { defaultValue: HW_ERR_EN[code] });
 
 const codeOf = (e: unknown): HwCode => (e instanceof HwError ? e.code : "transport");
-const isLinux = () => typeof navigator !== "undefined" && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+export const isLinux = () => typeof navigator !== "undefined" && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 
 /** Device (USB) tab of SignStep: the signed PSBT goes to `onSigned`, which runs the same check as a pasted one. */
 export function UsbPanel({ psbt, network, payjoin, onSending, onSigned }: {

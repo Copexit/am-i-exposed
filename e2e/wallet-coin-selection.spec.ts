@@ -133,9 +133,12 @@ for (const width of [1440, 390]) {
     expect(await noHorizontalScroll(page)).toBe(true);
     await shot(page, page.getByTestId("coin-selector"), `test-results/we-compare-${width}.png`);
 
-    // The URL keeps the coins: a reload restores them
-    expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get("coins")!.split(",")).toHaveLength(2);
-    await page.reload();
+    // The URL keeps the coins: the wallet's link with them, opened in a fresh page, restores them
+    // (a fresh load, not a hash change: a reload alone has no key, and its start-up would race the link)
+    const hash = new URL(page.url()).hash.slice(1);
+    expect(new URLSearchParams(hash).get("coins")!.split(",")).toHaveLength(2);
+    await page.goto("about:blank");
+    await page.goto(`/#${hash.replace(/^xpub=[^&]*/, `xpub=${ZPUB}`)}`);
     await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("coin-control-bar").getByRole("status")).toHaveText("2 coins selected · 15,832,349 sats");
   });

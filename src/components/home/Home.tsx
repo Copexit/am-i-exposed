@@ -3,7 +3,8 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Wallet } from "lucide-react";
+import { openConnect } from "@/lib/hash-nav";
 import { AddressInput } from "@/components/AddressInput";
 import { ScanHistory } from "@/components/ScanHistory";
 import { EXAMPLES, truncateId } from "@/lib/constants";
@@ -172,6 +173,14 @@ export function Home({
           >
             <AddressInput onSubmit={onSubmit} isLoading={false} inputRef={inputRef} />
           </div>
+          <button
+            type="button"
+            onClick={() => openConnect()}
+            className={`mt-3 inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg border border-hairline-strong text-sm text-foreground hover:bg-surface-inset cursor-pointer ${FOCUS}`}
+          >
+            <Wallet size={16} aria-hidden="true" />
+            {t("connect.cta", { defaultValue: "Connect a wallet" })}
+          </button>
           {/* Phones fold the idle checks line into the trust row; the live "locked" status shows everywhere. */}
           <p className={`${locked ? "mt-3" : "sm:mt-3"} font-mono text-xs text-faint`} aria-live="polite">
             {locked

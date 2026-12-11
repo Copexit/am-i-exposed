@@ -8,8 +8,7 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@/context/NetworkContext", () => ({ useNetwork: () => ({ network: "signet" }) }));
 vi.mock("../WalletWorkspace", () => ({ WalletWorkspace: () => null }));
-vi.mock("@/components/wallet/SavedScanBar", () => ({ SavedScanBar: () => null }));
-vi.mock("@/components/wallet/WalletBookmarkButton", () => ({ WalletBookmarkButton: () => null }));
+vi.mock("@/components/wallet/WalletBar", () => ({ WalletBar: () => null }));
 vi.mock("@/components/wallet/CoinOrigins", () => ({ CoinOrigins: () => null }));
 vi.mock("@/components/services/ServiceCheck", () => ({ ServiceCheck: () => null }));
 

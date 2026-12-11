@@ -11,6 +11,7 @@
  */
 
 import { idbGet, idbPut } from "./idb-cache";
+import { isLockOn } from "@/lib/backup/wallet-vault";
 import { computeAddressTxsTtl, TTL_10_MIN } from "./cache-policy";
 import type { AnalysisSettings } from "@/lib/analysis/settings";
 import type { ScoringResult, InputType, TxAnalysisResult } from "@/lib/types";
@@ -107,14 +108,15 @@ function deserializeLayers(layers: StoredTraceLayer[]): TraceLayer[] {
 
 /**
  * Get a cached analysis result. Returns undefined if not found, expired,
- * or cache is disabled.
+ * or cache is disabled. While the wallet lock is on nothing is read or written
+ * (a wallet's tx opened from its list would land in the clear cache).
  */
 export async function getCachedResult(
   network: string,
   query: string,
   settings: AnalysisSettings,
 ): Promise<CachedAnalysisResult | undefined> {
-  if (!settings.enableCache) return undefined;
+  if (!settings.enableCache || isLockOn()) return undefined;
 
   const key = buildResultCacheKey(network, query, settings);
   const stored = await idbGet<StoredAnalysisResult>(key);
@@ -181,5 +183,5 @@ export async function putCachedResult(
     boltzmannResult: state.boltzmannResult ?? null,
   };
 
-  await idbPut(key, stored, resultTtl(state));
+  await idbPut(key, stored, resultTtl(state), isLockOn);
 }

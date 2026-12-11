@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
 import { AlertTriangle, Loader2, X } from "lucide-react";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { SpendingWarning } from "./SpendingWarning";
 import { useNetwork } from "@/context/NetworkContext";
 import { createApiClient } from "@/lib/api/client";
 import { fmtN } from "@/lib/format";
@@ -153,6 +154,7 @@ export function CreateTxDialog({ plan, recipient, amount, query, scriptType, inf
         <div className="px-5 sm:px-7 py-5 space-y-5 text-sm pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           {step === "review" ? (
             <>
+              <SpendingWarning network={network} />
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5">
                 <Row label={t("wallet.psbt.to", { defaultValue: "To" })}><span className="font-mono text-[13px] break-all selectable" data-testid="create-tx-recipient">{recipient}</span></Row>
                 <Row label={t("wallet.psbt.amount", { defaultValue: "Amount" })}><span className="num">{fmtN(amount)} {sats}</span></Row>

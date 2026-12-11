@@ -154,7 +154,10 @@ export async function idbPut(
   key: string,
   value: unknown,
   ttlMs?: number,
+  /** Asked again right before the write: true drops it (the wallet lock turned on meanwhile) */
+  skip?: () => boolean,
 ): Promise<void> {
+  if (skip?.()) return;
   const now = Date.now();
   const entry: CacheEntry = {
     key,
@@ -163,13 +166,15 @@ export async function idbPut(
     expiresAt: ttlMs ? now + ttlMs : 0,
   };
 
+  // Inside the transaction callback: the last moment before the write
+  const put = (store: IDBObjectStore) => (skip?.() ? store.count() : store.put(entry)) as IDBRequest<unknown>;
   if (IS_NATIVE) {
     await nativeStore.write(NATIVE_NS, [[key, JSON.stringify(entry)]]).catch(() => fallbackPut(key, value, ttlMs));
     if (Math.random() < 0.05) await nativeStore.evict(NATIVE_NS, MAX_ENTRIES).catch(() => {});
     return;
   }
   try {
-    await withStore("readwrite", (store) => store.put(entry));
+    await withStore("readwrite", put);
     // Check count periodically (not every write - count is async)
     if (Math.random() < 0.05) {
       const count = await idbCount();
@@ -182,7 +187,7 @@ export async function idbPut(
       // Evict 50% and retry once
       try {
         await idbEvict(Math.ceil(MAX_ENTRIES * 0.5));
-        await withStore("readwrite", (store) => store.put(entry));
+        await withStore("readwrite", put);
       } catch {
         fallbackPut(key, value, ttlMs);
       }

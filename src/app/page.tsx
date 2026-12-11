@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { useScanner } from "@/hooks/useScanner";
-import { matchesInput, type Bookmark } from "@/hooks/useBookmarks";
+import { useWalletLock, walletBookmarkName } from "@/hooks/walletVault";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { XpubPrivacyWarning } from "@/components/wallet/XpubPrivacyWarning";
 import { UnlockWalletsPrompt } from "@/components/history/UnlockWalletsPrompt";
@@ -14,6 +14,8 @@ import { scanActivity } from "@/lib/updates";
 import { ScanScreen } from "@/components/scan/ScanScreen";
 import { ErrorScreen } from "@/components/flows/ErrorScreen";
 import { WalletLoading } from "@/components/flows/WalletLoading";
+import { ConnectWalletSheet } from "@/components/connect/ConnectWalletSheet";
+import { openConnect } from "@/lib/hash-nav";
 // Result views pull the report UI and its engine helpers: loaded after first paint, not with the route
 const loadResults = () => import("@/components/results/Results");
 const loadDestination = () => import("@/components/flows/DestinationResult");
@@ -35,8 +37,10 @@ export default function ScannerPage() {
     analysis, wallet, walletActive, recent, bookmarks: bm, inputRef, pendingHash, pendingXpub,
     xpubAddressCount, apiEndpoint, isThirdPartyApi, isLocalApi, ariaStatus,
     handleSubmit, handleBack, handleBroadcastSuccess, handleXpubConfirm, handleXpubCancel,
-    pendingLocked, handleLockedUnlocked, handleLockedCancel,
+    pendingLocked, sessionWalletGone, handleLockedUnlocked, handleLockedCancel, connect, closeConnect, finishConnect, cancelConnectScan, startWalletScan,
   } = useScanner();
+  // Re-render on unlock: a locked bookmark's name (the xpub warning) is on its vault entry
+  useWalletLock();
   const {
     phase, query, inputType, steps, result, txData, addressData,
     txBreakdown, addressTxs, addressUtxos, preSendResult, error,
@@ -83,6 +87,17 @@ export default function ScannerPage() {
         Each view still animates in. Keys stay for React identity.
       */}
       <>
+        {/* A #xpub= placeholder whose key this device does not keep (a session-only wallet after a reload, a copied link) */}
+        {phase === "idle" && !walletActive && sessionWalletGone && (
+          <div key="session-gone" role="status" data-testid="session-wallet-gone"
+            className="mx-auto mt-6 w-full max-w-xl px-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
+            <p>{t("connect.sessionGone", { defaultValue: "This wallet's key is not kept on this device. Connect it again to see it." })}</p>
+            <button type="button" onClick={() => openConnect()}
+              className="min-h-11 px-4 rounded-lg bg-bitcoin hover:bg-bitcoin-hover text-black font-semibold transition-colors cursor-pointer">
+              {t("connect.cta", { defaultValue: "Connect a wallet" })}
+            </button>
+          </div>
+        )}
         {phase === "idle" && !pendingHash && !walletActive && (
           <HomeView
             key="hero"
@@ -214,6 +229,24 @@ export default function ScannerPage() {
         </div>
       )}
 
+      {/* Keyed by device: the sheet reads it once, so #connect=a -> #connect=b remounts it.
+          It stays open through the scan (startWalletScan's own hash write is skipped by the routing);
+          its end closes it with finishConnect, which keeps that hash. A dismissal stops a running scan
+          (wallet.reset, nothing written), then onClose restores the hash it was opened over. Cancel stops it
+          too and puts #connect=<device> back (cancelConnectScan); the sheet returns to step 5. */}
+      {connect && (
+        <ConnectWalletSheet
+          key={`connect:${connect.deviceId ?? ""}`}
+          initialDevice={connect.deviceId}
+          onClose={closeConnect}
+          onFinish={finishConnect}
+          onCancelScan={wallet.reset}
+          onCancelSync={cancelConnectScan}
+          onStartScan={startWalletScan}
+          wallet={wallet}
+        />
+      )}
+
       {pendingXpub && (
         <XpubPrivacyWarning
           addressCount={xpubAddressCount}
@@ -225,10 +258,4 @@ export default function ScannerPage() {
       )}
     </div>
   );
-}
-
-/** The name ("" when unnamed) of the wallet bookmark for `input`, or undefined when it is not bookmarked. */
-function walletBookmarkName(bookmarks: Bookmark[], input: string): string | undefined {
-  const b = bookmarks.find((x) => x.type === "wallet" && matchesInput(x, input));
-  return b && (b.label ?? "");
 }

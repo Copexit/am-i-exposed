@@ -9,21 +9,23 @@ const QrScanner = lazy(() => import("./QrScanner").then((m) => ({ default: m.QrS
 
 const ICON_BUTTON = "inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-muted hover:text-foreground transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none";
 
-function useFileReader(onPayload: (text: string) => void, onError: (m: string) => void) {
+/** Reads a dropped or picked file: its text, or why it was refused. */
+export async function readFileTo(file: File | undefined, onPayload: (text: string) => void, onRefused: (reason: InputFileError["reason"]) => void): Promise<void> {
+  if (!file) return;
+  try {
+    onPayload(await readInputFile(file));
+  } catch (err) {
+    onRefused(err instanceof InputFileError ? err.reason : "unreadable");
+  }
+}
+
+export function useFileReader(onPayload: (text: string) => void, onError: (m: string) => void) {
   const { t } = useTranslation();
-  return useCallback(async (file: File | undefined) => {
-    if (!file) return;
-    try {
-      onPayload(await readInputFile(file));
-    } catch (err) {
-      const reason = err instanceof InputFileError ? err.reason : "unreadable";
-      onError(reason === "too-large"
-        ? t("input.errorFileTooLarge", { defaultValue: "That file is larger than 2 MB." })
-        : reason === "multisig"
-          ? t("qr.multisig", { defaultValue: "Multisig wallet exports are not supported yet." })
-          : t("input.errorFileUnreadable", { defaultValue: "That file could not be read." }));
-    }
-  }, [onPayload, onError, t]);
+  return useCallback((file: File | undefined) => readFileTo(file, onPayload, (reason) => onError(reason === "too-large"
+    ? t("input.errorFileTooLarge", { defaultValue: "That file is larger than 2 MB." })
+    : reason === "multisig"
+      ? t("qr.multisig", { defaultValue: "Multisig wallet exports are not supported yet." })
+      : t("input.errorFileUnreadable", { defaultValue: "That file could not be read." }))), [onPayload, onError, t]);
 }
 
 /** Drag-and-drop on any wrapper element. */

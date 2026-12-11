@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import "fake-indexeddb/auto";
-import { _resetForTest } from "../idb-cache";
+import { _resetForTest, idbCount } from "../idb-cache";
+
+const lock = vi.hoisted(() => ({ on: false }));
+vi.mock("@/lib/backup/wallet-vault", () => ({ isLockOn: () => lock.on }));
 import {
   buildResultCacheKey,
   getCachedResult,
@@ -70,6 +73,25 @@ beforeEach(async () => {
 });
 
 describe("analysis-cache", () => {
+  describe("wallet lock on", () => {
+    it("putCachedResult writes nothing", async () => {
+      lock.on = true;
+      try {
+        await putCachedResult("mainnet", "abc123", defaultSettings, makeMinimalState());
+        expect(await idbCount()).toBe(0);
+      } finally { lock.on = false; }
+    });
+
+    it("getCachedResult returns nothing, even for a result stored before the lock", async () => {
+      await putCachedResult("mainnet", "abc123", defaultSettings, makeMinimalState());
+      expect(await getCachedResult("mainnet", "abc123", defaultSettings)).toBeDefined();
+      lock.on = true;
+      try {
+        expect(await getCachedResult("mainnet", "abc123", defaultSettings)).toBeUndefined();
+      } finally { lock.on = false; }
+    });
+  });
+
   describe("buildResultCacheKey", () => {
     it("produces correct format with all settings embedded", () => {
       const key = buildResultCacheKey("mainnet", "abc123", defaultSettings);

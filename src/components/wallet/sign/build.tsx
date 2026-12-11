@@ -3,15 +3,19 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createApiClient } from "@/lib/api/client";
-import { bookmarkFingerprint, setBookmarkFingerprint } from "@/hooks/useBookmarks";
-import { forgetFingerprint, keepInSessionIfLocked, storedFingerprint, storeFingerprint } from "@/lib/wallet/fingerprint-memory";
+import { bookmarkAccountPath, bookmarkFingerprint, setBookmarkAccountPath, setBookmarkFingerprint } from "@/hooks/useBookmarks";
+import { forgetFingerprint, keepInSessionIfLocked, primeAccountPath, sessionAccountPath, storedFingerprint, storeFingerprint } from "@/lib/wallet/fingerprint-memory";
+import { updateVaultEntry } from "@/hooks/walletVault";
+import { isLockOn, placeholderFor } from "@/lib/backup/wallet-vault";
+import { setSigner, type SignerDevice } from "@/lib/payjoin/signer";
+import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import type { NetworkConfig } from "@/lib/bitcoin/networks";
 import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import type { CoinSelectionPlan } from "@/lib/analysis/coin-selection";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import {
   antiSnipingLockTime, buildPsbt, CHANGE_GAP, changeAddress, freshCoins, isFingerprint, nextChangeIndex, parsePath,
-  PsbtBuildError, reservedChange, StaleCoinsError, type WalletKey,
+  PsbtBuildError, reservedChange, StaleCoinsError, walletId, walletKey, type WalletKey,
 } from "@/lib/wallet/psbt-builder";
 import type { Built } from "./SignStep";
 import { HwError, hwFingerprint, hwList, hwXpub, sameXpub } from "@/lib/hw";
@@ -77,18 +81,47 @@ export const ERR_EN: Record<PsbtBuildError["reason"], string> = {
 };
 
 /**
- * A bare xpub's master fingerprint, remembered per wallet: in memory only while the
- * wallet lock is on; else on its wallet bookmark when one exists, otherwise in the
- * hashed fallback entry (src/lib/wallet/fingerprint-memory.ts). `query` is the wallet as scanned.
+ * A bare xpub's master fingerprint, remembered per wallet: while the wallet lock is on,
+ * in session memory and on the wallet's vault entry (a locked bookmark); else on its
+ * wallet bookmark when one exists, otherwise in the hashed fallback entry
+ * (src/lib/wallet/fingerprint-memory.ts). `query` is the wallet as scanned.
  */
 export function rememberedFingerprint(query: string): string | null {
   return bookmarkFingerprint(query) ?? storedFingerprint(query);
 }
 
 export function rememberFingerprint(query: string, fingerprint: string): void {
-  if (keepInSessionIfLocked(query, fingerprint)) return;
+  if (keepInSessionIfLocked(query, fingerprint)) {
+    void updateVaultEntry(placeholderFor(query), { fingerprint });
+    return;
+  }
   if (setBookmarkFingerprint(query, fingerprint)) return forgetFingerprint(query);
   storeFingerprint(query, fingerprint);
+}
+
+/**
+ * The account path confirmed at import for a key without origin, as the fingerprint is kept:
+ * session memory and the vault entry while the lock is on, else the wallet bookmark (memory
+ * only without one). `session` keeps it in memory only.
+ */
+export function rememberAccountPath(query: string, path: string, session = false): void {
+  if (session) return primeAccountPath(query, path);
+  if (isLockOn()) {
+    primeAccountPath(query, path);
+    void updateVaultEntry(placeholderFor(query), { accountPath: path });
+    return;
+  }
+  if (!setBookmarkAccountPath(query, path)) primeAccountPath(query, path);
+}
+
+export function rememberedAccountPath(query: string): string | null {
+  return bookmarkAccountPath(query) ?? sessionAccountPath(query);
+}
+
+/** Which device signs for a wallet: as setSigner, plus the wallet's vault entry while the lock is on. */
+export function rememberSigner(query: string, scriptType: ScriptType, d: SignerDevice): void {
+  setSigner(walletId(walletKey(query, scriptType)), d);
+  if (isLockOn()) void updateVaultEntry(placeholderFor(query), { signer: d });
 }
 
 /**
@@ -99,13 +132,15 @@ export function useKeyOrigin(key: WalletKey | null, query?: string) {
   const [remembered] = useState(() => (key && !key.fingerprint && query ? rememberedFingerprint(query) : null));
   const knownFp = key?.fingerprint ?? remembered;
   const [fingerprint, setFp] = useState(knownFp ?? "");
-  const [accountPath, setAccountPath] = useState(key?.accountPath ?? "");
+  /** A guessed path corrected at import (Connect a wallet) replaces the guess */
+  const [rememberedPath] = useState(() => (key && (key.accountPathGuessed || !key.accountPath) && query ? rememberedAccountPath(query) : null));
+  const [accountPath, setAccountPath] = useState(rememberedPath ?? key?.accountPath ?? "");
   /** A known fingerprint (import or remembered) shows read-only until Edit */
   const [editFp, setEditFp] = useState(false);
   const fpOk = isFingerprint(fingerprint);
   const pathOk = (() => { const p = parsePath(accountPath); return key !== null && p !== null && p.length === key.hdKey.depth; })();
   /** The path field shows when the path was guessed, is missing, or does not fit the key */
-  const [askPath] = useState(() => !!key && (!key.fingerprint || key.accountPathGuessed || !key.accountPath || !pathOk));
+  const [askPath] = useState(() => !!key && (!pathOk || (!rememberedPath && (!key.fingerprint || key.accountPathGuessed || !key.accountPath))));
   return {
     fingerprint, setFingerprint: setFp, accountPath, setAccountPath, fpOk, pathOk, askPath,
     askFp: !!key && (!knownFp || editFp), knownFp, editFingerprint: () => setEditFp(true),

@@ -23,6 +23,9 @@ export function pickSystem(hash: string, ua: string): InstallSystem {
   return os === "ios" ? "umbrel" : os;
 }
 
+/** The download page, linked where a feature needs the desktop app. */
+export const APP_INSTALL_PATH = "/install/";
+
 export const REPO_URL = "https://github.com/Copexit/am-i-exposed";
 
 export interface ReleaseAsset {
