@@ -7,6 +7,8 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ## [Unreleased]
 
+## [0.46.1] - 2026-12-11
+
 ### Added
 
 - **Payjoin send polish.** The review screen shows the highest fee the payment can reach and that the recipient may add one of their own coins; a "What is Payjoin?" panel explains the flow in the dialog; a confirming Payjoin notes that only the original coins can replace it.
@@ -17,6 +19,14 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 - **Tagline and title.** The landing tagline adds "Now a watch-only wallet too." and the site title becomes "am-i.exposed - Bitcoin Privacy Scanner and Watch-only Wallet". The About card "Wallet Audit" is now "Watch-only Wallet", and the glossary adds xpub, PSBT, Output Descriptor and Master Fingerprint.
 - **FAQ structured data matches the page.** The FAQPage JSON-LD is built from the same strings the page shows, so its answers can no longer drift.
 - **Spanish says "billetera" throughout** (no more mixed "cartera" and "monedero").
+
+### Fixed
+
+- **Camera in the Linux desktop app.** The AppImage and the .deb now get camera access (the microphone is always refused), the AppImage bundles the GStreamer plugins it needs, and the .deb depends on gstreamer1.0-plugins-good. If a camera never starts, the scanner offers photo and paste after 10 s instead of waiting forever.
+- **Scanner resolutions.** 4K is gone (a saved 4K choice becomes 1080p); in the desktop app, when the camera does not report what it supports, only 480p and 720p are offered.
+- **USB signing result in view.** After signing on the device the result and "Analyze and broadcast" scroll into view, and the device controls come back after a manual check.
+- **No "path m" warning on Trezor.** The master fingerprint is read from the account path instead of exporting the root key (older firmware still falls back to m).
+- **Reuse check.** A reused recipient reads as a neutral note in the check line; the warning card below it stays.
 
 ## [0.46.0] - 2026-12-10
 
