@@ -14,6 +14,8 @@ import { nextReceiveAddress, receiveAddressOnNetwork } from "@/lib/payjoin/recei
 import { PAYJOIN_USED_KEY, storage } from "@/lib/platform";
 import { copyToClipboard } from "@/lib/clipboard";
 import { SATS_PER_BTC } from "@/lib/constants";
+import { HW_AVAILABLE } from "@/lib/hw";
+import { VerifyOnDevice } from "./VerifyOnDevice";
 
 const MAX_SATS = 21_000_000 * SATS_PER_BTC;
 const FIELD = "w-full h-11 bg-surface-inset border border-card-border rounded-lg px-3 text-sm text-foreground num placeholder:text-faint focus:border-bitcoin/50 focus-visible:outline-none transition-colors";
@@ -63,11 +65,13 @@ export interface ReceiveScreenProps {
   initialAmount?: number;
   /** The Payjoin option (Connect wallet leaves it out); `hidePlain(true)` while it shows its own request in place of the plain QR */
   /** `addressIndex`: the new address's external index (absent for a session's fixed address) */
+  /** The wallet's master fingerprint and account path (desktop app): with both, a new address can be verified on a USB device */
+  deviceOrigin?: { fingerprint: string; accountPath: string };
   payjoinSlot?: (p: { address: string; addressIndex?: number; amount?: number; label?: string; hidePlain: (hidden: boolean) => void }) => ReactNode;
 }
 
 /** The shared minimal Receive screen: a fresh external address, its QR and payment request, an optional amount and local label. */
-export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, onLabel, address: fixed, initialAmount, payjoinSlot }: ReceiveScreenProps) {
+export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, onLabel, address: fixed, initialAmount, deviceOrigin, payjoinSlot }: ReceiveScreenProps) {
   const { t } = useTranslation();
   const id = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -186,6 +190,10 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
                   </button>
                 </div>
               </div>
+              {HW_AVAILABLE && deviceOrigin && addressIndex !== undefined && (
+                <VerifyOnDevice address={address} addressIndex={addressIndex} accountPath={deviceOrigin.accountPath} fingerprint={deviceOrigin.fingerprint}
+                  scriptType={walletKey.scriptType} network={network} />
+              )}
               <div className="space-y-1.5">
                 <label htmlFor={`${id}-amount`} className="block text-[13px] text-muted">{t("wallet.receive.amount", { defaultValue: "Amount (sats, optional)" })}</label>
                 <input id={`${id}-amount`} data-testid="receive-amount" type="text" inputMode="numeric" autoComplete="off"

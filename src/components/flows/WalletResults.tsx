@@ -27,9 +27,11 @@ import { WalletLabelsContext } from "@/components/wallet/WalletLabels";
 import { matchLabels } from "@/lib/wallet/labels";
 import type { Bip329Record } from "@/lib/wallet/bip329";
 import type { ScanOptions } from "@/lib/analysis/detect-input";
-import { walletId, walletKey } from "@/lib/wallet/psbt-builder";
+import { parsePath, walletId, walletKey } from "@/lib/wallet/psbt-builder";
 import { receiveOpenRequest, registerReceiveWallet, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
-import { rememberedFingerprint } from "@/hooks/useBookmarks";
+import { bookmarkAccountPath, rememberedFingerprint } from "@/hooks/useBookmarks";
+import { sessionAccountPath } from "@/lib/wallet/fingerprint-memory";
+import { HW_AVAILABLE } from "@/lib/hw";
 import { receiveWalletRefresh } from "@/lib/payjoin/receive/wallet-refresh";
 
 const ReceiveScreen = lazy(() => import("@/components/wallet/receive/ReceiveScreen").then(m => ({ default: m.ReceiveScreen })));
@@ -118,6 +120,14 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   /** The Receive screen: a new address, or a receive session's (opened from the Payjoin pill) */
   const [receiving, setReceiving] = useState<false | { address?: string; amount?: number }>(false);
   const receiveId = receiveKey ? walletId(receiveKey) : null;
+  /** Verify on device (desktop app): the fingerprint and account path as Create transaction finds them (useKeyOrigin); none when either is unknown */
+  const receiveOrigin = useMemo(() => {
+    if (!HW_AVAILABLE || !receiving || !receiveKey) return undefined;
+    const fingerprint = receiveKey.fingerprint ?? rememberedFingerprint(spend.query);
+    const corrected = receiveKey.accountPathGuessed || !receiveKey.accountPath ? bookmarkAccountPath(spend.query) ?? sessionAccountPath(spend.query) : null;
+    const accountPath = corrected ?? receiveKey.accountPath;
+    return fingerprint && accountPath && parsePath(accountPath)?.length === receiveKey.hdKey.depth ? { fingerprint, accountPath } : undefined;
+  }, [receiving, receiveKey, spend.query]);
   // Receive sessions of this wallet refresh through the view while it is loaded (fresh coins, key, frozen coins)
   const viewData = useRef({ infos: addressInfos, labels: labelRecords });
   useEffect(() => { viewData.current = { infos: addressInfos, labels: labelRecords }; }, [addressInfos, labelRecords]);
@@ -209,7 +219,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
       {receiving && receiveKey && receiveId && (
         <Suspense fallback={null}>
           <ReceiveScreen key={receiving.address ?? "new"} walletId={receiveId} network={network} walletKey={receiveKey} infos={addressInfos}
-            address={receiving.address} initialAmount={receiving.amount} onLabel={labelAddress} onClose={() => setReceiving(false)}
+            address={receiving.address} initialAmount={receiving.amount} deviceOrigin={receiveOrigin} onLabel={labelAddress} onClose={() => setReceiving(false)}
             payjoinSlot={PAYJOIN_RECEIVE_TYPES.includes(receiveKey.scriptType) ? ({ address, addressIndex, amount, hidePlain }) => (
               <Suspense fallback={null}>
                 <ReceivePayjoin walletId={receiveId} network={network} address={address} addressIndex={addressIndex} amount={amount} hidePlain={hidePlain} />
