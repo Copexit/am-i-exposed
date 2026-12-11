@@ -3548,7 +3548,7 @@
   "wallet.coinSel.reuseCheck": "Comprobar si esta dirección ya se usó",
   "wallet.coinSel.reuseLoading": "Consultando a {{host}}...",
   "wallet.coinSel.reuseUnused": "{{host}} no muestra transacciones anteriores para esta dirección.",
-  "wallet.coinSel.reuseUsed": "{{host}} muestra transacciones anteriores para esta dirección.",
+  "wallet.coinSel.reuseUsed": "Comprobado en {{host}}: ya se ha usado.",
   "wallet.coinSel.reuseError": "La comprobación ha fallado. Inténtalo más tarde.",
   "wallet.coinSel.alert.reused-history.title": "Evita enviar a una dirección reutilizada",
   "wallet.coinSel.alert.reused-history.body": "Esta dirección ya aparece en el historial de esta billetera (pagos desde ella: {{sent}}, pagos a ella: {{paid}}). Volver a pagarle vincula este pago con esos para cualquiera que vigile la dirección. Pide al destinatario una dirección nueva. Gastar las monedas que te envió sigue siendo la mejor opción; solo la dirección debe ser nueva.",

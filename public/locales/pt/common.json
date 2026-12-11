@@ -3548,7 +3548,7 @@
   "wallet.coinSel.reuseCheck": "Verificar se este endereço já foi usado",
   "wallet.coinSel.reuseLoading": "Consultando {{host}}...",
   "wallet.coinSel.reuseUnused": "{{host}} não mostra transações anteriores para este endereço.",
-  "wallet.coinSel.reuseUsed": "{{host}} mostra transações anteriores para este endereço.",
+  "wallet.coinSel.reuseUsed": "Verificado em {{host}}: já foi usado.",
   "wallet.coinSel.reuseError": "A verificação falhou. Tente novamente mais tarde.",
   "wallet.coinSel.alert.reused-history.title": "Evite enviar para um endereço reutilizado",
   "wallet.coinSel.alert.reused-history.body": "Este endereço já aparece no histórico desta carteira (pagamentos dele: {{sent}}, pagamentos para ele: {{paid}}). Pagá-lo de novo liga este pagamento a esses para quem observa o endereço. Peça ao destinatário um endereço novo. Gastar as moedas que ele enviou para você continua sendo a melhor escolha; só o endereço deve ser novo.",

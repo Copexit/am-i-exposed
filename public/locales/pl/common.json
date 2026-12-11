@@ -3764,7 +3764,7 @@
   "wallet.coinSel.reuseCheck": "Sprawdź, czy ten adres był już używany",
   "wallet.coinSel.reuseLoading": "Pytanie {{host}}...",
   "wallet.coinSel.reuseUnused": "{{host}} nie pokazuje wcześniejszych transakcji dla tego adresu.",
-  "wallet.coinSel.reuseUsed": "{{host}} pokazuje wcześniejsze transakcje dla tego adresu.",
+  "wallet.coinSel.reuseUsed": "Sprawdzono na {{host}}: już używany.",
   "wallet.coinSel.reuseError": "Sprawdzenie nie powiodło się. Spróbuj później.",
   "wallet.coinSel.alert.reused-history.title": "Unikaj wysyłania na ponownie użyty adres",
   "wallet.coinSel.alert.reused-history.body": "Ten adres jest już w historii tego portfela (płatności z niego: {{sent}}, płatności na niego: {{paid}}). Kolejna płatność wiąże tę płatność z tamtymi dla każdego, kto obserwuje adres. Poproś odbiorcę o nowy adres. Wydanie monet, które Ci wysłał, nadal jest najlepszym wyborem; nowy powinien być tylko adres.",

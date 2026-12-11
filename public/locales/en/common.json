@@ -3546,7 +3546,7 @@
   "wallet.coinSel.reuseCheck": "Check if this address was used before",
   "wallet.coinSel.reuseLoading": "Asking {{host}}...",
   "wallet.coinSel.reuseUnused": "No earlier transactions for this address on {{host}}.",
-  "wallet.coinSel.reuseUsed": "{{host}} shows earlier transactions for this address.",
+  "wallet.coinSel.reuseUsed": "Checked on {{host}}: already used.",
   "wallet.coinSel.reuseError": "The check failed. Try again later.",
   "wallet.coinSel.alert.reused-history.title": "Avoid sending to a reused address",
   "wallet.coinSel.alert.reused-history.body": "This address already appears in this wallet's history (payments from it: {{sent}}, payments to it: {{paid}}). Paying it again ties this payment to those for anyone watching the address. Ask the recipient for a new address. Spending the coins it sent you is still the best choice; only the address should be new.",
