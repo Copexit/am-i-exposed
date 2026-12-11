@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { FAQ_ITEMS, FAQ_DEFAULTS, faqEntries } from "@/data/faq";
 
 const load = (l: string): Record<string, string> =>
   JSON.parse(readFileSync(join(process.cwd(), "public/locales", l, "common.json"), "utf8"));
@@ -41,6 +42,23 @@ describe("copy claims (broadcast is opt-in)", () => {
     expect(t["faq.a_data"]).not.toBe(en["faq.a_data"]);
     expect(t["faq.a_data"]).toMatch(/mempool\.space/);
     expect(t["scan.sourcePsbt"]).not.toBe(en["scan.sourcePsbt"]);
+  });
+
+  it("the FAQ JSON-LD is the en text of every FAQ item, with no banned claim", () => {
+    const entries = faqEntries(en);
+    expect(entries).toHaveLength(FAQ_ITEMS.length);
+    for (const item of FAQ_ITEMS) {
+      expect(en[item.qKey], item.qKey).toBeTruthy();
+      expect(en[item.aKey], item.aKey).toBeTruthy();
+    }
+    const text = entries.map((e) => `${e.q} ${e.a}`).join("\n");
+    expect(text).not.toMatch(/no data is sent to any server/i);
+    expect(text).not.toMatch(/\u2014/);
+  });
+
+  it("FAQ defaults match the en locale, so the page never falls back to stale text", () => {
+    const stale = FAQ_ITEMS.flatMap((i) => [i.qKey, i.aKey]).filter((k) => FAQ_DEFAULTS[k] !== en[k]);
+    expect(stale).toEqual([]);
   });
 });
 

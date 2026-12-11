@@ -403,16 +403,13 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
             </p>
           )}
           <PayjoinBanner state={pj} />
-          {reuseState && reuseState !== "used" && (
+          {/* "used" stays neutral: the reused-address alert below carries the warning */}
+          {reuseState && (
             <p role="status" data-testid="reuse-result" className={`text-[13px] ${reuseState === "error" ? "text-severity-high" : "text-muted"}`}>
               {reuseState === "loading" ? t("wallet.coinSel.reuseLoading", { host, defaultValue: "Asking {{host}}..." })
                 : reuseState === "unused" ? t("wallet.coinSel.reuseUnused", { host, defaultValue: "No earlier transactions for this address on {{host}}." })
+                : reuseState === "used" ? t("wallet.coinSel.reuseUsed", { host, defaultValue: "Checked on {{host}}: already used." })
                 : t("wallet.coinSel.reuseError", { defaultValue: "The check failed. Try again later." })}
-            </p>
-          )}
-          {reuseState === "used" && (
-            <p role="status" data-testid="reuse-result" className="text-[13px] text-severity-critical">
-              {t("wallet.coinSel.reuseUsed", { host, defaultValue: "{{host}} shows earlier transactions for this address." })}
             </p>
           )}
         </div>

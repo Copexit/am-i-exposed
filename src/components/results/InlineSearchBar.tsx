@@ -77,7 +77,7 @@ export function InlineSearchBar({ onScan, initialValue }: { onScan: (input: stri
             transition-all duration-150"
         />
         <div data-testid="input-actions" className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
-          <InputExtras onPayload={submitValue} onError={setError} />
+          <InputExtras wallet onPayload={submitValue} onError={setError} />
         <button
           type="submit"
           disabled={!value.trim()}

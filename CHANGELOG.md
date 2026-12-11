@@ -12,6 +12,27 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 - **Receive screen.** A loaded single-signature wallet gets a Receive button: the next unused address that was not handed out before, its QR code, an optional amount and a local label saved with the wallet's labels (never part of the payment request). On the website, the desktop apps and Android.
 - **Payjoin receiving (Experimental, on the website and in the desktop and Android apps, on Android only while the app is open; try it on testnet4 or signet first).** Turn on Payjoin on the Receive screen to hand out a Payjoin (BIP77 v2) request: when the sender's wallet supports it, one coin from this wallet joins the payment, so the amounts on chain no longer show what was paid. The sender's payment is checked on this device, a confirmed coin is chosen, and your signing device signs within 15 minutes (USB in the desktop app, QR code or file); the receiver's share of the fee is capped. The wallet must stay open while the payment is checked and signed; once the sender's payment passed the checks, whenever the Payjoin cannot happen (no answer, window over, no coin can join, a refused proposal), it is broadcast through your backend, so the payment still arrives. If the wallet is not open for the checks, nothing is broadcast from this device and the sender's wallet is left to broadcast its normal payment; the header pill then says the wallet must be opened, with the time left to sign. Messages go through payjoin.org/mailroom servers and a relay run by another operator; the server keys may be refreshed from GitHub (raw.githubusercontent.com) when a request starts, and never at start-up. A sender coin is answered only once: a retry with the same coins on a new request is received as a normal payment. Trezor and BitBox02 cannot sign a Payjoin; a compatibility copy helps devices that refuse inputs from another wallet. The request, its session and the reserved coin survive restarts; up to 5 open requests per wallet, each valid for 24 hours. On the website the engine runs in the browser (WASM in a worker), keys come from the GitHub copy or the bundled file, the session key is stored unencrypted in the browser until the request ends (it works for at most 24 hours), and on mainnet the experimental warning is confirmed on every turn-on.
 
+## [0.46.1] - 2026-12-11
+
+### Added
+
+- **Payjoin send polish.** The review screen shows the highest fee the payment can reach and that the recipient may add one of their own coins; a "What is Payjoin?" panel explains the flow in the dialog; a confirming Payjoin notes that only the original coins can replace it.
+
+### Changed
+
+- **The watch-only wallet is named where people meet am-i.exposed.** The scan field placeholders name xpub (and descriptor), the file and QR buttons say they take wallet exports, How it works says an xpub or hardware wallet export opens as a watch-only wallet, four new FAQ entries (what it does, what leaves the device, which hardware wallets work, spending safety on the hosted site vs the apps and self-hosting), a Watch-only Wallet glossary entry, metadata and JSON-LD that say "Bitcoin privacy scanner and watch-only wallet", and a README section listing what the wallet does today.
+- **Tagline and title.** The landing tagline adds "Now a watch-only wallet too." and the site title becomes "am-i.exposed - Bitcoin Privacy Scanner and Watch-only Wallet". The About card "Wallet Audit" is now "Watch-only Wallet", and the glossary adds xpub, PSBT, Output Descriptor and Master Fingerprint.
+- **FAQ structured data matches the page.** The FAQPage JSON-LD is built from the same strings the page shows, so its answers can no longer drift.
+- **Spanish says "billetera" throughout** (no more mixed "cartera" and "monedero").
+
+### Fixed
+
+- **Camera in the Linux desktop app.** The AppImage and the .deb now get camera access (the microphone is always refused), the AppImage bundles the GStreamer plugins it needs, and the .deb depends on gstreamer1.0-plugins-good. If a camera never starts, the scanner offers photo and paste after 10 s instead of waiting forever.
+- **Scanner resolutions.** 4K is gone (a saved 4K choice becomes 1080p); in the desktop app, when the camera does not report what it supports, only 480p and 720p are offered.
+- **USB signing result in view.** After signing on the device the result and "Analyze and broadcast" scroll into view, and the device controls come back after a manual check.
+- **No "path m" warning on Trezor.** The master fingerprint is read from the account path instead of exporting the root key (older firmware still falls back to m).
+- **Reuse check.** A reused recipient reads as a neutral note in the check line; the warning card below it stays.
+
 ## [0.46.0] - 2026-12-10
 
 ### Added

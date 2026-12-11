@@ -161,7 +161,7 @@ export function Home({
           </h1>
 
           <p className="mt-4 sm:mt-5 max-w-[30em] text-base sm:text-[19px] leading-relaxed text-muted text-balance">
-            {t("page.tagline", { defaultValue: "The Bitcoin privacy scanner you were afraid to run." })}
+            {t("page.tagline", { defaultValue: "The Bitcoin privacy scanner you were afraid to run. Now a watch-only wallet too." })}
           </p>
 
           <div
