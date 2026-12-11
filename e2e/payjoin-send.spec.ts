@@ -235,6 +235,8 @@ test("reload while waiting: the pill resumes the payment and it completes", asyn
 
   // The reload keeps no wallet key: the wallet's link opens it again
   await page.reload();
+  // The reloaded page has started (its notice: no key kept for the placeholder) before the link opens
+  await expect(page.getByTestId("session-wallet-gone")).toBeVisible({ timeout: 15_000 });
   await page.goto(`/#xpub=${encodeURIComponent(DESCRIPTOR)}`);
   await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
   await expect(pill(page)).toHaveAccessibleName("Payjoin in progress (1)", { timeout: 20_000 });
