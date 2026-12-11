@@ -23,7 +23,7 @@ export default defineConfig({
   },
   projects: [
     ...(web ? [{ name: "chromium", testIgnore: ["site-videos.spec.ts", "native/**", "smoke/**"], use: { browserName: "chromium" as const, baseURL: `http://localhost:${webPort}` } }] : []),
-    ...(native ? [{ name: "native", testDir: "e2e/native", use: { browserName: "chromium" as const, baseURL: "http://localhost:3335" } }] : []),
+    ...(native ? [{ name: "native", testDir: "e2e/native", use: { browserName: "chromium" as const, baseURL: "http://localhost:3335", trace: "retain-on-failure" as const } }] : []),
   ],
   webServer: [
     // No -s: single-page mode rewrites every path (even /graph/) to the root index.html
