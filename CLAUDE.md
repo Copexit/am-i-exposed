@@ -119,8 +119,8 @@ BIP77 v2 sending engine in Rust (`payjoin-send-rs/`, pinned rust-payjoin rev), c
 ### Publish New Umbrel Release
 
 1. Run `pnpm lint && pnpm test && pnpm build` - all must pass
-2. Bump `version` in `package.json` and `cli/package.json` (e.g. `0.35.5` -> `0.35.6`); rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` (the apps release fails without that section; see `SIGNING.md`)
-3. Commit: `chore: bump version to X.Y.Z`
+2. Bump `version` in `package.json` and `cli/package.json` (e.g. `0.35.5` -> `0.35.6`); rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` (the apps release fails without that section; see `SIGNING.md`); run `node scripts/update-ohttp-keys.mjs` to refresh the bundled Payjoin OHTTP keys in `src/lib/payjoin/ohttp-keys.json`
+3. Commit (including `src/lib/payjoin/ohttp-keys.json`): `chore: bump version to X.Y.Z`
 4. Tag: `git tag vX.Y.Z`
 5. Push: `git push origin main --tags` - triggers CI to build both Docker images
 6. Update `~/copexit-umbrel-app-store/copexit-am-i-exposed/`:

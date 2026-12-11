@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   loads: 0,
   mailboxUsed: (async () => false) as (hash: string) => Promise<boolean>,
   sessions: [] as { lock: PayjoinLock; screen: string }[],
+  receives: [] as { lock: Record<string, unknown>; screen: string }[],
   qrText: "",
   /** Size limit, lowered in the oversize test */
   limit: 5200,
@@ -45,7 +46,9 @@ vi.mock("@/lib/payjoin/psbt", async (orig) => {
 });
 vi.mock("@/hooks/usePayjoinSessions", async (orig) => ({
   ...(await orig<typeof import("@/hooks/usePayjoinSessions")>()),
-  usePayjoinSessions: (): Partial<PayjoinSessionsValue> => ({ sessions: h.sessions as PayjoinSessionsValue["sessions"], openCount: h.sessions.length, status: "ok" }),
+  usePayjoinSessions: (): Partial<PayjoinSessionsValue> => ({
+    sessions: h.sessions as PayjoinSessionsValue["sessions"], receives: h.receives as unknown as PayjoinSessionsValue["receives"], openCount: h.sessions.length, status: "ok",
+  }),
 }));
 vi.mock("../CreateTxDialog", () => ({ CreateTxDialog: () => <div data-testid="create-tx-dialog" /> }));
 vi.mock("@/components/QrScanner", () => ({
@@ -124,6 +127,7 @@ beforeEach(() => {
   h.loads = 0;
   h.mailboxUsed = async () => false;
   h.sessions = [];
+  h.receives = [];
   h.limit = 5200;
   setSigner(WID, "ledger");
 });
@@ -340,6 +344,21 @@ describe("Payjoin sessions and this wallet", () => {
     const shown = screen.getAllByTestId("plan-coins").flatMap(l => within(l).getAllByRole("listitem").map(li => li.textContent ?? ""));
     expect(shown.length).toBeGreaterThan(0);
     expect(shown.some(s => s.includes(UTXOS[0]!.utxo.txid.slice(0, 8)) && s.includes("200,000"))).toBe(false);
+  });
+
+  it("a coin a Payjoin receive reserved is absent from the plans, yet manual coin control may tick it", () => {
+    h.receives = [{ lock: { role: "receive", state: "sign", reservedOutpoint: op(UTXOS[0]!) }, screen: "sign" }];
+    const { field } = setup();
+    paste(field, RECIPIENT);
+    fireEvent.change(screen.getByLabelText("Amount (sats)"), { target: { value: "20000" } });
+    suggest();
+    const shown = screen.getAllByTestId("plan-coins").flatMap(l => within(l).getAllByRole("listitem").map(li => li.textContent ?? ""));
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.some(s => s.includes(UTXOS[0]!.utxo.txid.slice(0, 8)) && s.includes("200,000"))).toBe(false);
+    cleanup();
+    const { result } = renderHook(() => useCoinControl(TPUB, UTXOS));
+    act(() => result.current.toggle(op(UTXOS[0]!), true));
+    expect([...result.current.selected]).toEqual([op(UTXOS[0]!)]);
   });
 
   it("a locked coin cannot be ticked in manual coin control", () => {

@@ -17,6 +17,8 @@ import { LabelsHint, NoPrefixHint } from "./LabelsHint";
 import type { CoinControl } from "./useCoinControl";
 import { usePayjoinSessions } from "@/hooks/usePayjoinSessions";
 import { lockedOutpoints } from "@/lib/payjoin/plans";
+import { coinsLockedReceive } from "@/lib/payjoin/receive/machine";
+import { confirmDialog } from "@/lib/platform";
 
 /** Rows shown before "Show all". */
 const COLLAPSED_ROWS = 20;
@@ -45,9 +47,20 @@ export function WalletUtxoList({ addressInfos, onScan, accountPath, control, onC
   const tip = useChainTip();
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "amount", desc: true });
   const [showAll, setShowAll] = useState(false);
-  const { sessions } = usePayjoinSessions();
+  const { sessions, receives, stopReceive } = usePayjoinSessions();
   /** Coins of open Payjoin sessions, by outpoint (whatever wallet key or backend scanned them) */
   const locked = useMemo(() => lockedOutpoints(sessions), [sessions]);
+  /** Coins reserved by a receive session ("In Payjoin"): outpoint to session id */
+  const receiving = useMemo(() => new Map(receives.filter(r => coinsLockedReceive(r.lock)).map(r => [r.lock.reservedOutpoint!, r.lock.id])), [receives]);
+  const [stopFailed, setStopFailed] = useState<string | null>(null);
+  const stopReceiving = async (outpoint: string, id: string) => {
+    setStopFailed(null);
+    const ok = await confirmDialog(
+      t("wallet.payjoin.receive.stopConfirm", { defaultValue: "Stop this Payjoin? The sender's normal payment is broadcast now and this coin is free again." }),
+      t("wallet.payjoin.receive.stop", { defaultValue: "Stop Payjoin" }),
+    );
+    if (ok) await stopReceive(id).catch(() => setStopFailed(outpoint));
+  };
 
   // Row numbers (#n, also used by the hints) follow the amount order and stay with the coin when re-sorted.
   const { rows, allLinked } = useMemo(() => {
@@ -249,6 +262,26 @@ export function WalletUtxoList({ addressInfos, onScan, accountPath, control, onC
               </button>
             )}
             {inPayjoin && <HintChip hint={{ kind: "payjoin" }} />}
+            {receiving.has(outpoint) && (
+              <>
+                <span data-testid="utxo-in-payjoin" className="text-[11px] leading-none whitespace-nowrap border border-bitcoin/30 text-bitcoin rounded px-1.5 py-1">
+                  {t("wallet.payjoin.receive.inPayjoin", { defaultValue: "In Payjoin" })}
+                </span>
+                {/* A real 44 px box (negative margins keep the row compact): it never covers the neighbouring controls */}
+                <button type="button" data-testid="utxo-payjoin-stop" onClick={() => void stopReceiving(outpoint, receiving.get(outpoint)!)}
+                  aria-label={t("wallet.payjoin.receive.stopCoin", { n: r.n, defaultValue: "Stop the Payjoin of coin #{{n}}" })}
+                  className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] -my-3 px-1 text-[11px] text-bitcoin underline underline-offset-2 hover:text-bitcoin-hover cursor-pointer">
+                  {t("wallet.payjoin.receive.stopShort", { defaultValue: "Stop" })}
+                </button>
+                {/* Manual coin control may still spend it (spec section 5): said, not blocked */}
+                {checked && (
+                  <span role="note" data-testid="utxo-payjoin-spend-warning" className="basis-full text-[12px] text-severity-medium leading-relaxed">
+                    {t("wallet.payjoin.receive.spendEnds", { defaultValue: "Spending this coin ends the Payjoin. The sender's normal payment can still arrive." })}
+                  </span>
+                )}
+              </>
+            )}
+            {stopFailed === outpoint && <span role="alert" className="text-[11px] text-severity-high">{t("wallet.payjoin.actFailed", { defaultValue: "This change could not be saved on this device. Try again." })}</span>}
             {r.hints.map(h => <HintChip key={h.kind} hint={h} />)}
           </span>
           {(label || checksOf.has(outpoint)) && (

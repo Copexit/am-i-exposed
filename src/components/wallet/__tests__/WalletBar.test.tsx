@@ -81,9 +81,15 @@ describe("WalletBar", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("no Receive button", () => {
-    render(<WalletBar {...base} />);
-    expect(screen.queryByRole("button", { name: /Receive/ })).toBeNull();
+  it("Receive only for a wallet that can receive (single-sig), first among the actions", () => {
+    const { rerender } = render(<WalletBar {...base} />);
+    expect(screen.queryByRole("button", { name: "Receive" })).toBeNull();
+    const onReceive = vi.fn();
+    rerender(<WalletBar {...base} onReceive={onReceive} />);
+    const receive = screen.getByRole("button", { name: "Receive" });
+    expect(receive.nextElementSibling?.textContent).toBe("Send");
+    fireEvent.click(receive);
+    expect(onReceive).toHaveBeenCalledTimes(1);
   });
 
   it("publishes its height as --wallet-bar-h, and the scroll targets clear it", () => {

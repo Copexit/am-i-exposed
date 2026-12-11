@@ -61,3 +61,17 @@ describe("copy claims (broadcast is opt-in)", () => {
     expect(stale).toEqual([]);
   });
 });
+
+describe("Payjoin receive copy (wallet.payjoin.receive.*, every locale)", () => {
+  const RX = "wallet.payjoin.receive.";
+  it.each(["en", "es", "pt", "de", "fr", "pl"])("%s: no em dash, never \"proprietary\"; English without we/us/our; Spanish says billetera", (l) => {
+    const rx = Object.entries(load(l)).filter(([k]) => k.startsWith(RX));
+    expect(rx.length).toBeGreaterThan(70);
+    for (const [k, v] of rx) {
+      expect(v, `${l}/${k}`).not.toMatch(/—|&mdash;|\\u2014/);
+      expect(v, `${l}/${k}`).not.toMatch(/propriet|propiet/i);
+      if (l === "en") expect(v, `${l}/${k}`).not.toMatch(/\b(we|us|our)\b/i);
+      if (l === "es") expect(v, `${l}/${k}`).not.toMatch(/\b(monedero|cartera)\b/i);
+    }
+  });
+});

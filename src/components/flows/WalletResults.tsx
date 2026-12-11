@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight } from "lucide-react";
 import type { WalletAuditResult, WalletAddressInfo } from "@/lib/analysis/wallet-audit";
@@ -27,6 +27,18 @@ import { WalletLabelsContext } from "@/components/wallet/WalletLabels";
 import { matchLabels } from "@/lib/wallet/labels";
 import type { Bip329Record } from "@/lib/wallet/bip329";
 import type { ScanOptions } from "@/lib/analysis/detect-input";
+import { parsePath, walletId, walletKey } from "@/lib/wallet/psbt-builder";
+import { receiveOpenRequest, registerReceiveWallet, usePayjoinSessions } from "@/hooks/usePayjoinSessions";
+import { bookmarkAccountPath, rememberedFingerprint } from "@/hooks/useBookmarks";
+import { sessionAccountPath } from "@/lib/wallet/fingerprint-memory";
+import { HW_AVAILABLE } from "@/lib/hw";
+import { receiveWalletRefresh } from "@/lib/payjoin/receive/wallet-refresh";
+
+const ReceiveScreen = lazy(() => import("@/components/wallet/receive/ReceiveScreen").then(m => ({ default: m.ReceiveScreen })));
+const ReceivePayjoin = lazy(() => import("@/components/wallet/payjoin/receive/ReceivePayjoin").then(m => ({ default: m.ReceivePayjoin })));
+/** The script types Payjoin receive contributes a coin for (receive/coins.ts, not imported: Payjoin code loads lazily) */
+const PAYJOIN_RECEIVE_TYPES: readonly string[] = ["p2wpkh", "p2tr", "p2sh-p2wpkh"];
+const ReceiveBanners = lazy(() => import("@/components/wallet/payjoin/receive/ReceiveOutcome").then(m => ({ default: m.ReceiveBanners })));
 
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -91,7 +103,7 @@ const WRAP: Record<ScriptType, (k: string) => string> = {
 
 export function WalletResults({ descriptor, result, addressInfos, utxoTraces, onBack, onScan, durationMs, scriptTypeDetected, gapLimit, onRescanGap, labelRecords, onLabelsChange, saved, saveError, onFullRescan, onForget, query, snapshotKey }: WalletResultsProps) {
   const { t } = useTranslation();
-  const { network } = useNetwork();
+  const { network, config } = useNetwork();
   const [addressesOpen, setAddressesOpen] = useState(false);
   /** The wallet bar's Send / Labels, handed to the workspace (seq: a second press opens again) */
   const [openPanel, setOpenPanel] = useState<{ panel: "advisor" | "labels"; seq: number } | undefined>();
@@ -103,6 +115,46 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
     scriptType: descriptor.scriptType,
     onSigned: onScan,
   }), [query, descriptor.xpub, descriptor.scriptType, onScan]);
+  /** Single-sig wallets only (the same check as "Create transaction"): a multisig or unparsable input has no Receive */
+  const receiveKey = useMemo(() => { try { return walletKey(spend.query, spend.scriptType); } catch { return null; } }, [spend]);
+  /** The Receive screen: a new address, or a receive session's (opened from the Payjoin pill) */
+  const [receiving, setReceiving] = useState<false | { address?: string; amount?: number }>(false);
+  const receiveId = receiveKey ? walletId(receiveKey) : null;
+  /** Verify on device (desktop app): the fingerprint and account path as Create transaction finds them (useKeyOrigin); none when either is unknown */
+  const receiveOrigin = useMemo(() => {
+    if (!HW_AVAILABLE || !receiving || !receiveKey) return undefined;
+    const fingerprint = receiveKey.fingerprint ?? rememberedFingerprint(spend.query);
+    const corrected = receiveKey.accountPathGuessed || !receiveKey.accountPath ? bookmarkAccountPath(spend.query) ?? sessionAccountPath(spend.query) : null;
+    const accountPath = corrected ?? receiveKey.accountPath;
+    return fingerprint && accountPath && parsePath(accountPath)?.length === receiveKey.hdKey.depth ? { fingerprint, accountPath } : undefined;
+  }, [receiving, receiveKey, spend.query]);
+  // Receive sessions of this wallet refresh through the view while it is loaded (fresh coins, key, frozen coins)
+  const viewData = useRef({ infos: addressInfos, labels: labelRecords });
+  useEffect(() => { viewData.current = { infos: addressInfos, labels: labelRecords }; }, [addressInfos, labelRecords]);
+  useEffect(() => {
+    if (!receiveKey || !receiveId) return;
+    return registerReceiveWallet(receiveId, receiveWalletRefresh({
+      query: spend.query, scriptType: spend.scriptType, network, config, gapLimit: gapLimit ?? null, current: () => viewData.current,
+      rememberedFingerprint: () => rememberedFingerprint(spend.query),
+    }));
+  }, [receiveKey, receiveId, spend, network, config, gapLimit]);
+  // The pill asks to open a receive session of this wallet: its screen opens here
+  const { receives } = usePayjoinSessions();
+  const openRequest = useSyncExternalStore(receiveOpenRequest.subscribe, receiveOpenRequest.get, () => null);
+  const requested = openRequest ? receives.find(v => v.lock.id === openRequest && v.lock.walletId === receiveId && v.lock.network === network) : undefined;
+  /** The request already acted on (until the signal clears): a render adjusts state once per request */
+  const [handled, setHandled] = useState<string | null>(null);
+  if (requested && handled !== requested.lock.id) {
+    setHandled(requested.lock.id);
+    setReceiving({ address: requested.lock.address, amount: requested.lock.amount });
+  } else if (!openRequest && handled !== null) {
+    setHandled(null);
+  }
+  useEffect(() => { if (requested) receiveOpenRequest.set(null); }, [requested]);
+  /** A label typed on the Receive screen: the address's record, added or relabeled */
+  const labelAddress = (ref: string, label: string) => onLabelsChange(labelRecords.some(r => r.type === "addr" && r.ref === ref)
+    ? labelRecords.map(r => (r.type === "addr" && r.ref === ref ? { ...r, label } : r))
+    : [...labelRecords, { type: "addr", ref, label }]);
   const labels = useMemo(
     () => (labelRecords.length > 0 ? matchLabels(labelRecords, addressInfos, descriptor.xpub) : null),
     [labelRecords, addressInfos, descriptor.xpub],
@@ -162,7 +214,25 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
         onCoins={result.activeAddresses > 0 ? openAddresses : undefined}
         // The workspace (advisor, labels) renders only for a wallet with history
         onLabels={result.totalTxs > 0 || result.activeAddresses > 0 || result.totalUtxos > 0 ? () => openPanelFor("labels") : undefined}
+        onReceive={receiveKey ? () => setReceiving({}) : undefined}
       />
+      {receiving && receiveKey && receiveId && (
+        <Suspense fallback={null}>
+          <ReceiveScreen key={receiving.address ?? "new"} walletId={receiveId} network={network} walletKey={receiveKey} infos={addressInfos}
+            address={receiving.address} initialAmount={receiving.amount} deviceOrigin={receiveOrigin} onLabel={labelAddress} onClose={() => setReceiving(false)}
+            payjoinSlot={PAYJOIN_RECEIVE_TYPES.includes(receiveKey.scriptType) ? ({ address, addressIndex, amount, hidePlain }) => (
+              <Suspense fallback={null}>
+                <ReceivePayjoin walletId={receiveId} network={network} address={address} addressIndex={addressIndex} amount={amount} hidePlain={hidePlain} />
+              </Suspense>
+            ) : undefined} />
+        </Suspense>
+      )}
+      {/* One banner per receive session of this wallet (Open shows its Receive screen) */}
+      {receiveId && receives.some(r => r.lock.walletId === receiveId) && (
+        <Suspense fallback={null}>
+          <ReceiveBanners walletId={receiveId} network={network} onOpen={l => setReceiving({ address: l.address, amount: l.amount })} />
+        </Suspense>
+      )}
       <div className="space-y-3 empty:hidden">
       {IS_NATIVE && saved && snapshotKey && query && (
         <WalletWatchPanel

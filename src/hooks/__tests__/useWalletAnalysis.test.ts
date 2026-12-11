@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook, act, cleanup } from "@testing-library/react";
 import { NETWORK_CONFIG } from "@/lib/bitcoin/networks";
+import { PAYJOIN_USED_KEY } from "@/lib/platform";
 
 import { HDKey } from "@scure/bip32";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
@@ -20,6 +21,15 @@ const createApiClient = vi.hoisted(() => vi.fn(() => ({
 const local = vi.hoisted(() => ({ api: false }));
 vi.mock("@/lib/api/client", () => ({ createApiClient, isLocalApi: () => local.api }));
 vi.mock("@/lib/api/detect-network", () => ({ detectAddressNetwork: vi.fn(async () => net.detected) }));
+// Addresses given to Payjoin receive sessions (none unless a test sets them)
+const payjoin = vi.hoisted(() => ({ given: new Set<string>(), fail: false, imported: 0, reads: 0 }));
+vi.mock("@/lib/payjoin/store", async (orig) => {
+  payjoin.imported++;
+  return {
+    ...(await orig<typeof import("@/lib/payjoin/store")>()),
+    payjoinStore: () => ({ givenOut: async () => { payjoin.reads++; if (payjoin.fail) throw new Error("locked"); return payjoin.given; } }),
+  };
+});
 // Echo the key so the test sees which translation was requested
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
 
@@ -118,6 +128,24 @@ describe("useWalletAnalysis gap limit", () => {
   it("hosted API: the saved default (5)", async () => { expect(await run()).toBe(5); });
   it("self-hosted API: the wallet standard (20)", async () => { local.api = true; expect(await run()).toBe(20); });
   it("rescan override wins", async () => { expect(await run(20)).toBe(20); });
+  // First in this block: the store module must not have been imported by any earlier test
+  it("device that never used Payjoin: no Payjoin records read, store module never loaded", async () => {
+    payjoin.given = new Set(Array.from({ length: 20 }, (_, i) => `given${i}`));
+    try { expect(await run()).toBe(5); } finally { payjoin.given = new Set(); }
+    expect(payjoin.reads).toBe(0);
+    expect(payjoin.imported).toBe(0);
+  });
+  it("twenty unused addresses given to Payjoin receive sessions: walks 40", async () => {
+    localStorage.setItem(PAYJOIN_USED_KEY, "1");
+    payjoin.given = new Set(Array.from({ length: 20 }, (_, i) => `given${i}`));
+    try { expect(await run()).toBe(40); } finally { payjoin.given = new Set(); localStorage.removeItem(PAYJOIN_USED_KEY); }
+  });
+  it("Payjoin records unreadable: the usual gap", async () => {
+    localStorage.setItem(PAYJOIN_USED_KEY, "1");
+    payjoin.given = new Set(["given0"]);
+    payjoin.fail = true;
+    try { expect(await run()).toBe(5); } finally { payjoin.given = new Set(); payjoin.fail = false; localStorage.removeItem(PAYJOIN_USED_KEY); }
+  });
 });
 
 describe("useWalletAnalysis outlives the Scan page", () => {

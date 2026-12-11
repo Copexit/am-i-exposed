@@ -40,8 +40,8 @@ vi.mock("@/lib/api/client", () => ({
 }));
 vi.mock("@/hooks/useWalletAnalysis", () => ({ fetchTipHeight: async () => 250_000 }));
 /** Open Payjoin sessions (none unless a test sets some) */
-const pjSessions = vi.hoisted(() => ({ list: [] as { lock: Record<string, unknown>; screen: string }[] }));
-vi.mock("@/hooks/usePayjoinSessions", () => ({ usePayjoinSessions: () => ({ sessions: pjSessions.list }) }));
+const pjSessions = vi.hoisted(() => ({ list: [] as { lock: Record<string, unknown>; screen: string }[], receives: [] as { lock: Record<string, unknown>; screen: string }[] }));
+vi.mock("@/hooks/usePayjoinSessions", () => ({ usePayjoinSessions: () => ({ sessions: pjSessions.list, receives: pjSessions.receives }) }));
 
 /** The wallet lock's state, as fingerprint-memory and the bookmarks see it */
 const lock = vi.hoisted(() => ({ on: false }));
@@ -91,6 +91,18 @@ describe("CreateTxDialog", () => {
       expect((screen.getByTestId("create-tx-build") as HTMLButtonElement).disabled).toBe(true);
     } finally {
       pjSessions.list = [];
+    }
+  });
+
+  it("a coin a Payjoin receive reserved (picked by hand) is allowed, with the warning: Create stays available", async () => {
+    pjSessions.receives = [{ lock: { role: "receive", state: "sign", reservedOutpoint: `${FUND_ID}:0` }, screen: "sign" }];
+    try {
+      open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
+      expect(screen.getByTestId("create-tx-receive-coin").textContent).toBe("Spending this coin ends the Payjoin. The sender's normal payment can still arrive.");
+      expect(screen.queryByTestId("create-tx-locked")).toBeNull();
+      await waitFor(() => expect((screen.getByTestId("create-tx-build") as HTMLButtonElement).disabled).toBe(false));
+    } finally {
+      pjSessions.receives = [];
     }
   });
 

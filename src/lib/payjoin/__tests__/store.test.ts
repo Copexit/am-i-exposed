@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import * as btc from "@scure/btc-signer";
 import { hexToBytes } from "@/lib/bitcoin/hex";
 import { toBase64 } from "@/lib/wallet/psbt-builder";
-import type { PayjoinLock, PayjoinProgress } from "../store";
+import type { PayjoinLock, PayjoinProgress, ReceiveLock, ReceiveProgress } from "../store";
 
 /** In-memory stand-in for src-tauri/src/store.rs (one write = one transaction). */
 const db = new Map<string, Map<string, string>>();
@@ -78,6 +78,32 @@ function psbt(opts: { der?: "bip32" | "tap"; xpub?: boolean } = {}): string {
   return toBase64(tx.toPSBT(0));
 }
 const RAW_TX_HEX = "02000000000100000000";
+
+/** A clean PSBT whose base64 contains "/m/1/" (an OP_RETURN payload, padded until the base64 lines up). */
+function psbtWithPathText(): string {
+  const chunk = Uint8Array.from(atob("AA/m/1/A"), (c) => c.charCodeAt(0));
+  for (let pad = 0; pad < 3; pad++) {
+    const tx = new btc.Transaction({ allowUnknownOutputs: true });
+    tx.addInput({ txid: "c".repeat(64), index: 0, witnessUtxo: { script: btc.p2wpkh(PUB).script, amount: 50_000n } });
+    tx.addOutput({ script: btc.Script.encode(["RETURN", new Uint8Array([...new Uint8Array(pad), ...chunk])]), amount: 0n });
+    const b64 = toBase64(tx.toPSBT(0));
+    if (b64.includes("/m/1/")) return b64;
+  }
+  throw new Error("no alignment");
+}
+
+function receive(id = "r1", address = "tb1qgiven"): { lock: ReceiveLock; progress: ReceiveProgress } {
+  return {
+    lock: {
+      role: "receive", id, network: "signet", walletId: "w1", address, amount: 120_000,
+      directory: "https://pj.example.invalid", uri: `bitcoin:${address}?pj=https://pj.example.invalid/AB`, mailboxHash: "cd".repeat(32),
+      state: "open", createdAt: T0, expiresAt: T0 + 86_400_000, updatedAt: T0, openedAt: T0, keySource: "repo",
+    },
+    progress: { id, events: ["created"], engineVersion: "1" },
+  };
+}
+const SEEN_A = "5a".repeat(32);
+const SEEN_B = "5b".repeat(32);
 
 type StoreModule = typeof import("../store");
 type Platform = typeof import("@/lib/platform");
@@ -274,6 +300,119 @@ function shared(get: () => StoreModule, corruptRow: (kind: "lock" | "progress", 
   });
 }
 
+/** Receive records, on both backends. */
+function sharedReceive(
+  get: () => StoreModule, corruptReceive: (id: string) => Promise<void>, writeReceiveLock: (lock: Record<string, unknown>) => Promise<void>,
+) {
+  const store = () => get().payjoinStore();
+
+  it("createReceive then openReceive returns it; open() (send records) does not; the address is given out", async () => {
+    const r = receive();
+    await store().create(session());
+    await store().createReceive(r);
+    expect(await store().openReceive()).toEqual({ records: [r], corrupt: [] });
+    expect((await store().open()).records.map((x) => x.lock.id)).toEqual(["s1"]);
+    expect([...await store().givenOut("w1")]).toEqual(["tb1qgiven"]);
+    expect(await store().givenOut("w2")).toEqual(new Set());
+    await expect(store().createReceive(receive("r1", "tb1qother"))).rejects.toThrow("session-exists");
+    expect(await store().givenOut("w1")).toEqual(new Set(["tb1qgiven"]));
+  });
+
+  it("createReceive refuses an address already given out by this wallet, writing nothing", async () => {
+    await store().createReceive(receive("r1"));
+    await expect(store().createReceive(receive("r2"))).rejects.toThrow("address-given");
+    expect((await store().openReceive()).records.map((x) => x.lock.id)).toEqual(["r1"]);
+    const other = receive("r3");
+    await store().createReceive({ ...other, lock: { ...other.lock, walletId: "w2" } });
+    expect(await store().givenOut("w2")).toEqual(new Set(["tb1qgiven"]));
+  });
+
+  it("transitionReceive refuses a hash another session already marked seen, writing nothing", async () => {
+    await store().createReceive(receive("r1", "tb1qa"));
+    await store().createReceive(receive("r2", "tb1qb"));
+    expect((await store().transitionReceive("r1", T0, { state: "contribute", updatedAt: T0 + 1 }, { seenAnswer: [false] }, [SEEN_A])).status).toBe("ok");
+    const before = await store().openReceive();
+    expect(await store().transitionReceive("r2", T0, { state: "contribute", updatedAt: T0 + 1 }, { seenAnswer: [false, false] }, [SEEN_B, SEEN_A])).toEqual({ status: "seen" });
+    expect(await store().openReceive()).toEqual(before);
+    expect(await store().isSeen(SEEN_B)).toBe(false);
+  });
+
+  it("a half-written receive lock (missing network, createdAt, expiresAt or directory) is corrupt", async () => {
+    await store().createReceive(receive("r1", "tb1qa"));
+    for (const drop of ["network", "createdAt", "expiresAt", "directory"] as const) {
+      const { [drop]: _gone, ...half } = receive("r2", "tb1qb").lock;
+      await writeReceiveLock(half);
+      expect(await store().openReceive()).toEqual({ records: [receive("r1", "tb1qa")], corrupt: ["r2"] });
+    }
+  });
+
+  it("a toSign whose base64 happens to read like a derivation path is stored (it is decoded instead of scanned)", async () => {
+    await store().createReceive(receive());
+    const toSign = psbtWithPathText();
+    expect(toSign).toMatch(/\bm\/\d+['h]?\//);
+    expect((await store().transitionReceive("r1", T0, { updatedAt: T0 + 1 }, { toSign })).status).toBe("ok");
+    expect((await store().openReceive()).records[0]!.progress?.toSign).toBe(toSign);
+  });
+
+  it("transitionReceive: compare-and-set; a stale updatedAt is a conflict and writes nothing, seen marks included", async () => {
+    await store().createReceive(receive());
+    expect(await store().transitionReceive("r1", T0, { state: "checking", updatedAt: T0 + 1 })).toEqual({ status: "ok", updatedAt: T0 + 1 });
+    const before = await store().openReceive();
+    expect(await store().transitionReceive("r1", T0, { state: "ended" }, { seenAnswer: [false] }, [SEEN_A])).toEqual({ status: "conflict" });
+    expect(await store().openReceive()).toEqual(before);
+    expect(await store().isSeen(SEEN_A)).toBe(false);
+    expect(await store().transitionReceive("missing", T0, {})).toEqual({ status: "conflict" });
+  });
+
+  it("seenHashes are written with the progress patch and are visible to isSeen", async () => {
+    await store().createReceive(receive());
+    expect(await store().isSeen(SEEN_A)).toBe(false);
+    const r = await store().transitionReceive("r1", T0, { state: "contribute", updatedAt: T0 + 1 }, { seenAnswer: [false, false] }, [SEEN_A, SEEN_B]);
+    expect(r.status).toBe("ok");
+    expect(await store().isSeen(SEEN_A)).toBe(true);
+    expect(await store().isSeen(SEEN_B)).toBe(true);
+    expect(await store().isSeen("00".repeat(32))).toBe(false);
+    expect((await store().openReceive()).records[0]!.progress?.seenAnswer).toEqual([false, false]);
+  });
+
+  it("removeReceive needs a terminal state and seenAt; the given-out and seen marks survive it", async () => {
+    await store().createReceive(receive());
+    expect((await store().transitionReceive("r1", T0, { seenAt: T0 + 1, updatedAt: T0 + 1 }, undefined, [SEEN_A])).status).toBe("ok");
+    await expect(store().removeReceive("r1")).rejects.toThrow("not-terminal");
+    expect((await store().transitionReceive("r1", T0 + 1, { state: "received-payjoin", seenAt: undefined, updatedAt: T0 + 2 })).status).toBe("ok");
+    await expect(store().removeReceive("r1")).rejects.toThrow("not-seen");
+    expect((await store().transitionReceive("r1", T0 + 2, { seenAt: T0 + 3, updatedAt: T0 + 3 })).status).toBe("ok");
+    await store().removeReceive("r1");
+    expect(await store().openReceive()).toEqual({ records: [], corrupt: [] });
+    expect(await store().givenOut("w1")).toEqual(new Set(["tb1qgiven"]));
+    expect(await store().isSeen(SEEN_A)).toBe(true);
+  });
+
+  it("refuses a receive record carrying an xpub, a derivation path or a toSign PSBT with derivations", async () => {
+    const r = receive();
+    await expect(store().createReceive({ ...r, lock: { ...r.lock, paidBy: XPUB } })).rejects.toThrow("record-has-key-data");
+    await expect(store().createReceive({ ...r, progress: { ...r.progress, events: ["m/84'/1'/0'/0/3"] } })).rejects.toThrow("record-has-key-data");
+    expect(await store().givenOut("w1")).toEqual(new Set());
+    await store().createReceive(r);
+    await expect(store().transitionReceive("r1", T0, { originalTx: XPUB })).rejects.toThrow("record-has-key-data");
+    await expect(store().transitionReceive("r1", T0, {}, { toSign: psbt({ der: "bip32" }) })).rejects.toThrow("record-has-key-data");
+    expect((await store().transitionReceive("r1", T0, { state: "sign", updatedAt: T0 + 1 }, { toSign: psbt() })).status).toBe("ok");
+    expect(JSON.stringify(await store().openReceive())).not.toContain(XPUB);
+  });
+
+  it("a corrupt receive row is listed in corrupt without hiding the others, and leaves send records alone", async () => {
+    await store().create(session());
+    await store().createReceive(receive("r1", "tb1qa"));
+    await store().createReceive(receive("r2", "tb1qb"));
+    await corruptReceive("r1");
+    const r = await store().openReceive();
+    expect(r.corrupt).toEqual(["r1"]);
+    expect(r.records.map((x) => x.lock.id)).toEqual(["r2"]);
+    expect(await store().open()).toEqual({ records: [session()], corrupt: [] });
+    await expect(store().transitionReceive("r1", T0, { state: "ended" })).rejects.toThrow("corrupt");
+  });
+}
+
 describe("payjoin store (web, IndexedDB)", () => {
   let m: StoreModule;
   beforeAll(async () => {
@@ -297,6 +436,50 @@ describe("payjoin store (web, IndexedDB)", () => {
       tx.onerror = () => reject(tx.error);
     };
   }));
+
+  sharedReceive(() => m, (id) => new Promise<void>((resolve, reject) => {
+    const r = indexedDB.open("aie-payjoin");
+    r.onsuccess = () => {
+      const tx = r.result.transaction("locks", "readwrite");
+      tx.objectStore("locks").put({ id, role: "receive", state: "bogus" });
+      tx.oncomplete = () => { r.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+  }), (lock) => new Promise<void>((resolve, reject) => {
+    const r = indexedDB.open("aie-payjoin");
+    r.onsuccess = () => {
+      const tx = r.result.transaction("locks", "readwrite");
+      tx.objectStore("locks").put(lock);
+      tx.oncomplete = () => { r.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+  }));
+
+  it("the seen marks and the transition consuming the Original are one transaction: a failing put writes neither", async () => {
+    await m.payjoinStore().createReceive(receive());
+    // The second mark is not a valid key: its put throws after the lock, progress and first seen puts
+    const badHash = (() => 1) as unknown as string;
+    await expect(m.payjoinStore().transitionReceive("r1", T0, { state: "contribute", updatedAt: T0 + 1 }, { seenAnswer: [false, false] }, [SEEN_A, badHash])).rejects.toThrow();
+    expect(await m.payjoinStore().isSeen(SEEN_A)).toBe(false);
+    expect(await m.payjoinStore().openReceive()).toEqual({ records: [receive()], corrupt: [] });
+  });
+
+  it("upgrades a version 1 database, keeping its send records", async () => {
+    const s = session();
+    await new Promise<void>((resolve, reject) => {
+      const r = indexedDB.open("aie-payjoin", 1);
+      r.onupgradeneeded = () => {
+        r.result.createObjectStore("locks", { keyPath: "id" }).put(s.lock);
+        r.result.createObjectStore("progress", { keyPath: "id" }).put(s.progress);
+        r.result.createObjectStore("mailboxes", { keyPath: "hash" }).put({ hash: s.lock.mailboxHash });
+      };
+      r.onsuccess = () => { r.result.close(); resolve(); };
+      r.onerror = () => reject(r.error);
+    });
+    expect(await m.payjoinStore().open()).toEqual({ records: [s], corrupt: [] });
+    expect(await m.payjoinStore().isSeen(SEEN_A)).toBe(false);
+    expect(await m.payjoinStore().givenOut("w1")).toEqual(new Set());
+  });
 
   it("create is all-or-nothing: a failing put inside the transaction leaves no lock, progress or mailbox mark", async () => {
     const s = session();
@@ -397,6 +580,29 @@ describe("payjoin store (native, nativeStore)", () => {
 
   shared(() => m, async (kind, id) => {
     ns("payjoin-sessions").set(`${kind}:${id}`, "{not json");
+  });
+
+  sharedReceive(() => m, async (id) => {
+    ns("payjoin-sessions").set(`rlock:${id}`, "{not json");
+  }, async (lock) => {
+    ns("payjoin-sessions").set(`rlock:${String(lock.id)}`, JSON.stringify(lock));
+  });
+
+  it("writes receive keys rlock:<id>, rprogress:<id>, given:<walletId>:<address>, seen:<hash>", async () => {
+    await m.payjoinStore().createReceive(receive());
+    await m.payjoinStore().transitionReceive("r1", T0, { updatedAt: T0 + 1 }, { seenAnswer: [false] }, [SEEN_A]);
+    expect([...ns("payjoin-sessions").keys()].sort()).toEqual(["given:w1:tb1qgiven", "rlock:r1", "rprogress:r1", `seen:${SEEN_A}`]);
+  });
+
+  it("the seen marks and the transition consuming the Original are one store_write: a failing write writes neither", async () => {
+    await m.payjoinStore().createReceive(receive());
+    invoke.mockClear();
+    failWrite = true;
+    await expect(m.payjoinStore().transitionReceive("r1", T0, { state: "contribute", updatedAt: T0 + 1 }, { seenAnswer: [false] }, [SEEN_A])).rejects.toBeDefined();
+    failWrite = false;
+    expect(invoke.mock.calls.filter(([c, a]) => c === "store_write" && a?.ns === "payjoin-sessions")).toHaveLength(1);
+    expect(await m.payjoinStore().isSeen(SEEN_A)).toBe(false);
+    expect(await m.payjoinStore().openReceive()).toEqual({ records: [receive()], corrupt: [] });
   });
 
   it("writes the keys lock:<id>, progress:<id>, mailbox:<hash> in namespace payjoin-sessions", async () => {

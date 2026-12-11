@@ -541,7 +541,7 @@ describe("wallet key lock", () => {
       // A reload: fresh module memory
       vi.resetModules();
       const vault = await import("../walletVault");
-      const { rememberedFingerprint } = await import("@/components/wallet/sign/build");
+      const { rememberedFingerprint } = await import("@/hooks/useBookmarks");
       const signer = await import("@/lib/payjoin/signer");
       expect(rememberedFingerprint(ZPUB)).toBeNull();
       expect(signer.getSigner(SID)).toBeNull();

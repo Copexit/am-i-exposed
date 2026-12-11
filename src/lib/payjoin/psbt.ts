@@ -23,34 +23,52 @@ import { dustLimit, isFingerprint, parseAny, parsePath, toBase64, walletPayment,
 /** Signed Original after stripping, binary: message A (7168 bytes padded) carries it as base64 plus parameters. */
 export const PJ_MAX_ORIGINAL_BYTES = 5200;
 
-const RAW_OPTS = { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true } as const;
-type TxIn = ReturnType<btc.Transaction["getInput"]>;
-type Prevout = { script: Uint8Array; amount: bigint };
+export const RAW_OPTS = { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true } as const;
+export type TxIn = ReturnType<btc.Transaction["getInput"]>;
+export type Prevout = { script: Uint8Array; amount: bigint };
 
-const b64ToBytes = (s: string) => Uint8Array.from(atob(s.trim()), c => c.charCodeAt(0));
-const fromB64 = (s: string) => btc.Transaction.fromPSBT(b64ToBytes(s), RAW_OPTS);
-const ins = (tx: btc.Transaction) => Array.from({ length: tx.inputsLength }, (_, i) => tx.getInput(i));
-const outs = (tx: btc.Transaction) => Array.from({ length: tx.outputsLength }, (_, i) => tx.getOutput(i));
-const outpointOf = (i: TxIn) => `${bytesToHex(i.txid!)}:${i.index}`;
-const same = (a?: Uint8Array, b?: Uint8Array) => !!a && !!b && bytesToHex(a) === bytesToHex(b);
+export const b64ToBytes = (s: string) => Uint8Array.from(atob(s.trim()), c => c.charCodeAt(0));
+export const fromB64 = (s: string) => btc.Transaction.fromPSBT(b64ToBytes(s), RAW_OPTS);
+export const ins = (tx: btc.Transaction) => Array.from({ length: tx.inputsLength }, (_, i) => tx.getInput(i));
+export const outs = (tx: btc.Transaction) => Array.from({ length: tx.outputsLength }, (_, i) => tx.getOutput(i));
+export const outpointOf = (i: TxIn) => `${bytesToHex(i.txid!)}:${i.index}`;
+export const same = (a?: Uint8Array, b?: Uint8Array) => !!a && !!b && bytesToHex(a) === bytesToHex(b);
 const hash160 = (b: Uint8Array) => ripemd160(sha256(b));
 
 const isP2wpkh = (s: Uint8Array) => s.length === 22 && s[0] === 0x00 && s[1] === 0x14;
 const isP2tr = (s: Uint8Array) => s.length === 34 && s[0] === 0x51 && s[1] === 0x20;
-const isP2sh = (s: Uint8Array) => s.length === 23 && s[0] === 0xa9 && s[1] === 0x14 && s[22] === 0x87;
-const isWitnessProgram = (s: Uint8Array) =>
+export const isP2sh = (s: Uint8Array) => s.length === 23 && s[0] === 0xa9 && s[1] === 0x14 && s[22] === 0x87;
+export const isWitnessProgram = (s: Uint8Array) =>
   s.length >= 4 && s.length <= 42 && (s[0] === 0x00 || (s[0]! >= 0x51 && s[0]! <= 0x60)) && s[1] === s.length - 2;
 
 /** Previous output from witnessUtxo, else from nonWitnessUtxo (its txid was checked by the parser). */
-function prevoutOf(i: TxIn): Prevout | null {
+export function prevoutOf(i: TxIn): Prevout | null {
   if (i.witnessUtxo) return { script: i.witnessUtxo.script, amount: i.witnessUtxo.amount };
   const o = i.nonWitnessUtxo?.outputs[i.index!];
   return o ? { script: o.script, amount: o.amount } : null;
 }
 
-type Finals = { finalScriptSig?: Uint8Array; finalScriptWitness?: Uint8Array[] };
-const isFinal = (i: TxIn) => !!i.finalScriptSig?.length || !!i.finalScriptWitness?.length;
-const finalsOf = (i: TxIn): Finals => ({
+/**
+ * Previous output for an input whose UTXO data came from a peer: from nonWitnessUtxo when
+ * present (its hash checked against the input's txid), and a witnessUtxo that disagrees
+ * with it is refused. Without nonWitnessUtxo, the witnessUtxo. Null when neither is there.
+ */
+export function checkedPrevout(i: TxIn): Prevout | null {
+  if (!i.nonWitnessUtxo) return prevoutOf(i);
+  // Any version: a coin funded by a non-standard-version tx is still spendable and its txid verifiable
+  const ptx = btc.Transaction.fromRaw(btc.RawTx.encode(i.nonWitnessUtxo), { ...RAW_OPTS, allowUnknownVersion: true });
+  const o = ptx.id === bytesToHex(i.txid!) && i.index! < ptx.outputsLength ? ptx.getOutput(i.index!) : null;
+  if (!o) throw new Error(`nonWitnessUtxo of ${outpointOf(i)} is not its previous transaction`);
+  const prev = { script: o.script!, amount: o.amount! };
+  if (i.witnessUtxo && (!same(i.witnessUtxo.script, prev.script) || i.witnessUtxo.amount !== prev.amount)) {
+    throw new Error(`witnessUtxo of ${outpointOf(i)} differs from its previous transaction`);
+  }
+  return prev;
+}
+
+export type Finals = { finalScriptSig?: Uint8Array; finalScriptWitness?: Uint8Array[] };
+export const isFinal = (i: TxIn) => !!i.finalScriptSig?.length || !!i.finalScriptWitness?.length;
+export const finalsOf = (i: TxIn): Finals => ({
   ...(i.finalScriptSig?.length ? { finalScriptSig: i.finalScriptSig } : {}),
   ...(i.finalScriptWitness?.length ? { finalScriptWitness: i.finalScriptWitness } : {}),
 });
@@ -174,13 +192,7 @@ export interface OwnInput { outpoint: string; chain: 0 | 1; index: number; value
  * every prevout). `key` must carry the fingerprint and account path (as given at build).
  */
 export function rebuildMetadata(proposalB64: string, key: WalletKey, own: OwnInput[], changeIndex: number | null, prevTxHex: Map<string, string>): string {
-  const fp = (key.fingerprint ?? "").toLowerCase();
-  const account = parsePath(key.accountPath ?? "");
-  if (!isFingerprint(fp)) throw new Error("no-fingerprint");
-  if (!account || account.length !== key.hdKey.depth) throw new Error("bad-path");
-  const fingerprint = parseInt(fp, 16);
-  const der = (chain: 0 | 1, index: number) => ({ fingerprint, path: [...account, chain, index] });
-
+  const origin = keyOrigin(key);
   const prop = fromB64(proposalB64);
   const ownBy = new Map(own.map(o => [o.outpoint, o]));
   const tx = new btc.Transaction({ version: prop.version, lockTime: prop.lockTime, ...RAW_OPTS });
@@ -202,33 +214,7 @@ export function rebuildMetadata(proposalB64: string, key: WalletKey, own: OwnInp
       continue;
     }
     found++;
-    const { pub, pay } = walletPayment(key, mine.chain, mine.index);
-    // UTXO data: the previous tx (hash checked) wins over what the proposal says.
-    const hex = prevTxHex.get(bytesToHex(inp.txid!));
-    let prevTx = inp.nonWitnessUtxo;
-    let prev = prevoutOf(inp);
-    if (hex) {
-      const ptx = btc.Transaction.fromRaw(hexToBytes(hex), RAW_OPTS);
-      if (ptx.id !== bytesToHex(inp.txid!) || inp.index! >= ptx.outputsLength) throw new Error(`prev-tx ${op}`);
-      prevTx = btc.RawTx.decode(hexToBytes(hex));
-      const o = ptx.getOutput(inp.index!);
-      prev = { script: o.script!, amount: o.amount! };
-    }
-    if (!prev || !same(prev.script, pay.script)) throw new Error(`Own input ${op} does not pay this wallet's key`);
-    // A changed amount would mislead the device's fee display (and the Check summary).
-    if (prev.amount !== BigInt(mine.value)) throw new Error(`Own input ${op} amount differs from the wallet's coin`);
-    if (key.scriptType === "p2tr") {
-      const xonly = pub.subarray(1);
-      tx.addInput({ ...base, witnessUtxo: prev, tapInternalKey: xonly, tapBip32Derivation: [[xonly, { hashes: [], der: der(mine.chain, mine.index) }]] });
-      continue;
-    }
-    if (!prevTx) throw new Error(`prev-tx ${op} missing`);
-    tx.addInput({
-      ...base, nonWitnessUtxo: prevTx,
-      ...(key.scriptType === "p2pkh" ? {} : { witnessUtxo: prev }),
-      ...(key.scriptType === "p2sh-p2wpkh" ? { redeemScript: (pay as { redeemScript: Uint8Array }).redeemScript } : {}),
-      bip32Derivation: [[pub, der(mine.chain, mine.index)]],
-    });
+    tx.addInput({ ...base, ...ownInputFields(key, origin, mine, inp, prevTxHex) });
   }
   if (found !== own.length) throw new Error("An own input is missing from the proposal");
 
@@ -238,21 +224,81 @@ export function rebuildMetadata(proposalB64: string, key: WalletKey, own: OwnInp
     const i = tx.addOutput({ script: o.script!, amount: o.amount! });
     if (!change || changeFound || !same(o.script, change.pay.script)) continue;
     changeFound = true;
-    const { pub } = change;
-    tx.updateOutput(i, key.scriptType === "p2tr"
-      ? { tapInternalKey: pub.subarray(1), tapBip32Derivation: [[pub.subarray(1), { hashes: [], der: der(1, changeIndex!) }]] }
-      : { bip32Derivation: [[pub, der(1, changeIndex!)]], ...(key.scriptType === "p2sh-p2wpkh" ? { redeemScript: btc.p2wpkh(pub).script } : {}) });
+    tx.updateOutput(i, ownOutputFields(key, origin, change.pub, 1, changeIndex!));
   }
   if (change && !changeFound) throw new Error("The change output is missing from the proposal");
   for (const [i, f] of finals) tx.updateInput(i, f, true);
+  setGlobalXpub(tx, key, origin);
+  return toBase64(tx.toPSBT(0));
+}
 
+// ---------- Rebuild helpers (shared with the receive side) ----------
+
+export type KeyOrigin = { fingerprint: number; account: number[] };
+type Der = { fingerprint: number; path: number[] };
+type Bip32 = [Uint8Array, Der][];
+type TapBip32 = [Uint8Array, { hashes: Uint8Array[]; der: Der }][];
+
+/** The key's fingerprint and account path (as given at build), checked against the key's depth. */
+export function keyOrigin(key: WalletKey): KeyOrigin {
+  const fp = (key.fingerprint ?? "").toLowerCase();
+  const account = parsePath(key.accountPath ?? "");
+  if (!isFingerprint(fp)) throw new Error("no-fingerprint");
+  if (!account || account.length !== key.hdKey.depth) throw new Error("bad-path");
+  return { fingerprint: parseInt(fp, 16), account };
+}
+
+const derOf = (o: KeyOrigin, chain: 0 | 1, index: number): Der => ({ fingerprint: o.fingerprint, path: [...o.account, chain, index] });
+
+/**
+ * A wallet input's signer fields, from the wallet only: derivation, UTXO data checked
+ * against the derived script and the wallet's amount (the previous tx, hash checked, wins
+ * over what the PSBT says), redeemScript. Non-taproot inputs need the previous tx.
+ */
+export function ownInputFields(key: WalletKey, origin: KeyOrigin, mine: OwnInput, inp: TxIn, prevTxHex: Map<string, string>): Parameters<btc.Transaction["addInput"]>[0] {
+  const op = outpointOf(inp);
+  const { pub, pay } = walletPayment(key, mine.chain, mine.index);
+  const hex = prevTxHex.get(bytesToHex(inp.txid!));
+  let prevTx = inp.nonWitnessUtxo;
+  let prev = checkedPrevout(inp);
+  if (hex) {
+    const ptx = btc.Transaction.fromRaw(hexToBytes(hex), RAW_OPTS);
+    if (ptx.id !== bytesToHex(inp.txid!) || inp.index! >= ptx.outputsLength) throw new Error(`prev-tx ${op}`);
+    prevTx = btc.RawTx.decode(hexToBytes(hex));
+    const o = ptx.getOutput(inp.index!);
+    prev = { script: o.script!, amount: o.amount! };
+  }
+  if (!prev || !same(prev.script, pay.script)) throw new Error(`Own input ${op} does not pay this wallet's key`);
+  // A changed amount would mislead the device's fee display (and the Check summary).
+  if (prev.amount !== BigInt(mine.value)) throw new Error(`Own input ${op} amount differs from the wallet's coin`);
+  if (key.scriptType === "p2tr") {
+    const xonly = pub.subarray(1);
+    return { witnessUtxo: prev, tapInternalKey: xonly, tapBip32Derivation: [[xonly, { hashes: [], der: derOf(origin, mine.chain, mine.index) }]] as TapBip32 };
+  }
+  if (!prevTx) throw new Error(`prev-tx ${op} missing`);
+  return {
+    nonWitnessUtxo: prevTx,
+    ...(key.scriptType === "p2pkh" ? {} : { witnessUtxo: prev }),
+    ...(key.scriptType === "p2sh-p2wpkh" ? { redeemScript: (pay as { redeemScript: Uint8Array }).redeemScript } : {}),
+    bip32Derivation: [[pub, derOf(origin, mine.chain, mine.index)]] as Bip32,
+  };
+}
+
+/** A wallet output's signer fields: its derivation (and redeemScript for P2SH-P2WPKH). */
+export function ownOutputFields(key: WalletKey, origin: KeyOrigin, pub: Uint8Array, chain: 0 | 1, index: number) {
+  return key.scriptType === "p2tr"
+    ? { tapInternalKey: pub.subarray(1), tapBip32Derivation: [[pub.subarray(1), { hashes: [], der: derOf(origin, chain, index) }]] as TapBip32 }
+    : { bip32Derivation: [[pub, derOf(origin, chain, index)]] as Bip32, ...(key.scriptType === "p2sh-p2wpkh" ? { redeemScript: btc.p2wpkh(pub).script } : {}) };
+}
+
+/** The account xpub in PSBT_GLOBAL_XPUB. */
+export function setGlobalXpub(tx: btc.Transaction, key: WalletKey, origin: KeyOrigin): void {
   const k = key.hdKey;
   (tx as unknown as { global: { xpub?: unknown[] } }).global.xpub = [[{
     version: key.network === "mainnet" ? 0x0488b21e : 0x043587cf,
     depth: k.depth, parentFingerprint: k.parentFingerprint, childNumber: k.index,
     chainCode: k.chainCode!, publicKey: k.publicKey!,
-  }, { fingerprint, path: account }]];
-  return toBase64(tx.toPSBT(0));
+  }, { fingerprint: origin.fingerprint, path: origin.account }]];
 }
 
 // ---------- Signatures ----------
@@ -334,14 +380,14 @@ function ownFinals(r: TxIn, prev: Prevout | null, redeem?: Uint8Array): Finals |
 }
 
 /**
- * The copy returned at Sign 2 (PSBT base64/hex or raw tx) against the proposal that was
- * signed (pass the rebuilt one: it has every prevout). The unsigned transaction must be
- * identical; every own input must carry a valid SIGHASH_ALL (or taproot default)
- * signature; recipient final scripts always come from the proposal.
+ * The own inputs' final scripts from a signed copy (PSBT base64/hex or raw tx), checked
+ * against the PSBT that was signed (it must carry every prevout): the unsigned transaction
+ * must be identical and every own input must carry a valid SIGHASH_ALL (or taproot default)
+ * signature. Nothing else of the returned copy is used.
  */
-export function checkSign2(
-  proposalB64: string, returned: string, ownOutpoints: Set<string>, _network: BitcoinNetwork,
-): { ok: true; finalTxHex: string } | { ok: false; diffs: Sign2Mismatch[] } {
+export function signedOwnFinals(
+  proposalB64: string, returned: string, ownOutpoints: Set<string>,
+): { ok: true; finals: Map<number, Finals> } | { ok: false; diffs: Sign2Mismatch[] } {
   const prop = fromB64(proposalB64);
   const ret = parseAny(returned);
   if (!ret) return { ok: false, diffs: ["not-tx"] };
@@ -352,25 +398,50 @@ export function checkSign2(
   // Prevouts come from the proposal only: the returned copy's UTXO data is not trusted.
   const prevouts = pIns.map(prevoutOf);
   if (prevouts.some(p => !p)) return { ok: false, diffs: ["inputs"] };
-  const final = new btc.Transaction({ version: prop.version, lockTime: prop.lockTime, ...RAW_OPTS });
-  const own: number[] = [];
-  const finals: (Finals | null)[] = pIns.map((p, i) => {
-    if (!ownOutpoints.has(outpointOf(p))) return isFinal(p) ? finalsOf(p) : null;
-    own.push(i);
-    return ownFinals(rIns[i]!, prevouts[i]!, rIns[i]!.redeemScript ?? p.redeemScript);
+  // Segwit sighashes commit to no other input's final scripts: own finals alone are enough to verify.
+  const tx = new btc.Transaction({ version: prop.version, lockTime: prop.lockTime, ...RAW_OPTS });
+  for (const p of pIns) tx.addInput({ txid: p.txid!, index: p.index!, sequence: p.sequence! });
+  for (const o of outs(prop)) tx.addOutput({ script: o.script!, amount: o.amount! });
+  const finals = new Map<number, Finals>();
+  let unsigned = false;
+  pIns.forEach((p, i) => {
+    if (!ownOutpoints.has(outpointOf(p))) return;
+    const f = ownFinals(rIns[i]!, prevouts[i]!, rIns[i]!.redeemScript ?? p.redeemScript);
+    if (f) finals.set(i, f);
+    else unsigned = true;
   });
-  if (pIns.some((p, i) => !own.includes(i) && !finals[i])) diffs.push("inputs");
-  let unsigned = own.some(i => !finals[i]);
-  for (const p of pIns) final.addInput({ txid: p.txid!, index: p.index!, sequence: p.sequence! });
-  for (const o of outs(prop)) final.addOutput({ script: o.script!, amount: o.amount! });
-  finals.forEach((f, i) => { if (f) final.updateInput(i, f, true); });
+  finals.forEach((f, i) => tx.updateInput(i, f, true));
   // SIGHASH_NONE/SINGLE/ANYONECANPAY on an own input would let others change the transaction.
-  if (!unsigned) unsigned = own.some(i => {
-    const c = checkSig(final, i, prevouts);
+  if (!unsigned) unsigned = [...finals.keys()].some(i => {
+    const c = checkSig(tx, i, prevouts);
     return c.result !== "valid" || (c.hashType !== 0x00 && c.hashType !== 0x01);
   });
-  if (unsigned) diffs.push("unsigned-own-input");
-  if (diffs.length > 0) return { ok: false, diffs: [...new Set(diffs)] };
+  return unsigned ? { ok: false, diffs: ["unsigned-own-input"] } : { ok: true, finals };
+}
+
+/**
+ * The copy returned at Sign 2 (PSBT base64/hex or raw tx) against the proposal that was
+ * signed (pass the rebuilt one: it has every prevout). The unsigned transaction must be
+ * identical; every own input must carry a valid SIGHASH_ALL (or taproot default)
+ * signature; recipient final scripts always come from the proposal.
+ */
+export function checkSign2(
+  proposalB64: string, returned: string, ownOutpoints: Set<string>, _network: BitcoinNetwork,
+): { ok: true; finalTxHex: string } | { ok: false; diffs: Sign2Mismatch[] } {
+  const own = signedOwnFinals(proposalB64, returned, ownOutpoints);
+  if (!own.ok && own.diffs[0] !== "unsigned-own-input") return own;
+  const prop = fromB64(proposalB64);
+  const pIns = ins(prop);
+  const diffs: Sign2Mismatch[] = pIns.some(p => !ownOutpoints.has(outpointOf(p)) && !isFinal(p)) ? ["inputs"] : [];
+  if (!own.ok) diffs.push(...own.diffs);
+  if (diffs.length > 0 || !own.ok) return { ok: false, diffs };
+  const final = new btc.Transaction({ version: prop.version, lockTime: prop.lockTime, ...RAW_OPTS });
+  for (const p of pIns) final.addInput({ txid: p.txid!, index: p.index!, sequence: p.sequence! });
+  for (const o of outs(prop)) final.addOutput({ script: o.script!, amount: o.amount! });
+  pIns.forEach((p, i) => {
+    const f = own.finals.get(i) ?? finalsOf(p);
+    if (f.finalScriptSig || f.finalScriptWitness) final.updateInput(i, f, true);
+  });
   return { ok: true, finalTxHex: bytesToHex(final.toBytes(true, true)) };
 }
 

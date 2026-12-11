@@ -128,7 +128,7 @@ fn socks_auth_request(user: &str, pass: &str) -> Result<Vec<u8>, String> {
     Ok(req)
 }
 
-async fn socks5_connect(proxy: &str, host: &str, port: u16) -> Result<TcpStream, String> {
+pub(crate) async fn socks5_connect(proxy: &str, host: &str, port: u16) -> Result<TcpStream, String> {
     let p = parse_proxy(proxy)?;
     let mut s = TcpStream::connect((p.host.as_str(), p.port)).await.map_err(|e| format!("Proxy unreachable: {e}"))?;
     let io = |e: std::io::Error| format!("Proxy error: {e}");
@@ -245,7 +245,7 @@ impl ServerCertVerifier for Tofu {
 
 /// ring: the provider reqwest already builds (aws-lc-rs would add a C build to every target).
 #[allow(deprecated)]
-fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+pub(crate) fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 

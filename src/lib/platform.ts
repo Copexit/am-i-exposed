@@ -575,14 +575,15 @@ export function printReport(): void {
  * store (src-tauri/src/store.rs, namespace "local") and are read synchronously
  * from a copy loaded at unlock. Settings stay in localStorage (needed before unlock).
  */
-export const SECURE_LOCAL_KEYS: readonly string[] = ["bookmarks", "recent-scans", "ami-saved-graphs", "ami-wallet-vault", "ami-payjoin-used"];
+export const SECURE_LOCAL_KEYS: readonly string[] = ["bookmarks", "recent-scans", "ami-saved-graphs", "ami-wallet-vault", "ami-payjoin-used", "ami-payjoin-ohttp-keys"];
 /** "1" once a Payjoin session was created on this device: only then are its records opened at start-up. Reveals Payjoin use, so encrypted in the apps. */
 export const PAYJOIN_USED_KEY = "ami-payjoin-used";
 /**
- * Key prefixes kept there too: `ami-signer-<walletId>` (which device signs a wallet, src/lib/payjoin/signer.ts)
- * and `ami-fingerprint-<hash>` (a bare xpub's master fingerprint, src/lib/wallet/fingerprint-memory.ts).
+ * Key prefixes kept there too: `ami-signer-<walletId>` (which device signs a wallet, src/lib/payjoin/signer.ts),
+ * `ami-fingerprint-<hash>` (a bare xpub's master fingerprint, src/lib/wallet/fingerprint-memory.ts)
+ * and `ami-payjoin-receive-<walletId>` (the Payjoin receive consent, src/lib/payjoin/receive/consent.ts).
  */
-export const SECURE_LOCAL_PREFIXES: readonly string[] = ["ami-signer-", "ami-fingerprint-"];
+export const SECURE_LOCAL_PREFIXES: readonly string[] = ["ami-signer-", "ami-fingerprint-", "ami-payjoin-receive-"];
 /** "1" while the app lock is on (native). The key protection itself lives in Rust / the Android Keystore. */
 export const APP_LOCK_KEY = "ami-app-lock";
 
@@ -752,7 +753,7 @@ export function _resetStoreForTest(entries?: [string, string][]): void {
 
 // ---------- Wallet watch: notifications, tray, autostart (roadmap 6.7, 4.13, 4.14, 4.19) ----------
 
-/** Apps: notification permission, asked only when the user turns a wallet watch on. */
+/** Apps: notification permission, asked only when the user turns a wallet watch on or starts a Payjoin receive. */
 export async function requestNotificationPermission(): Promise<boolean> {
   if (!IS_NATIVE) return false;
   try {
@@ -775,6 +776,21 @@ export async function notifyNative(title: string, body: string): Promise<void> {
   } catch {
     /* unavailable: alerts stay in the app */
   }
+}
+
+/**
+ * Apps: "Payjoin: signature needed" (a receive entered its signature step while its
+ * screen was not up). Generic text only, as it shows on lock screens. A no-op on the web.
+ */
+export async function notifySignatureNeeded(): Promise<void> {
+  if (!IS_NATIVE) return;
+  const { default: i18n } = await import("i18next");
+  // Before i18next is ready, t() gives undefined: the English text then
+  const t = (k: string, d: string) => (i18n.t(k, { defaultValue: d }) as string | undefined) || d;
+  await notifyNative(
+    t("wallet.payjoin.receive.notifyTitle", "Payjoin: signature needed"),
+    t("wallet.payjoin.receive.notifyBody", "Open am-i.exposed to sign the payment arriving. The signature window is 15 minutes."),
+  );
 }
 
 /** Show, unminimize and focus the main window (tray "Open"). */

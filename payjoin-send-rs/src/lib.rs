@@ -24,6 +24,7 @@ use payjoin::{OhttpResponse, OutputSubstitution, PjParam, Uri};
 use serde::{Deserialize, Serialize};
 
 pub mod json_api;
+pub mod receive;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
@@ -107,6 +108,8 @@ pub enum EngineError {
     Closed,
     /// The stored events cannot be replayed by this engine version.
     Replay(String),
+    /// Receive: this Original gets no Payjoin (the reason), broadcast it.
+    NoPayjoin(String),
 }
 
 impl EngineError {
@@ -124,6 +127,7 @@ impl EngineError {
             EngineError::UnknownRequest => "unknown-request",
             EngineError::Closed => "closed",
             EngineError::Replay(_) => "replay",
+            EngineError::NoPayjoin(_) => "no-payjoin",
         }
     }
 
@@ -135,7 +139,8 @@ impl EngineError {
             | EngineError::Build(m)
             | EngineError::TooLarge(m)
             | EngineError::Request(m)
-            | EngineError::Replay(m) => m.clone(),
+            | EngineError::Replay(m)
+            | EngineError::NoPayjoin(m) => m.clone(),
             other => other.kind().to_string(),
         }
     }
@@ -158,6 +163,7 @@ struct Live {
 #[derive(Default)]
 pub struct Engine {
     sessions: HashMap<String, Live>,
+    recv: HashMap<String, receive::RecvLive>,
 }
 
 impl Engine {
@@ -276,29 +282,10 @@ impl Engine {
             .ctxs
             .remove(req_id)
             .ok_or(EngineError::UnknownRequest)?;
-        // Only the directory's gateway can end a session, and only through a
-        // response that passes OHTTP decapsulation. Anything the relay or the
-        // network can produce on its own is transient.
-        if status != 200 {
-            return Ok(Processed::transient(
-                format!("relay answered HTTP {status}"),
-                false,
-            ));
-        }
-        let Ok(body) = B64.decode(body_b64) else {
-            return Ok(Processed::transient(
-                "malformed response body".into(),
-                false,
-            ));
+        let body = match gateway_body(status, body_b64) {
+            Ok(body) => body,
+            Err((error, suspect)) => return Ok(Processed::transient(error, suspect)),
         };
-        // A 200 that is not the size of an OHTTP response did not come from
-        // the gateway (the library counts it as a decapsulation failure).
-        if body.len() != ENCAPSULATED_MESSAGE_BYTES {
-            return Ok(Processed::transient(
-                format!("unexpected response size {}", body.len()),
-                true,
-            ));
-        }
         let persister = InMemoryPersister::default();
         match (&live.state, is_post) {
             (State::Posting(s), true) => {
@@ -505,6 +492,24 @@ fn strip_identifying_fields(psbt: &mut Psbt) {
     }
 }
 
+/// Only the directory's gateway can end a session, and only through a
+/// response that passes OHTTP decapsulation. Anything the relay or the
+/// network can produce on its own is transient: `Err((error, relay_suspect))`.
+pub(crate) fn gateway_body(status: u16, body_b64: &str) -> Result<Vec<u8>, (String, bool)> {
+    if status != 200 {
+        return Err((format!("relay answered HTTP {status}"), false));
+    }
+    let body = B64
+        .decode(body_b64)
+        .map_err(|_| ("malformed response body".to_string(), false))?;
+    // A 200 that is not the size of an OHTTP response did not come from
+    // the gateway (the library counts it as a decapsulation failure).
+    if body.len() != ENCAPSULATED_MESSAGE_BYTES {
+        return Err((format!("unexpected response size {}", body.len()), true));
+    }
+    Ok(body)
+}
+
 fn create_error(e: CreateRequestError) -> EngineError {
     let message = e.to_string();
     if e.is_expired() {
@@ -516,7 +521,9 @@ fn create_error(e: CreateRequestError) -> EngineError {
     }
 }
 
-fn events(persister: &InMemoryPersister<SessionEvent>) -> Result<Vec<String>, EngineError> {
+fn events<E: Serialize + Clone + 'static>(
+    persister: &InMemoryPersister<E>,
+) -> Result<Vec<String>, EngineError> {
     let Ok(events) = persister.load();
     events
         .map(|e| serde_json::to_string(&e).map_err(|e| EngineError::Request(e.to_string())))

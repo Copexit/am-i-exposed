@@ -9,7 +9,8 @@ import { getAddressType } from "@/lib/bitcoin/address-type";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import { coinsLocked } from "./machine";
 import { estimateSignedOriginalBytes, PJ_MAX_ORIGINAL_BYTES } from "./psbt";
-import type { PayjoinLock } from "./store";
+import { coinsLockedReceive } from "./receive/machine";
+import type { PayjoinLock, ReceiveLock } from "./store";
 import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import * as btc from "@scure/btc-signer";
 import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
@@ -42,9 +43,12 @@ export function recipientScriptType(address: string): ScriptType {
   return t === "p2tr" || t === "p2pkh" ? t : t === "p2sh" ? "p2sh-p2wpkh" : "p2wpkh";
 }
 
-/** Outpoints kept out of new payments by open sessions. */
-export function lockedOutpoints(sessions: readonly { lock: PayjoinLock }[]): Set<string> {
-  return new Set(sessions.filter((s) => coinsLocked(s.lock)).flatMap((s) => s.lock.outpoints));
+/** Outpoints kept out of new payments by open send sessions and the coins receive sessions reserved. */
+export function lockedOutpoints(sessions: readonly { lock: PayjoinLock }[], receives: readonly { lock: ReceiveLock }[] = []): Set<string> {
+  return new Set([
+    ...sessions.filter((s) => coinsLocked(s.lock)).flatMap((s) => s.lock.outpoints),
+    ...receives.filter((r) => coinsLockedReceive(r.lock)).map((r) => r.lock.reservedOutpoint!),
+  ]);
 }
 
 /**

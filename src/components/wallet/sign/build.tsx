@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createApiClient } from "@/lib/api/client";
-import { bookmarkAccountPath, bookmarkFingerprint, setBookmarkAccountPath, setBookmarkFingerprint } from "@/hooks/useBookmarks";
-import { forgetFingerprint, keepInSessionIfLocked, primeAccountPath, sessionAccountPath, storedFingerprint, storeFingerprint } from "@/lib/wallet/fingerprint-memory";
+import { bookmarkAccountPath, rememberedFingerprint, setBookmarkAccountPath, setBookmarkFingerprint } from "@/hooks/useBookmarks";
+import { forgetFingerprint, keepInSessionIfLocked, primeAccountPath, sessionAccountPath, storeFingerprint } from "@/lib/wallet/fingerprint-memory";
 import { updateVaultEntry } from "@/hooks/walletVault";
 import { isLockOn, placeholderFor } from "@/lib/backup/wallet-vault";
 import { setSigner, type SignerDevice } from "@/lib/payjoin/signer";
@@ -79,16 +79,6 @@ export const ERR_EN: Record<PsbtBuildError["reason"], string> = {
   dust: "An output is below the dust limit and would not be relayed.",
   recipient: "The recipient is not a valid address for this network.",
 };
-
-/**
- * A bare xpub's master fingerprint, remembered per wallet: while the wallet lock is on,
- * in session memory and on the wallet's vault entry (a locked bookmark); else on its
- * wallet bookmark when one exists, otherwise in the hashed fallback entry
- * (src/lib/wallet/fingerprint-memory.ts). `query` is the wallet as scanned.
- */
-export function rememberedFingerprint(query: string): string | null {
-  return bookmarkFingerprint(query) ?? storedFingerprint(query);
-}
 
 export function rememberFingerprint(query: string, fingerprint: string): void {
   if (keepInSessionIfLocked(query, fingerprint)) {

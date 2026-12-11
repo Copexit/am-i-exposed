@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-payjoin-recv-classify"
+description = "Enables the payjoin_recv_classify command without any pre-configured scope."
+commands.allow = ["payjoin_recv_classify"]
+
+[[permission]]
+identifier = "deny-payjoin-recv-classify"
+description = "Denies the payjoin_recv_classify command without any pre-configured scope."
+commands.deny = ["payjoin_recv_classify"]

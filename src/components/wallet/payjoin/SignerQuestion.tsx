@@ -17,11 +17,13 @@ export function useSignerName() {
 }
 
 /** "Which device signs for this wallet?": one tap answers it (remembered per wallet by the caller). */
-export function SignerQuestion({ current, onChoose, onPayNormally, onCancel }: {
+export function SignerQuestion({ current, onChoose, onPayNormally, normalLabel, onCancel }: {
   current: SignerDevice | null;
   onChoose: (d: SignerDevice) => void;
   /** Leave Payjoin and pay normally without answering */
   onPayNormally: () => void;
+  /** The leave-Payjoin button's text (default "Pay normally instead") */
+  normalLabel?: string;
   /** Editing an earlier answer: keep it */
   onCancel?: () => void;
 }) {
@@ -53,7 +55,7 @@ export function SignerQuestion({ current, onChoose, onPayNormally, onCancel }: {
           </button>
         ))}
         <button type="button" data-pj-focus="normal" onClick={onPayNormally} className="h-9 px-3 text-[13px] text-bitcoin hover:text-bitcoin-hover cursor-pointer whitespace-nowrap">
-          {t("wallet.payjoin.payNormally", { defaultValue: "Pay normally instead" })}
+          {normalLabel ?? t("wallet.payjoin.payNormally", { defaultValue: "Pay normally instead" })}
         </button>
         {onCancel && (
           <button type="button" onClick={onCancel} className="h-9 px-3 text-[13px] text-muted hover:text-foreground cursor-pointer">

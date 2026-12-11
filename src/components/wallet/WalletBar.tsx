@@ -29,7 +29,7 @@ const action = "inline-flex items-center justify-center min-h-[44px] px-3 rounde
  * Phones: three sticky rows (name + grade, balance + backend, actions), the sync area below them;
  * wider screens: one line with the sync area in it. Publishes its height as --wallet-bar-h.
  */
-export function WalletBar({ name, scriptType, locked, balance, grade, saved, saveError, onFullRescan, onForget, bookmark, onSend, onCoins, onLabels }: {
+export function WalletBar({ name, scriptType, locked, balance, grade, saved, saveError, onFullRescan, onForget, bookmark, onSend, onCoins, onLabels, onReceive }: {
   /** The bookmark's label; null: "Wallet" + script type */
   name: string | null;
   /** null while a locked bookmark's vault is locked */
@@ -47,11 +47,13 @@ export function WalletBar({ name, scriptType, locked, balance, grade, saved, sav
   onSend?: () => void;
   onCoins?: () => void;
   onLabels?: () => void;
+  /** Single-sig wallets only: the Receive screen */
+  onReceive?: () => void;
 }) {
   const { t } = useTranslation();
   const [connectionOpen, setConnectionOpen] = useState(false);
-  // A plain list: a later action (Receive) is one more entry
   const actions = [
+    { key: "receive", label: t("wallet.receive.open", { defaultValue: "Receive" }), onClick: onReceive, testId: "receive-open" },
     { key: "send", label: t("wallet.bar.send", { defaultValue: "Send" }), onClick: onSend },
     { key: "coins", label: t("wallet.bar.coins", { defaultValue: "Coins" }), onClick: onCoins },
     { key: "labels", label: t("wallet.bar.labels", { defaultValue: "Labels" }), onClick: onLabels },
@@ -109,7 +111,7 @@ export function WalletBar({ name, scriptType, locked, balance, grade, saved, sav
         <div className={`${row} flex-wrap`}>
           <div className="sm:order-6 sm:ml-auto flex items-center -mx-3 sm:mx-0">
             {actions.filter((a) => a.onClick).map((a) => (
-              <button key={a.key} type="button" onClick={a.onClick} className={action}>{a.label}</button>
+              <button key={a.key} type="button" onClick={a.onClick} data-testid={"testId" in a ? a.testId : undefined} className={action}>{a.label}</button>
             ))}
           </div>
           {wide && sync}

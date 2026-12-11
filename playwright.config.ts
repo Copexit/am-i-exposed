@@ -23,12 +23,12 @@ export default defineConfig({
   },
   projects: [
     ...(web ? [{ name: "chromium", testIgnore: ["site-videos.spec.ts", "native/**", "smoke/**"], use: { browserName: "chromium" as const, baseURL: `http://localhost:${webPort}` } }] : []),
-    ...(native ? [{ name: "native", testDir: "e2e/native", use: { browserName: "chromium" as const, baseURL: "http://localhost:3335" } }] : []),
+    ...(native ? [{ name: "native", testDir: "e2e/native", use: { browserName: "chromium" as const, baseURL: "http://localhost:3335", trace: "retain-on-failure" as const } }] : []),
   ],
   webServer: [
     // No -s: single-page mode rewrites every path (even /graph/) to the root index.html
     ...(web ? [{ command: `npx serve ${webDir} -l ${webPort}`, port: webPort, reuseExistingServer: !process.env.CI }] : []),
-    ...(payjoin ? [{ command: "bash scripts/payjoin-test-stack.sh", port: 3510, timeout: 600_000, reuseExistingServer: !process.env.CI }] : []),
+    ...(payjoin ? [{ command: "bash scripts/payjoin-test-stack.sh", port: 3511, timeout: 600_000, reuseExistingServer: !process.env.CI }] : []),
     ...(native ? [{ command: "npx serve out-native -l 3335", port: 3335, reuseExistingServer: !process.env.CI }] : []),
   ],
 });

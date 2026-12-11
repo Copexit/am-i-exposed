@@ -20,6 +20,8 @@
 /out-videos/
 /out-native/
 /out-payjoin/
+# Payjoin test stack's OHTTP keys (scripts/payjoin-test-stack.sh)
+/src/lib/payjoin/__tests__/ohttp-keys.local.json
 
 # production
 /build

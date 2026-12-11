@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-payjoin-recv-close"
+description = "Enables the payjoin_recv_close command without any pre-configured scope."
+commands.allow = ["payjoin_recv_close"]
+
+[[permission]]
+identifier = "deny-payjoin-recv-close"
+description = "Denies the payjoin_recv_close command without any pre-configured scope."
+commands.deny = ["payjoin_recv_close"]

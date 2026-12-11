@@ -4,7 +4,7 @@ import type { HttpReq, ParsedUri, Processed, ResumeState, SendOptions } from "./
 /** One call of the engine's JSON API: web worker or Tauri command, same reply strings. */
 export type JsonCall = (fn: string, args: unknown[]) => Promise<string>;
 
-async function run<T>(call: JsonCall, fn: string, args: unknown[]): Promise<T> {
+export async function run<T>(call: JsonCall, fn: string, args: unknown[]): Promise<T> {
   let raw: string;
   try {
     raw = await call(fn, args);
@@ -12,6 +12,8 @@ async function run<T>(call: JsonCall, fn: string, args: unknown[]): Promise<T> {
     const message = e instanceof Error ? e.message : String(e);
     // The module was dropped and re-initialises: session state is gone, caller resumes
     if (message.startsWith("trap: ")) throw new PayjoinEngineError("unknown-session", message);
+    // A WASM build without this function (site deployed with an older engine)
+    if (message.startsWith("missing export: ")) throw new PayjoinEngineError("unsupported", "engine-outdated");
     throw e;
   }
   const r = JSON.parse(raw) as { ok?: T; error?: { kind: string; message: string } };

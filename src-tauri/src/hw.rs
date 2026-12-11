@@ -1,4 +1,5 @@
-//! USB hardware wallets (desktop only): list, master fingerprint, xpub and PSBT signing,
+//! USB hardware wallets (desktop only): list, master fingerprint, xpub, PSBT signing and
+//! receive-address display,
 //! through bhwi (sans-IO device interpreters) and its native
 //! HID/serial transport. Each call opens the device, runs one operation and closes it;
 //! one operation at a time (a tokio Mutex). bhwi's futures are not Send, so each runs on
@@ -7,7 +8,7 @@
 //! Errors are stable codes the frontend translates: "not-found", "locked", "busy",
 //! "rejected" (cancelled on the device), "unsupported", "transport", "wrong-network",
 //! "account-path" (a Ledger cannot infer a wallet policy for the PSBT's account path),
-//! "mismatch" (the device to sign holds another wallet than the one checked),
+//! "mismatch" (the device to sign or display holds another wallet than the one checked),
 //! and "invalid" (a malformed argument, caught before any device is contacted).
 //! A BitBox02 pairs on every opening: its pairing code is emitted as the
 //! "hw-pairing-code" event so the user can compare it with the device screen.
@@ -38,7 +39,7 @@ pub struct Hw(tokio::sync::Mutex<()>);
 mod imp {
     use super::Device;
     use base64::Engine;
-    use bhwi::bitcoin::{bip32::{DerivationPath, Fingerprint}, psbt::Psbt, Network};
+    use bhwi::bitcoin::{address::AddressType, bip32::{DerivationPath, Fingerprint}, psbt::Psbt, Network};
     use bhwi_async::{device::DeviceManager, ErrorKind};
     use bhwi_async_transport::DeviceType;
     use bhwi_async_transport::{classify_error, DeviceSelector, NativeSource};
@@ -103,6 +104,17 @@ mod imp {
             return Err("invalid");
         }
         Fingerprint::from_str(text).map_err(|_| "invalid")
+    }
+
+    /// The wallet's script type (the frontend's ScriptType) as the address format the device derives
+    pub fn address_format(script: &str) -> Res<AddressType> {
+        match script {
+            "p2pkh" => Ok(AddressType::P2pkh),
+            "p2sh-p2wpkh" => Ok(AddressType::P2sh),
+            "p2wpkh" => Ok(AddressType::P2wpkh),
+            "p2tr" => Ok(AddressType::P2tr),
+            _ => Err("invalid"),
+        }
     }
 
     /// The Ledger app must match the network: "Bitcoin" on mainnet, "Bitcoin Test" otherwise.
@@ -219,6 +231,17 @@ mod imp {
         Ok(base64::engine::general_purpose::STANDARD.encode(signed.psbt.serialize()))
     }
 
+    /// Shows the address at `p` on the device screen and returns the address the device derived.
+    /// A Ledger infers the single-sig policy from the path's purpose and ignores `format`.
+    pub async fn display_address(id: String, p: DerivationPath, format: AddressType, net: Network, expected: Fingerprint) -> Res<String> {
+        let mut d = open(&id, net).await?;
+        if d.fingerprint().await.map_err(|e| fail(&e))? != expected {
+            return Err("mismatch");
+        }
+        let shown = bhwi::common::DisplayAddress::ByPath { path: p, display: true, address_format: Some(format) };
+        d.device().display_address(shown, None).await.map_err(|e| fail(&e))
+    }
+
 }
 
 #[cfg(desktop)]
@@ -251,6 +274,12 @@ mod cmd {
         let _one = hw.0.try_lock().map_err(|_| "busy")?;
         imp::run(move || imp::sign(id, psbt, net, fp)).await
     }
+    pub async fn display_address(hw: &Hw, id: String, path: String, script_type: String, network: String, fingerprint: String) -> Res<String> {
+        let (p, format, net, fp) = (imp::path(&path)?, imp::address_format(&script_type)?, imp::network(&network)?, imp::fingerprint_arg(&fingerprint)?);
+        imp::device_id(&id)?;
+        let _one = hw.0.try_lock().map_err(|_| "busy")?;
+        imp::run(move || imp::display_address(id, p, format, net, fp)).await
+    }
 }
 
 #[cfg(not(desktop))]
@@ -261,6 +290,7 @@ mod cmd {
     pub async fn fingerprint(_: &Hw, _: String, _: String) -> Res<String> { Err("unsupported") }
     pub async fn xpub(_: &Hw, _: String, _: String, _: String) -> Res<String> { Err("unsupported") }
     pub async fn sign(_: &Hw, _: String, _: String, _: String, _: String) -> Res<String> { Err("unsupported") }
+    pub async fn display_address(_: &Hw, _: String, _: String, _: String, _: String, _: String) -> Res<String> { Err("unsupported") }
 }
 
 #[tauri::command]
@@ -288,6 +318,20 @@ pub async fn hw_sign_psbt(
     fingerprint: String,
 ) -> Result<String, &'static str> {
     cmd::sign(&hw, id, psbt_base64, network, fingerprint).await
+}
+
+#[tauri::command]
+/// Shows the receive address at `path` on the device and returns the one it derived, for the UI to compare.
+/// `script_type`: p2pkh, p2sh-p2wpkh, p2wpkh or p2tr. `fingerprint`: the wallet's; another device refuses with "mismatch".
+pub async fn hw_display_address(
+    hw: State<'_, Hw>,
+    id: String,
+    path: String,
+    script_type: String,
+    network: String,
+    fingerprint: String,
+) -> Result<String, &'static str> {
+    cmd::display_address(&hw, id, path, script_type, network, fingerprint).await
 }
 
 
@@ -353,6 +397,17 @@ mod tests {
         assert_eq!(fingerprint_arg("aabbcc"), Err("invalid"));
         assert_eq!(fingerprint_arg("zzzzzzzz"), Err("invalid"));
         assert_eq!(fingerprint_arg(""), Err("invalid"));
+    }
+
+    #[test]
+    fn script_types_map_to_address_formats() {
+        use bhwi::bitcoin::address::AddressType;
+        assert_eq!(address_format("p2pkh"), Ok(AddressType::P2pkh));
+        assert_eq!(address_format("p2sh-p2wpkh"), Ok(AddressType::P2sh));
+        assert_eq!(address_format("p2wpkh"), Ok(AddressType::P2wpkh));
+        assert_eq!(address_format("p2tr"), Ok(AddressType::P2tr));
+        assert_eq!(address_format("p2wsh"), Err("invalid"));
+        assert_eq!(address_format(""), Err("invalid"));
     }
 
     #[test]

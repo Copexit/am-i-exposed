@@ -135,7 +135,7 @@ async function sign1(page: Page, opts: { lockOutput?: boolean; shot?: string } =
   if (opts.shot) await shot(page, `sign1-${opts.shot}`);
   await signStep(d);
   await expect(d.getByTestId("pj-waiting")).toBeVisible({ timeout: 20_000 });
-  await expect(pill(page)).toHaveAccessibleName("Payjoin payment in progress (1)");
+  await expect(pill(page)).toHaveAccessibleName("Payjoin in progress (1)");
 }
 
 /** Check (both views) -> Sign 2 -> Send -> the normal send path, broadcast; returns the broadcast txid. */
@@ -239,7 +239,7 @@ test("reload while waiting: the pill resumes the payment and it completes", asyn
   await expect(page.getByTestId("session-wallet-gone")).toBeVisible({ timeout: 15_000 });
   await page.goto(`/#xpub=${encodeURIComponent(DESCRIPTOR)}`);
   await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
-  await expect(pill(page)).toHaveAccessibleName("Payjoin payment in progress (1)", { timeout: 20_000 });
+  await expect(pill(page)).toHaveAccessibleName("Payjoin in progress (1)", { timeout: 20_000 });
   await pill(page).click();
   // Opens in the loaded wallet: Check can go on to Sign 2
   await expect(dialog(page).getByTestId("pj-waiting").or(dialog(page).getByTestId("pj-check"))).toBeVisible();

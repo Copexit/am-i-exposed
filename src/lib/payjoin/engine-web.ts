@@ -35,13 +35,15 @@ function getWorker(): Worker {
   return w;
 }
 
+/** One call of the engine's JSON API in the worker: sending and receiving share the worker and its engine. */
+export function workerCall(fn: string, args: unknown[]): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const id = ++nextId;
+    pending.set(id, { resolve, reject });
+    getWorker().postMessage({ id, fn, args });
+  });
+}
+
 export function createWebEngine(): PayjoinEngine {
-  return createJsonEngine(
-    (fn, args) =>
-      new Promise<string>((resolve, reject) => {
-        const id = ++nextId;
-        pending.set(id, { resolve, reject });
-        getWorker().postMessage({ id, fn, args });
-      }),
-  );
+  return createJsonEngine(workerCall);
 }

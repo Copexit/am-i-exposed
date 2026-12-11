@@ -63,3 +63,14 @@ export function signerSupport(d: SignerDevice): "ok" | "unverified" | "blocked" 
   if (d === "keystone" || d === "passport" || d === "seedsigner" || d === "other") return "unverified";
   return "ok";
 }
+
+const compatKey = (walletId: string) => `ami-signer-compat-${walletId}`;
+
+/** The device refused the plain receive PSBT once: the sign screen then exports the compatibility copy (receive spec section 6). */
+export function getSignerCompat(walletId: string): boolean {
+  try { return storage.getItem(compatKey(walletId)) === "1"; } catch { return false; }
+}
+
+export function setSignerCompat(walletId: string): void {
+  try { storage.setItem(compatKey(walletId), "1"); } catch { /* storage off: asked again next time */ }
+}

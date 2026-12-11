@@ -2,10 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { SessionView } from "@/lib/payjoin/runner";
-import type { PayjoinLock } from "@/lib/payjoin/store";
+import type { PayjoinLock, ReceiveLock } from "@/lib/payjoin/store";
+import type { ReceiveView } from "@/hooks/usePayjoinSessions";
 
 const m = vi.hoisted(() => ({
-  value: { sessions: [] as SessionView[], openCount: 0, status: "ok" as "ok" | "unavailable", corrupt: [] as string[], discard: vi.fn(async () => {}) },
+  value: { sessions: [] as SessionView[], receives: [] as ReceiveView[], openCount: 0, status: "ok" as "ok" | "unavailable", corrupt: [] as string[], discard: vi.fn(async () => {}) },
   network: "mainnet",
   setNetwork: vi.fn(),
   confirm: vi.fn(async () => true),
@@ -32,7 +33,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 import { PayjoinHost, PayjoinPill } from "../wallet/payjoin/PayjoinPill";
-import { payjoinHandoff, payjoinOpenRequest, registerPayjoinWallet } from "@/hooks/usePayjoinSessions";
+import { payjoinHandoff, payjoinOpenRequest, receiveOpenRequest, registerPayjoinWallet, registerReceiveWallet } from "@/hooks/usePayjoinSessions";
 
 const view = (id: string, network: PayjoinLock["network"] = "mainnet", screen: SessionView["screen"] = "waiting"): SessionView => ({
   lock: {
@@ -43,11 +44,21 @@ const view = (id: string, network: PayjoinLock["network"] = "mainnet", screen: S
   screen,
 });
 
+const rxView = (id: string, screen: ReceiveView["screen"] = "open", over: Partial<ReceiveLock> = {}): ReceiveView => ({
+  lock: {
+    role: "receive", id, network: "mainnet", walletId: "w1", address: "bc1qreceive", amount: 50_000, directory: "https://d.example",
+    uri: "bitcoin:bc1qreceive?pj=x", mailboxHash: "ab".repeat(32), state: screen === "sign" ? "sign" : "open", openedAt: 1,
+    createdAt: 2, expiresAt: Date.now() + 86_400_000, updatedAt: 2, ...over,
+  },
+  screen,
+});
+
 beforeEach(() => {
-  m.value = { sessions: [], openCount: 0, status: "ok", corrupt: [], discard: vi.fn(async () => {}) };
+  m.value = { sessions: [], receives: [], openCount: 0, status: "ok", corrupt: [], discard: vi.fn(async () => {}) };
   m.network = "mainnet";
   m.pathname = "/";
   payjoinOpenRequest.set(null);
+  receiveOpenRequest.set(null);
   vi.clearAllMocks();
 });
 afterEach(() => cleanup());
@@ -64,7 +75,7 @@ describe("PayjoinPill", () => {
     m.value.sessions = [view("s1", "mainnet", "check")];
     m.value.openCount = 1;
     both();
-    fireEvent.click(screen.getByRole("button", { name: /Payjoin payment in progress \(1\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Payjoin in progress \(1\)/ }));
     expect((await screen.findByTestId("stub-dialog")).textContent).toContain("s1");
     expect(m.setNetwork).not.toHaveBeenCalled();
   });
@@ -73,7 +84,7 @@ describe("PayjoinPill", () => {
     m.value.sessions = [view("s1"), view("s2")];
     m.value.openCount = 2;
     both();
-    fireEvent.click(screen.getByRole("button", { name: /Payjoin payment in progress \(2\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Payjoin in progress \(2\)/ }));
     fireEvent.click(screen.getAllByTestId("pj-pill-session")[1]!);
     expect((await screen.findByTestId("stub-dialog")).textContent).toContain("s2");
   });
@@ -82,7 +93,7 @@ describe("PayjoinPill", () => {
     m.value.sessions = [view("s1", "signet")];
     m.value.openCount = 1;
     both();
-    fireEvent.click(screen.getByRole("button", { name: /Payjoin payment in progress/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Payjoin in progress/ }));
     await screen.findByTestId("stub-dialog");
     expect(m.setNetwork).not.toHaveBeenCalled();
   });
@@ -95,9 +106,28 @@ describe("PayjoinPill", () => {
     const other = vi.fn();
     const off2 = registerPayjoinWallet({ outpoints: new Set([`${"b".repeat(64)}:0`]), open: other });
     both();
-    fireEvent.click(screen.getByRole("button", { name: /Payjoin payment in progress/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Payjoin in progress/ }));
     expect(open).toHaveBeenCalledWith("s1");
     expect(other).not.toHaveBeenCalled();
+    await act(async () => {});
+    expect(screen.queryByTestId("stub-dialog")).toBeNull();
+    off(); off2();
+  });
+
+  it("opened app-wide just before the wallet holding its coins registered: the session moves to that wallet", async () => {
+    m.value.sessions = [view("s1")];
+    m.value.openCount = 1;
+    both();
+    fireEvent.click(screen.getByRole("button", { name: /Payjoin in progress/ }));
+    expect(payjoinOpenRequest.get()).toBe("s1");
+    const other = vi.fn();
+    const off2 = registerPayjoinWallet({ outpoints: new Set([`${"b".repeat(64)}:0`]), open: other });
+    expect(payjoinOpenRequest.get()).toBe("s1");
+    const open = vi.fn();
+    const off = registerPayjoinWallet({ outpoints: new Set([`${"a".repeat(64)}:0`]), open });
+    expect(open).toHaveBeenCalledWith("s1");
+    expect(other).not.toHaveBeenCalled();
+    expect(payjoinOpenRequest.get()).toBeNull();
     await act(async () => {});
     expect(screen.queryByTestId("stub-dialog")).toBeNull();
     off(); off2();
@@ -108,7 +138,7 @@ describe("PayjoinPill", () => {
     m.value.openCount = 1;
     both();
     const b = screen.getByTestId("pj-pill");
-    expect(b.getAttribute("title")).toBe("Payjoin payment in progress (1)");
+    expect(b.getAttribute("title")).toBe("Payjoin in progress (1)");
     expect(b.querySelector(".sm\\:hidden")?.textContent).toBe("1");
   });
 
@@ -155,11 +185,82 @@ describe("PayjoinPill", () => {
     const got: unknown[] = [];
     const off = payjoinHandoff.subscribe(() => { const h = payjoinHandoff.take(); if (h) got.push(h); });
     both();
-    fireEvent.click(screen.getByRole("button", { name: /Payjoin payment in progress/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Payjoin in progress/ }));
     fireEvent.click(await screen.findByText("handoff"));
     await act(async () => {});
     expect(got).toHaveLength(1);
     expect(m.push).toHaveBeenCalledWith("/");
     off();
   });
+
+  it("one send and one receive: \"Payjoin in progress (2)\", a list with Paying and Receiving", () => {
+    m.value.sessions = [view("s1")];
+    m.value.receives = [rxView("r1")];
+    m.value.openCount = 2;
+    both();
+    const pill = screen.getByRole("button", { name: "Payjoin in progress (2)" });
+    expect(pill.className).toContain("text-bitcoin");
+    fireEvent.click(pill);
+    expect(screen.getByTestId("pj-pill-session").textContent).toContain("Paying 10,000 sats");
+    expect(screen.getByTestId("pj-pill-receive").textContent).toContain("Receiving 50,000 sats");
+    fireEvent.click(screen.getByTestId("pj-pill-receive"));
+    expect(receiveOpenRequest.get()).toBe("r1");
+  });
+
+  it("a receive in sign turns the pill amber and says a signature is needed", () => {
+    m.value.receives = [rxView("r1", "sign", { amount: undefined })];
+    m.value.openCount = 1;
+    both();
+    const pill = screen.getByTestId("pj-pill");
+    expect(pill.className).toContain("text-severity-medium");
+    expect(pill.className).not.toContain("text-bitcoin");
+    expect(pill.getAttribute("aria-label")).toBe("Payjoin in progress (1). Signature needed");
+    // The only open session: the pill opens its receive screen
+    fireEvent.click(pill);
+    expect(receiveOpenRequest.get()).toBe("r1");
+  });
+
+  it("a receive outcome already shown is not listed", () => {
+    m.value.sessions = [view("s1"), view("s2")];
+    m.value.receives = [rxView("r1", "received-plain", { state: "received-plain", seenAt: 5 })];
+    m.value.openCount = 2;
+    both();
+    fireEvent.click(screen.getByRole("button", { name: "Payjoin in progress (2)" }));
+    expect(screen.getAllByTestId("pj-pill-session")).toHaveLength(2);
+    expect(screen.queryByTestId("pj-pill-receive")).toBeNull();
+  });
+
+  it("Review Focus 2: a receive in sign whose wallet is not open says \"Open this wallet to sign\" with the countdown; the request waits for the wallet", () => {
+    m.value.receives = [rxView("r1", "sign", { signDeadline: Date.now() + 9 * 60_000 + 30_000 })];
+    m.value.openCount = 1;
+    both();
+    fireEvent.click(screen.getByTestId("pj-pill"));
+    const entry = screen.getByTestId("pj-pill-receive");
+    expect(entry.textContent).toContain("Open this wallet to sign");
+    expect(entry.textContent).toMatch(/Sign within 9:(29|30)/);
+    // Opening the wallet later shows its sign screen (WalletResults consumes the request)
+    expect(receiveOpenRequest.get()).toBe("r1");
+    fireEvent.click(entry);
+    expect(screen.getByTestId("pj-pill-receive")).toBeTruthy();
+  });
+
+  it("a receive being checked whose wallet is not open says the wallet must be open", () => {
+    m.value.receives = [rxView("r1", "working", { state: "checking" })];
+    m.value.openCount = 1;
+    both();
+    fireEvent.click(screen.getByTestId("pj-pill"));
+    expect(screen.getByTestId("pj-pill-receive").textContent).toContain("Open this wallet so it can be checked.");
+  });
+
+  it("with the wallet open, the only receive opens its screen at once", () => {
+    const off = registerReceiveWallet("w1", async () => null);
+    m.value.receives = [rxView("r1", "sign", { signDeadline: Date.now() + 60_000 })];
+    m.value.openCount = 1;
+    both();
+    fireEvent.click(screen.getByTestId("pj-pill"));
+    expect(receiveOpenRequest.get()).toBe("r1");
+    expect(screen.queryByTestId("pj-pill-receive")).toBeNull();
+    off();
+  });
 });
+

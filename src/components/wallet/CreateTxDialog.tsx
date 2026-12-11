@@ -52,9 +52,11 @@ export function CreateTxDialog({ plan, recipient, amount, query, scriptType, inf
   const [fastest, setFastest] = useState<number | "failed" | null>(null);
   const [confirmed, setConfirmed] = useState<string | null>(null);
   const sats = t("common.sats", { defaultValue: "sats" });
-  const { sessions } = usePayjoinSessions();
+  const { sessions, receives } = usePayjoinSessions();
   /** A coin of the plan went into a Payjoin payment since the plan was made: never build it */
   const lockedCoin = useMemo(() => { const l = lockedOutpoints(sessions); return plan.selected.some(c => l.has(outpointOf(c))); }, [sessions, plan]);
+  /** A coin of the plan is reserved by a Payjoin receive (picked by hand): allowed, with the warning */
+  const receiveCoin = useMemo(() => { const l = lockedOutpoints([], receives); return plan.selected.some(c => l.has(outpointOf(c))); }, [receives, plan]);
   /** Change addresses open Payjoin payments pay to: never reused here, after a reload too */
   const sessionReserved = useMemo(() => sessionChangeIndexes(sessions, infos), [sessions, infos]);
   // A change index is taken only once its PSBT left the app, so abandoned drafts reserve nothing.
@@ -184,6 +186,7 @@ export function CreateTxDialog({ plan, recipient, amount, query, scriptType, inf
                 </div>
               )}
 
+              {receiveCoin && <p role="note" data-testid="create-tx-receive-coin" className="text-severity-medium">{t("wallet.payjoin.receive.spendEnds", { defaultValue: "Spending this coin ends the Payjoin. The sender's normal payment can still arrive." })}</p>}
               {lockedCoin && <p role="alert" data-testid="create-tx-locked" className="text-severity-critical">{t("wallet.payjoin.lockedPlan", { defaultValue: "A coin in this plan is in a Payjoin payment in progress. Suggest a selection again." })}</p>}
               {error && <p role="alert" className="text-severity-critical">{error}</p>}
 

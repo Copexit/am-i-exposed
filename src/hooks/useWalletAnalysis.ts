@@ -27,6 +27,7 @@ import {
   walletKey, loadSnapshot, saveSnapshot, forgetWallet, fullRescanReason, lastUsedIndex, savedEpoch, onSavedWalletsChanged,
   SavedWalletError, SNAPSHOT_VERSION, type WalletSnapshot,
 } from "@/lib/wallet/saved-wallets";
+import { PAYJOIN_USED_KEY, storage } from "@/lib/platform";
 import { snapshotDek } from "@/hooks/walletVault";
 
 export type { UtxoTraceResult } from "@/lib/wallet/scan";
@@ -310,7 +311,19 @@ export function useWalletAnalysis() {
         const localApi = isLocalApi(cfg.mempoolBaseUrl);
         const { walletGapLimit: savedGap, minSats } = getAnalysisSettings();
         // The low default keeps hosted scans short (throttled); a self-hosted backend scans like a wallet
-        const settingGap = localApi && savedGap === DEFAULT_ANALYSIS_SETTINGS.walletGapLimit ? STANDARD_GAP_LIMIT : savedGap;
+        const baseGap = localApi && savedGap === DEFAULT_ANALYSIS_SETTINGS.walletGapLimit ? STANDARD_GAP_LIMIT : savedGap;
+        // Addresses handed to Payjoin receive sessions and still unused: walk far enough to find a payment to any.
+        // Payjoin code and records load only on a device that ever created a session (usePayjoinSessions).
+        const payjoinUsed = (() => { try { return storage.getItem(PAYJOIN_USED_KEY) === "1"; } catch { return false; } })();
+        const payjoinGap = !payjoinUsed ? 0 : await (async () => {
+          const [{ payjoinStore }, { scanGapFor, unusedGivenRun }, { walletId, walletKey: keyOf }] = await Promise.all([
+            import("@/lib/payjoin/store"), import("@/lib/payjoin/receive/address"), import("@/lib/wallet/psbt-builder"),
+          ]);
+          const run = unusedGivenRun(snap?.infos ?? [], await payjoinStore().givenOut(walletId(keyOf(input, parsed.scriptType))));
+          return run > 0 ? scanGapFor(run) : 0;
+        })().catch(() => 0);
+        if (controller.signal.aborted) return;
+        const settingGap = Math.max(baseGap, payjoinGap);
         const traceOpts = () => {
           const settings = getAnalysisSettings();
           return {

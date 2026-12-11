@@ -116,8 +116,9 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
   /** Single-sig wallets only: a multisig or unparsable input cannot build a PSBT here. The id keys the signer answer. */
   const wid = useMemo(() => { if (!spend) return null; try { return walletId(walletKey(spend.query, spend.scriptType)); } catch { return null; } }, [spend]);
   const singleSig = wid !== null;
-  const { sessions } = usePayjoinSessions();
-  const locked = useMemo(() => lockedOutpoints(sessions), [sessions]);
+  const { sessions, receives } = usePayjoinSessions();
+  /** Coins of open Payjoin payments and coins Payjoin receives reserved: never in a suggested plan (manual control may still take a reserved one) */
+  const locked = useMemo(() => lockedOutpoints(sessions, receives), [sessions, receives]);
   /** Paying an address an open session pays: blocked (it would pay twice) */
   const sameAddress = recipientOk ? sessions.find(s => coinsLocked(s.lock) && s.lock.recipient.address === recipient) : undefined;
   const walletOps = useMemo(() => new Set(utxos.map(outpointOf)), [utxos]);
