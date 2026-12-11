@@ -342,8 +342,10 @@ test("reload in sign: the pill reopens it and the countdown resumes with the tim
   const before = await secondsLeft(rs);
   expect(before).toBeLessThanOrEqual(15 * 60);
 
+  // A reload keeps no wallet key: once the reloaded page has started (its notice), the wallet's link opens it again
   await page.reload();
-  await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("session-wallet-gone")).toBeVisible({ timeout: 15_000 });
+  await openWallet(page);
   await expect(pill(page)).toHaveAccessibleName(/Signature needed/, { timeout: 20_000 });
   await pill(page).click();
   rs = screen(page);

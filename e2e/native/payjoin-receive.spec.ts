@@ -206,9 +206,12 @@ async function startReceive(page: Page): Promise<string> {
   return address;
 }
 
-/** After a reload: the wallet loads again and the pill opens the session's Receive screen. */
+/** After a reload (which keeps no wallet key): the wallet's link opens it again and the pill opens the session's Receive screen. */
 async function reopen(page: Page): Promise<Locator> {
   await page.reload();
+  // The reloaded page has started (its notice) before the link opens: a hash change before then is not seen
+  await expect(page.getByTestId("session-wallet-gone")).toBeVisible({ timeout: 15_000 });
+  await page.goto(`/#xpub=${encodeURIComponent(DESCRIPTOR)}`);
   await loadWallet(page);
   await expect(pill(page)).toBeVisible({ timeout: 20_000 });
   await pill(page).click();
