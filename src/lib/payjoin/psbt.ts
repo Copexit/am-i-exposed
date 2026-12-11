@@ -255,7 +255,7 @@ const derOf = (o: KeyOrigin, chain: 0 | 1, index: number): Der => ({ fingerprint
  * against the derived script and the wallet's amount (the previous tx, hash checked, wins
  * over what the PSBT says), redeemScript. Non-taproot inputs need the previous tx.
  */
-export function ownInputFields(key: WalletKey, origin: KeyOrigin, mine: OwnInput, inp: TxIn, prevTxHex: Map<string, string>) {
+export function ownInputFields(key: WalletKey, origin: KeyOrigin, mine: OwnInput, inp: TxIn, prevTxHex: Map<string, string>): Parameters<btc.Transaction["addInput"]>[0] {
   const op = outpointOf(inp);
   const { pub, pay } = walletPayment(key, mine.chain, mine.index);
   const hex = prevTxHex.get(bytesToHex(inp.txid!));
