@@ -71,7 +71,13 @@ async function load(desktop: boolean) {
 
 // The USB tab was the last one used, so it opens (the last-used tab is remembered)
 beforeEach(() => { invoke.mockReset(); matchSigned.mockClear(); localStorage.clear(); localStorage.setItem("ami-psbt-export", "usb"); pairingHandler = null; });
-afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
+// jsdom has no scrollIntoView: a test that stubs it puts the original descriptor (none) back
+const scrollIntoViewDesc = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+afterEach(() => {
+  cleanup(); vi.unstubAllEnvs();
+  if (scrollIntoViewDesc) Object.defineProperty(Element.prototype, "scrollIntoView", scrollIntoViewDesc);
+  else delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
 
 describe("SignStep Device (USB) tab", () => {
   it("is not offered on the website", async () => {
@@ -130,6 +136,34 @@ describe("SignStep Device (USB) tab", () => {
     expect(onExported).toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("psbt-continue"));
     expect(onSigned).toHaveBeenCalledWith("c2lnbmVk");
+  });
+
+  it("a signature from the device scrolls to the result, focuses Analyze and broadcast, and hides the device controls", async () => {
+    const scrolled = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollIntoView", { value: scrolled, configurable: true, writable: true });
+    device("aabbccdd");
+    const SignStep = await load(true);
+    render(<SignStep {...base} />);
+    await screen.findByTestId("usb-fingerprint");
+    fireEvent.click(screen.getByTestId("usb-sign"));
+    await screen.findByTestId("psbt-match");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("psbt-continue")));
+    expect(scrolled).toHaveBeenCalled();
+    expect(screen.queryByTestId("usb-panel")).toBeNull();
+  });
+
+  it("checking the signed PSBT again by hand brings the device controls back", async () => {
+    Object.defineProperty(Element.prototype, "scrollIntoView", { value: vi.fn(), configurable: true, writable: true });
+    device("aabbccdd");
+    const SignStep = await load(true);
+    render(<SignStep {...base} />);
+    await screen.findByTestId("usb-fingerprint");
+    fireEvent.click(screen.getByTestId("usb-sign"));
+    await screen.findByTestId("psbt-match");
+    expect(screen.queryByTestId("usb-panel")).toBeNull();
+    fireEvent.click(screen.getByTestId("psbt-check"));
+    expect(await screen.findByTestId("usb-panel")).toBeTruthy();
+    expect(screen.getByTestId("psbt-match")).toBeTruthy();
   });
 
   it("a different transaction back from the device is a mismatch", async () => {

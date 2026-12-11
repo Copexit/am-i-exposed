@@ -90,6 +90,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tor-rtcompat",
+ "webkit2gtk",
  "webpki-roots",
  "windows-registry",
 ]
