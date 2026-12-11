@@ -25,6 +25,8 @@ const errName = (e: unknown): string => (typeof e === "object" && e !== null && 
 /** The camera is held by another app or the native scanner is still releasing it. */
 const BUSY = ["NotReadableError", "AbortError", "TrackStartError"];
 const BUSY_RETRY_MS = 300;
+/** A camera request still pending after this shows the photo fallback (a webview with no permission handler never answers). */
+const STALL_MS = 10_000;
 type Cam = { deviceId: string; label: string };
 /** Image-capture extensions (Chrome, Android): not in lib.dom yet. */
 type Caps = MediaTrackCapabilities & { zoom?: { min?: number; max?: number; step?: number }; torch?: boolean };
@@ -62,6 +64,7 @@ export function QrScanBody({ onResult, onClose, closeRef }: {
   const [secure] = useState(cameraAvailable);
   const [cameraOff, setCameraOff] = useState(!secure);
   const [message, setMessage] = useState<Message | null>(null);
+  const [stalled, setStalled] = useState(false); // camera request pending past STALL_MS: the request is kept
   const [progress, setProgress] = useState<AssemblerState>({ kind: "idle" });
   const [announced, setAnnounced] = useState<AssemblerState | null>(null);
   const [reads, setReads] = useState(0); // newly decoded frames, for the "QR read" tick
@@ -179,11 +182,14 @@ export function QrScanBody({ onResult, onClose, closeRef }: {
     let decoder: Awaited<ReturnType<typeof createFrameDecoder>> | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
     let busy = false;
+    let stall: ReturnType<typeof setTimeout> | undefined;
     activeRef.current = true;
     const stop = () => {
       stopped = true;
       activeRef.current = false;
       clearInterval(timer);
+      clearTimeout(stall);
+      setStalled(false);
       trackRef.current = null;
       stream?.getTracks().forEach((tr) => tr.stop());
       decoder?.close();
@@ -221,6 +227,7 @@ export function QrScanBody({ onResult, onClose, closeRef }: {
         if (e instanceof TypeError || errName(e) === "OverconstrainedError") return gum(base);
         throw e;
       });
+      stall = setTimeout(() => { if (!stopped) setStalled(true); }, STALL_MS);
       try {
         try {
           stream = await attempt();
@@ -231,6 +238,8 @@ export function QrScanBody({ onResult, onClose, closeRef }: {
           stream = await attempt();
         }
       } catch (err) {
+        clearTimeout(stall);
+        setStalled(false);
         if (stopped) return;
         const name = errName(err);
         // A remembered or chosen camera that fails: the default camera instead; forgotten only when
@@ -245,6 +254,8 @@ export function QrScanBody({ onResult, onClose, closeRef }: {
         setMessage(name === "NotAllowedError" ? "denied" : BUSY.includes(name) ? "busy" : "noCamera");
         return;
       }
+      clearTimeout(stall);
+      setStalled(false);
       if (stopped) { stream.getTracks().forEach((tr) => tr.stop()); return; }
       const track = stream.getVideoTracks()[0];
       trackRef.current = track ?? null;
@@ -525,6 +536,11 @@ export function QrScanBody({ onResult, onClose, closeRef }: {
             </p>
           )}
           {message && <p className="text-muted">{messageText[message]}</p>}
+          {stalled && !message && (
+            <p className="text-muted">
+              {t("qr.stalled", { defaultValue: "The camera has not started. Allow camera access if asked, or take a photo of the QR, or paste it." })}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2 empty:hidden">
@@ -540,7 +556,7 @@ export function QrScanBody({ onResult, onClose, closeRef }: {
               {t("qr.retryCamera", { defaultValue: "Try camera again" })}
             </button>
           )}
-          {cameraOff && (
+          {(cameraOff || stalled) && (
             <label className={actionBtn}>
               <Camera size={16} aria-hidden="true" />
               {t("qr.photo", { defaultValue: "Take a photo of the QR" })}

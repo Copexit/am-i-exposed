@@ -97,6 +97,11 @@ export function Outcome({ screen, rec, appNetwork, onClose }: { screen: PjScreen
           </p>
         </div>
       )}
+      {screen === "paid-payjoin" && confirming && (
+        <p data-testid="pj-rbf-note" className="text-[13px] text-muted leading-relaxed">
+          {t("wallet.payjoin.rbfNote", { defaultValue: "This Payjoin cannot be fee-bumped by the sender alone, because the recipient's input would need a new signature. If it stays stuck, spend the same coins to yourself with a higher fee in your wallet to replace it." })}
+        </p>
+      )}
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
         <button type="button" onClick={onClose} className={SECONDARY}>{t("common.close", { defaultValue: "Close" })}</button>
         {paid && txid && lock.network === appNetwork && (

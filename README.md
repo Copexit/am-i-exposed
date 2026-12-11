@@ -9,6 +9,8 @@
 
 Paste a Bitcoin address, transaction ID, xpub/descriptor, PSBT or raw transaction (or open a .psbt/.txn file, or scan a static, animated BC-UR or BBQr QR code). Get a privacy score 0-100. Find out what the blockchain reveals about you - before someone else does.
 
+It is also a **watch-only wallet**: import an xpub, descriptor or hardware wallet export to see the balance, coins, labels and privacy of the whole wallet, choose coins, create a PSBT, sign it on your hardware wallet and broadcast it through your own node. Keys never enter the app. See [Watch-only wallet](#watch-only-wallet).
+
 *Because Chainalysis already checked.*
 
 > **Are you an agent?** Scan a transaction right now:
@@ -36,6 +38,24 @@ For the full technical deep-dive - every heuristic, scoring weight, academic ref
 3. 34 heuristics (28 transaction-level, 6 address-level), 10 chain analysis modules, and entity matching against 364 known services run client-side
 4. Boltzmann entropy is computed on-device using a Rust/WASM engine
 5. You get a privacy score (0-100), letter grade, detailed findings, and actionable recommendations
+
+## Watch-only wallet
+
+am-i.exposed holds only public keys: private keys and seed phrases are never entered or stored, so it cannot spend on its own. A hardware wallet (or other signer) signs every transaction. What exists today (single-sig only; multisig is not supported yet):
+
+- **Import** - paste an xpub/ypub/zpub/tpub or a single-sig descriptor (BIP44/49/84/86), open a wallet export file (Coldcard generic JSON, Sparrow, Bitcoin Core `listdescriptors`), or scan an animated QR code (BBQr from Coldcard, BC-UR `crypto-account`/`crypto-output`/`crypto-hdkey` from Keystone, Passport, Jade, SeedSigner). Exports with key origin keep the master fingerprint; a bare xpub asks for it before signing.
+- **See** - balance, every coin (UTXO), transaction history and a privacy audit of the whole wallet: address reuse, UTXO hygiene, spending patterns, fingerprint consistency, consolidation history.
+- **Labels** - BIP329 label import and export (Sparrow-compatible); labels mark coins and guide coin selection. Coins can be frozen (left out of coin selection).
+- **Choose coins** - the Coin Selection Advisor ranks plans by privacy, with manual selection and recipient checks.
+- **Create a PSBT** - Create transaction builds an unsigned PSBT from a plan (change to the next unused change address, RBF, anti-fee-sniping locktime, BIP32 derivations so the signer can verify the change).
+- **Sign** - hand the PSBT to the signer as an animated QR code (BBQr or UR), a `.psbt` file or base64 text, then bring the signed copy back the same way. The desktop app also signs over USB (Ledger, Coldcard, Trezor, KeepKey, BitBox02, Specter-DIY). The signed transaction is checked against what was reviewed.
+- **Payjoin** - pay a BIP77 Payjoin payment link (sending only; BIP78 v1 links are paid normally).
+- **Broadcast** - opt-in, to the configured backend: mempool.space, or your own node (mempool instance, or Electrum in the desktop and Android apps).
+- **Saved wallets** - bookmark a wallet for quick refresh, with an optional password lock for the saved xpubs.
+
+**What leaves the device:** the xpub stays local; the addresses derived from it are looked up on the configured backend, which sees your IP together with every address and can link them as one wallet. On the hosted site that is mempool.space unless you point it to your own node. For spending, the desktop/Android app or a self-hosted copy (Umbrel, StartOS) is safer than the hosted site, because the code comes from a release you installed.
+
+Not built yet: Receive (next unused address with on-device verification), fee bumping, multisig. See [`docs/wallet-roadmap.md`](./docs/wallet-roadmap.md).
 
 ## Privacy disclosure
 
@@ -164,7 +184,7 @@ The full entity index covers **30M+ addresses** using a priority-budgeted binary
 
 ### Wallet analysis (paste an xpub or descriptor)
 
-Full wallet-level privacy audit with BIP44/49/84/86 derivation support. Scans derived addresses across the gap limit and produces an aggregate privacy assessment covering address reuse, UTXO hygiene, spending patterns, fingerprint consistency, and consolidation history.
+Part of the [watch-only wallet](#watch-only-wallet). Full wallet-level privacy audit with BIP44/49/84/86 derivation support. Scans derived addresses across the gap limit and produces an aggregate privacy assessment covering address reuse, UTXO hygiene, spending patterns, fingerprint consistency, and consolidation history.
 
 ### Before You Send (paste a PSBT or raw transaction)
 

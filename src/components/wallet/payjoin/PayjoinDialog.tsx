@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
-import { AlertTriangle, ArrowLeftRight, Check, CircleCheck, Loader2, PenLine, X } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Check, CircleCheck, CircleHelp, Loader2, PenLine, X } from "lucide-react";
 import * as btc from "@scure/btc-signer";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useNetwork } from "@/context/NetworkContext";
@@ -114,6 +114,7 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
   const [id, setId] = useState<string | null>(p.sessionId ?? null);
   const [local, setLocal] = useState<Local | null>(p.sessionId ? null : "review");
   const [busy, setBusy] = useState(false);
+  const [about, setAbout] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<PayjoinRecord | null>(null);
   const view = sessions.find(s => s.lock.id === id) ?? null;
@@ -290,16 +291,23 @@ export function PayjoinDialog(p: PayjoinDialogProps) {
             <h2 id="payjoin-dialog-title" className="flex items-center gap-2 text-[17px] font-semibold text-foreground">
               <ArrowLeftRight size={16} className="text-bitcoin" aria-hidden="true" />{title}<ExperimentalBadge />
             </h2>
+            <div className="flex items-center gap-1">
+            <button type="button" data-testid="pj-about-toggle" aria-expanded={about} aria-controls="pj-about" onClick={() => setAbout(a => !a)}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-2 text-[13px] text-muted hover:text-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-bitcoin">
+              <CircleHelp size={15} aria-hidden="true" />{t("wallet.payjoin.about", { defaultValue: "What is Payjoin?" })}
+            </button>
             {!busy && (
               <button type="button" onClick={() => void close()} aria-label={t("common.close", { defaultValue: "Close" })} className="p-2 -mr-2 text-muted hover:text-foreground cursor-pointer">
                 <X size={18} />
               </button>
             )}
+            </div>
           </div>
           <Stepper at={pos.at} done={pos.done} waiting={shown === "waiting"} />
         </div>
 
         <div className="px-5 sm:px-7 py-5 space-y-5 text-sm pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          {about && <AboutPayjoin />}
           {lock && lock.network !== appNetwork && (
             // Opened on the app's network: waiting, the chain watch and stop use the session's own backend; hand-offs wait for the switch
             <div data-testid="pj-other-network" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-severity-medium/40 bg-severity-medium/10 px-4 py-3">
@@ -354,6 +362,24 @@ function Stepper({ at, done, waiting }: { at: number; done: number; waiting: boo
         })}
       </ol>
     </div>
+  );
+}
+
+function AboutPayjoin() {
+  const { t } = useTranslation();
+  const points = [
+    t("wallet.payjoin.about1", { defaultValue: "Both sides add coins to the payment, so an outside observer can tell less reliably who paid how much." }),
+    t("wallet.payjoin.about2", { defaultValue: "The recipient's coin joins the transaction, so the recipient also consolidates." }),
+    t("wallet.payjoin.about3", { defaultValue: "You sign twice: a normal payment as a fallback, then the Payjoin version." }),
+    t("wallet.payjoin.about4", { defaultValue: "The fee is slightly higher, within the limit shown on the review screen." }),
+    t("wallet.payjoin.about5", { defaultValue: "The Payjoin servers cannot read the transaction. The relay sees only your IP address, the mailbox only the mailbox id." }),
+    t("wallet.payjoin.about6", { defaultValue: "If anything fails, it is a normal payment. A Payjoin is not a CoinJoin." }),
+  ];
+  return (
+    <section id="pj-about" data-testid="pj-about" className="rounded-lg border border-hairline bg-surface-inset px-4 py-3 space-y-2">
+      <h3 className="text-[15px] font-medium text-foreground">{t("wallet.payjoin.aboutTitle", { defaultValue: "About Payjoin" })}</h3>
+      <ul className="list-disc pl-5 space-y-1 text-[13px] text-muted leading-relaxed">{points.map(x => <li key={x}>{x}</li>)}</ul>
+    </section>
   );
 }
 
@@ -572,7 +598,11 @@ function NewPayment({ plan, request, feeRate, walletKeyValue: key, infos, origin
         </Row>
         <Row label={t("wallet.psbt.amount", { defaultValue: "Amount" })}><span className="num">{fmtN(plan.paymentAmount)} {sats}</span></Row>
         <Row label={t("wallet.coinSel.fee", { defaultValue: "Fee" })}><span className="num">{fmtN(plan.fee)} {sats} ({fmtN(paidRate)} sat/vB)</span></Row>
+        <p data-testid="pj-fee-bound" className="col-span-2 num text-foreground">{t("wallet.payjoin.feeBound", { max: fmtN(plan.fee + (feeHelp ? limit : 0)), defaultValue: "Fee: up to {{max}} sats" })}</p>
         <Row label={t("wallet.coinSel.inputs", { defaultValue: "Inputs" })}><span className="num">{fmtN(plan.selected.length)} ({fmtN(plan.inputTotal)} {sats})</span></Row>
+        <div className="col-span-2 rounded-lg border border-dashed border-hairline-strong px-3 py-2 text-[13px] text-muted leading-relaxed" data-testid="pj-recipient-coin">
+          {t("wallet.payjoin.recipientCoin", { defaultValue: "The recipient may add one of their own coins as an input. It will appear in the transaction, but it is theirs, not yours." })}
+        </div>
         <Row label={t("wallet.payjoin.endpoint", { defaultValue: "Payjoin server" })}><span className="font-mono text-[13px]">{hostOf(request.pj ?? "")}</span></Row>
         <Row label={t("wallet.payjoin.expiry", { defaultValue: "Request" })}>
           {expiresAt !== null

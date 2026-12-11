@@ -3,7 +3,7 @@ import { BreadcrumbJsonLd } from "@/components/BreadcrumbJsonLd";
 
 const TITLE = "Install am-i.exposed - Desktop, Android, Umbrel and StartOS";
 const DESCRIPTION =
-  "Download the am-i.exposed Bitcoin privacy scanner for Linux, Windows, macOS and Android, or install it on your Umbrel or StartOS node. Verifiable releases, no accounts, no telemetry.";
+  "Download the am-i.exposed Bitcoin privacy scanner and watch-only wallet for Linux, Windows, macOS and Android, or install it on your Umbrel or StartOS node. Verifiable releases, no accounts, no telemetry.";
 
 export const metadata: Metadata = {
   title: TITLE,

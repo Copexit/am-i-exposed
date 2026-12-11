@@ -268,7 +268,9 @@ describe("CoinSelector: spending decision tree", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check if this address was used before" }));
     expect(getAddress).toHaveBeenCalledWith(FRESH);
     expect(await screen.findByTestId("spend-alert-reused-api")).toBeTruthy();
-    expect(screen.getByTestId("reuse-result").textContent).toMatch(/shows earlier transactions for this address/);
+    // Neutral: the alert card carries the warning, a red line here read like a failed check
+    expect(screen.getByTestId("reuse-result").textContent).toBe("Checked on mempool.space: already used.");
+    expect(screen.getByTestId("reuse-result").className).not.toMatch(/severity/);
     // Another address: the answer no longer applies
     fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT } });
     expect(screen.queryByTestId("reuse-result")).toBeNull();

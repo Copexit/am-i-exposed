@@ -95,9 +95,15 @@ tauri-plugin-autostart = "2"
 # Blockstream PIN server with its own HTTP client, past the app's proxy and Tor.
 # bhwi itself is vendored (vendor/bhwi, [patch.crates-io] below) only to relax its exact
 # dependency pins (getrandom =0.2.16 clashed with arti, zeroize =1.8.1 held keyring back).
+# It also reads a Trezor's master fingerprint from the m/84'/coin'/0' reply's root_fingerprint
+# instead of asking for m, which recent firmware warns about (src/trezor/interpreter.rs).
 bhwi = { version = "0.1", default-features = false }
 bhwi-async = { version = "=0.1.1", default-features = false, features = ["bitbox", "coldcard", "keepkey", "ledger", "specter", "trezor"] }
 bhwi-async-transport = { version = "=0.1.1", default-features = false, features = ["bitbox", "coldcard", "keepkey", "ledger", "specter", "trezor"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# MediaStream setting for the QR scanner's camera (src/lib.rs); same crate and version wry uses
+webkit2gtk = { version = "3", features = ["v2_38"] }
 
 [target.'cfg(windows)'.dependencies]
 # Turning the bitcoin: handler off removes only the per-user key it wrote

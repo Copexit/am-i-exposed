@@ -88,7 +88,7 @@ export function NativeHome({
         onSubmit={onSubmit}
         isLoading={false}
         inputRef={inputRef}
-        {...(IS_MOBILE_APP ? { placeholder: t("native.home.placeholderShort", { defaultValue: "Address or txid" }) } : {})}
+        {...(IS_MOBILE_APP ? { placeholder: t("native.home.placeholderShort", { defaultValue: "Address, txid, xpub" }) } : {})}
       />
 
       {hasHistory ? (
