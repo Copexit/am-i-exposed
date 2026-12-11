@@ -244,25 +244,32 @@ describe("QrScanner", () => {
     const optionIds = () => [...select().options].map((o) => o.value);
 
     it("asks for 720p by default and shows the resolution the camera delivers", async () => {
-      const gum = setCamera(async () => fakeStream("environment", "cam-1", { settings: { width: 1280, height: 720 } }).stream);
+      const gum = setCamera(async () => fakeStream("environment", "cam-1", { settings: { width: 1280, height: 720 }, caps: { width: { max: 3840 }, height: { max: 2160 } } }).stream);
       render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
       await waitFor(() => expect(gum).toHaveBeenCalledWith({ video: { facingMode: "environment", ...HD } }));
       expect(await screen.findByText("1280x720")).toBeTruthy();
       expect(select().value).toBe("720p");
-      expect(optionIds()).toEqual(["480p", "720p", "1080p", "4k"]);
+      await waitFor(() => expect(optionIds()).toEqual(["480p", "720p", "1080p"]));
     });
 
-    it("lists only what the camera supports and shows the nearest one for a remembered 4K", async () => {
-      localStorage.setItem("ami-qr-resolution", "4k");
-      const gum = setCamera(async () => fakeStream("environment", "cam-1", { caps: { width: { max: 1920 }, height: { max: 1080 } } }).stream);
+    it("without getCapabilities (WebKitGTK) offers only 480p and 720p", async () => {
+      setCamera(async () => fakeStream("environment", "cam-1", { settings: { width: 1280, height: 720 } }).stream);
       render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
-      await waitFor(() => expect(gum).toHaveBeenCalledWith({ video: { facingMode: "environment", width: { ideal: 3840 }, height: { ideal: 2160 }, zoom: true } }));
-      await waitFor(() => expect(optionIds()).toEqual(["480p", "720p", "1080p"]));
-      expect(select().value).toBe("1080p");
+      expect(await screen.findByText("1280x720")).toBeTruthy();
+      await waitFor(() => expect(optionIds()).toEqual(["480p", "720p"]));
+    });
+
+    it("a remembered 4K asks for 1080p; the list keeps only what the camera supports", async () => {
+      localStorage.setItem("ami-qr-resolution", "4k");
+      const gum = setCamera(async () => fakeStream("environment", "cam-1", { caps: { width: { max: 1280 }, height: { max: 720 } } }).stream);
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      await waitFor(() => expect(gum).toHaveBeenCalledWith({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 }, zoom: true } }));
+      await waitFor(() => expect(optionIds()).toEqual(["480p", "720p"]));
+      expect(select().value).toBe("720p");
     });
 
     it("a change is remembered and restarts the stream, keeping the assembled parts", async () => {
-      const { stop, stream } = fakeStream();
+      const { stop, stream } = fakeStream("environment", "cam-1", { caps: { width: { max: 1920 }, height: { max: 1080 } } });
       const gum = setCamera(async () => stream);
       decoder.decode.mockResolvedValueOnce("B$HP0300" + "70736274ff");
       render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);

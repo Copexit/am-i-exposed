@@ -8,8 +8,7 @@ export const RESOLUTIONS = [
   { id: "480p", label: "480p", width: 640, height: 480 },
   { id: "720p", label: "720p", width: 1280, height: 720 },
   { id: "1080p", label: "1080p", width: 1920, height: 1080 },
-  { id: "4k", label: "4K", width: 3840, height: 2160 },
-] as const;
+] as const; // No 4K: it adds nothing for QR codes and stalled animated scans on phones
 export type Resolution = (typeof RESOLUTIONS)[number];
 export type ResolutionId = Resolution["id"];
 export const DEFAULT_RESOLUTION: ResolutionId = "720p";
@@ -24,13 +23,14 @@ function write(key: string, value: string): void {
 }
 
 /**
- * Options the camera can deliver, from track.getCapabilities(); all four when unknown.
+ * Options the camera can deliver, from track.getCapabilities(). Unknown (WebKitGTK has no
+ * getCapabilities): 480p and 720p only, which nearly every webcam delivers.
  * Long and short sides are compared, since some cameras report a portrait max.
  */
 export function resolutionOptions(caps: { width?: { max?: number }; height?: { max?: number } } | undefined): Resolution[] {
   const w = caps?.width?.max;
   const h = caps?.height?.max;
-  if (!w || !h) return [...RESOLUTIONS];
+  if (!w || !h) return RESOLUTIONS.slice(0, 2);
   const long = Math.max(w, h);
   const short = Math.min(w, h);
   const fit = RESOLUTIONS.filter((r) => r.width <= long && r.height <= short);
@@ -45,6 +45,7 @@ export function nearestResolution(id: ResolutionId, options: readonly Resolution
 
 export function loadResolution(): ResolutionId {
   const v = read(RESOLUTION_KEY);
+  if (v === "4k") return "1080p"; // removed option
   return RESOLUTIONS.find((r) => r.id === v)?.id ?? DEFAULT_RESOLUTION;
 }
 export const saveResolution = (id: ResolutionId) => write(RESOLUTION_KEY, id);

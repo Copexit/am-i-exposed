@@ -11,9 +11,17 @@ const cam = (deviceId: string, label = "") => ({ deviceId, label });
 beforeEach(() => localStorage.clear());
 
 describe("resolutionOptions", () => {
-  it("lists all four without capabilities", () => {
-    expect(ids(resolutionOptions(undefined))).toEqual(["480p", "720p", "1080p", "4k"]);
-    expect(ids(resolutionOptions({}))).toEqual(["480p", "720p", "1080p", "4k"]);
+  it("offers no 4K", () => {
+    expect(ids([...RESOLUTIONS])).toEqual(["480p", "720p", "1080p"]);
+  });
+
+  it("offers only 480p and 720p when the camera reports no capabilities (WebKitGTK)", () => {
+    expect(ids(resolutionOptions(undefined))).toEqual(["480p", "720p"]);
+    expect(ids(resolutionOptions({}))).toEqual(["480p", "720p"]);
+  });
+
+  it("a 4K camera tops out at 1080p", () => {
+    expect(ids(resolutionOptions({ width: { max: 3840 }, height: { max: 2160 } }))).toEqual(["480p", "720p", "1080p"]);
   });
 
   it("keeps only the options within width.max / height.max", () => {
@@ -37,6 +45,11 @@ describe("remembered resolution", () => {
     expect(loadResolution()).toBe("720p");
   });
 
+  it("a remembered 4K choice becomes 1080p", () => {
+    localStorage.setItem("ami-qr-resolution", "4k");
+    expect(loadResolution()).toBe("1080p");
+  });
+
   it("round-trips", () => {
     saveResolution("1080p");
     expect(localStorage.getItem("ami-qr-resolution")).toBe("1080p");
@@ -45,7 +58,7 @@ describe("remembered resolution", () => {
 
   it("falls back to the nearest supported option", () => {
     const opts = RESOLUTIONS.slice(0, 2);
-    expect(nearestResolution("4k", opts)).toBe("720p");
+    expect(nearestResolution("1080p", opts)).toBe("720p");
     expect(nearestResolution("480p", opts)).toBe("480p");
   });
 });
