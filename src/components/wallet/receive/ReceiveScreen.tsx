@@ -191,7 +191,7 @@ export function ReceiveScreen({ walletId, network, walletKey, infos, onClose, on
                 </div>
               </div>
               {HW_AVAILABLE && deviceOrigin && addressIndex !== undefined && (
-                <VerifyOnDevice address={address} addressIndex={addressIndex} accountPath={deviceOrigin.accountPath} fingerprint={deviceOrigin.fingerprint}
+                <VerifyOnDevice key={address} address={address} addressIndex={addressIndex} accountPath={deviceOrigin.accountPath} fingerprint={deviceOrigin.fingerprint}
                   scriptType={walletKey.scriptType} network={network} />
               )}
               <div className="space-y-1.5">
