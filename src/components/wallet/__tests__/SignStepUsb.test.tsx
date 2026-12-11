@@ -71,7 +71,13 @@ async function load(desktop: boolean) {
 
 // The USB tab was the last one used, so it opens (the last-used tab is remembered)
 beforeEach(() => { invoke.mockReset(); matchSigned.mockClear(); localStorage.clear(); localStorage.setItem("ami-psbt-export", "usb"); pairingHandler = null; });
-afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
+// jsdom has no scrollIntoView: a test that stubs it puts the original descriptor (none) back
+const scrollIntoViewDesc = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+afterEach(() => {
+  cleanup(); vi.unstubAllEnvs();
+  if (scrollIntoViewDesc) Object.defineProperty(Element.prototype, "scrollIntoView", scrollIntoViewDesc);
+  else delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
 
 describe("SignStep Device (USB) tab", () => {
   it("is not offered on the website", async () => {
@@ -134,7 +140,7 @@ describe("SignStep Device (USB) tab", () => {
 
   it("a signature from the device scrolls to the result, focuses Analyze and broadcast, and hides the device controls", async () => {
     const scrolled = vi.fn();
-    Element.prototype.scrollIntoView = scrolled;
+    Object.defineProperty(Element.prototype, "scrollIntoView", { value: scrolled, configurable: true, writable: true });
     device("aabbccdd");
     const SignStep = await load(true);
     render(<SignStep {...base} />);
