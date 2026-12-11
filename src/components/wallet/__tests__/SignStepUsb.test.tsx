@@ -152,6 +152,20 @@ describe("SignStep Device (USB) tab", () => {
     expect(screen.queryByTestId("usb-panel")).toBeNull();
   });
 
+  it("checking the signed PSBT again by hand brings the device controls back", async () => {
+    Object.defineProperty(Element.prototype, "scrollIntoView", { value: vi.fn(), configurable: true, writable: true });
+    device("aabbccdd");
+    const SignStep = await load(true);
+    render(<SignStep {...base} />);
+    await screen.findByTestId("usb-fingerprint");
+    fireEvent.click(screen.getByTestId("usb-sign"));
+    await screen.findByTestId("psbt-match");
+    expect(screen.queryByTestId("usb-panel")).toBeNull();
+    fireEvent.click(screen.getByTestId("psbt-check"));
+    expect(await screen.findByTestId("usb-panel")).toBeTruthy();
+    expect(screen.getByTestId("psbt-match")).toBeTruthy();
+  });
+
   it("a different transaction back from the device is a mismatch", async () => {
     device("aabbccdd");
     matchSigned.mockReturnValueOnce([{ kind: "inputs" }] as never);

@@ -186,14 +186,14 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
       <section className="space-y-3 border-t border-hairline pt-4" aria-labelledby="signed-title">
         <h3 id="signed-title" className="text-[15px] font-medium text-foreground">{t("wallet.psbt.signedTitle", { defaultValue: "Signed it? Bring it back" })}</h3>
         <div className="flex items-center gap-2">
-          <InputExtras onPayload={(p) => { setPaste(p); check(p); }} onError={setFileError} />
+          <InputExtras onPayload={(p) => { setPaste(p); check(p); setUsbSigned(false); }} onError={setFileError} />
           <span className="text-[13px] text-muted">{t("wallet.psbt.signedHelp", { defaultValue: "Scan the signed QR, open the signed file, or paste it below." })}</span>
         </div>
         {fileError && <p role="alert" className="text-severity-critical text-[13px]">{fileError}</p>}
         <textarea value={paste} onChange={e => { setPaste(e.target.value); setChecked(null); setUsbSigned(false); }} rows={3} spellCheck={false} data-testid="psbt-signed-input"
           placeholder={t("wallet.psbt.pastePlaceholder", { defaultValue: "Signed PSBT (base64 or hex) or signed transaction hex" })}
           className="w-full rounded-lg bg-surface-inset border border-card-border p-3 font-mono text-[12px] text-foreground focus:border-bitcoin/50 focus-visible:outline-none" />
-        <button type="button" data-testid="psbt-check" onClick={() => check(paste)} disabled={!paste.trim()}
+        <button type="button" data-testid="psbt-check" onClick={() => { check(paste); setUsbSigned(false); }} disabled={!paste.trim()}
           className="h-10 px-4 rounded-lg border border-hairline-strong text-foreground hover:border-bitcoin/50 cursor-pointer disabled:opacity-50 disabled:cursor-default">
           {t("wallet.psbt.check", { defaultValue: "Check signed transaction" })}
         </button>
