@@ -89,7 +89,9 @@ describe("ConnectionStep", () => {
   it("hosted + own node names the server and shows the low note", () => {
     net.customApiUrl = "http://192.168.1.5:3006/api";
     render(<ConnectionStep onContinue={() => {}} />);
-    expect(screen.getByText("Private")).toBeTruthy();
+    // A named server cannot be checked as the user's own: never the plain green "Private"
+    expect(screen.queryByText("Private")).toBeNull();
+    expect(screen.getByText("Private only if you run this server").className).toMatch(/text-severity-low/);
     expect(screen.getByText("Lookups go only to the server at 192.168.1.5.")).toBeTruthy();
     expect(screen.queryByText("Lookups go only to your node.")).toBeNull();
     expect(screen.getByText("The page itself still loads from am-i.exposed on every visit.").className).toMatch(/text-severity-low/);

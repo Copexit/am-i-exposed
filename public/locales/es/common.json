@@ -4588,6 +4588,7 @@
   "connect.connection.exposed": "Expuesta",
   "connect.connection.partly": "Parcialmente privada",
   "connect.connection.private": "Privada",
+  "connect.connection.privateIfYours": "Privada solo si el servidor es tuyo",
   "connect.connection.seesAll": "{{host}} ve esta IP junto con cada dirección de esta billetera.",
   "connect.connection.torLinks": "Tor oculta la IP, no las consultas: {{host}} aún puede vincular estas direcciones como una sola billetera.",
   "connect.connection.ownHost": "Las consultas van solo al servidor en {{host}}.",

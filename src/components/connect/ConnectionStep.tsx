@@ -28,7 +28,11 @@ const SEVERITY_CHIP = {
   high: "border-severity-high/40 bg-severity-high/10 text-severity-high",
   medium: "border-severity-medium/40 bg-severity-medium/10 text-severity-medium",
   good: "border-severity-good/40 bg-severity-good/10 text-severity-good",
+  low: "border-severity-low/40 bg-severity-low/10 text-severity-low",
 } as const;
+
+/** An own grade that names a host: private only if that server is the user's, which cannot be checked. */
+const unverified = (grade: ConnectionGrade, host: string | null): boolean => grade.severity === "good" && host !== null;
 
 /** The connection as read here: the grade, the server it names (null: the node serving this page), and the app's Change server */
 interface Resolved { grade: ConnectionGrade; host: string | null; onChangeServer?: () => void }
@@ -68,7 +72,7 @@ export function ConnectionStep(props: ConnectionStepProps): JSX.Element {
   return <Connection render={(r) => <ConnectionView {...props} {...r} />} />;
 }
 
-const DOT = { high: "bg-severity-high", medium: "bg-severity-medium", good: "bg-severity-good" } as const;
+const DOT = { high: "bg-severity-high", medium: "bg-severity-medium", good: "bg-severity-good", low: "bg-severity-low" } as const;
 
 /** Wallet bar: the server's host with the grade's dot; opens the step 4 picture. */
 export function ConnectionChip({ onClick, className = "" }: { onClick: () => void; className?: string }): JSX.Element {
@@ -76,9 +80,12 @@ export function ConnectionChip({ onClick, className = "" }: { onClick: () => voi
   return (
     <Connection render={({ grade, host }) => {
       const label = host ? shortHost(host) : t("connect.connection.yourNodeLabel", { defaultValue: "Your node" });
+      const tone = unverified(grade, host) ? "low" : grade.severity;
       const state = grade.severity === null
         ? t("connect.connection.checking", { defaultValue: "Checking connection..." })
-        : {
+        : tone === "low"
+          ? t("connect.connection.privateIfYours", { defaultValue: "Private only if you run this server" })
+          : {
             high: t("connect.connection.exposed", { defaultValue: "Exposed" }),
             medium: t("connect.connection.partly", { defaultValue: "Partly private" }),
             good: t("connect.connection.private", { defaultValue: "Private" }),
@@ -87,7 +94,7 @@ export function ConnectionChip({ onClick, className = "" }: { onClick: () => voi
         <button type="button" onClick={onClick} aria-haspopup="dialog" title={state}
           aria-label={t("wallet.bar.connection", { host: label, state, defaultValue: "Connection to {{host}}: {{state}}" })}
           className={`inline-flex items-center gap-2 min-h-[44px] min-w-0 px-2.5 rounded-full text-[13px] text-foreground hover:bg-surface-2 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none ${className}`}>
-          <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${grade.severity ? DOT[grade.severity] : "bg-muted"}`} />
+          <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${tone ? DOT[tone] : "bg-muted"}`} />
           <span className="num truncate">{label}</span>
         </button>
       );
@@ -135,11 +142,13 @@ function ConnectionView({
   const own = severity === "good";
   const tor = row === "tor-public" || row === "app-tor";
 
+  const chipTone = unverified(grade, host) ? "low" : severity;
   const chip = {
     high: t("connect.connection.exposed", { defaultValue: "Exposed" }),
     medium: t("connect.connection.partly", { defaultValue: "Partly private" }),
     good: t("connect.connection.private", { defaultValue: "Private" }),
-  }[severity];
+    low: t("connect.connection.privateIfYours", { defaultValue: "Private only if you run this server" }),
+  }[chipTone];
 
   const sentence = {
     "hosted-public": t("connect.connection.seesAll", { host: hostName, defaultValue: "{{host}} sees this IP with every address of this wallet." }),
@@ -197,7 +206,7 @@ function ConnectionView({
       />
 
       <div className="space-y-1.5">
-        <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${SEVERITY_CHIP[severity]}`}>{chip}</span>
+        <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${SEVERITY_CHIP[chipTone]}`}>{chip}</span>
         <p className="text-sm text-foreground leading-relaxed">{sentence}</p>
         {row === "hosted-own" && (
           <p className="text-[13px] text-severity-low">{t("connect.connection.pageNote", { defaultValue: "The page itself still loads from am-i.exposed on every visit." })}</p>

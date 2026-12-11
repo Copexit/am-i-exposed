@@ -4588,6 +4588,7 @@
   "connect.connection.exposed": "Exposé",
   "connect.connection.partly": "Partiellement privé",
   "connect.connection.private": "Privé",
+  "connect.connection.privateIfYours": "Privé seulement si vous gérez ce serveur",
   "connect.connection.seesAll": "{{host}} voit cette IP avec chaque adresse de ce portefeuille.",
   "connect.connection.torLinks": "Tor masque l'IP, pas les consultations : {{host}} peut toujours relier ces adresses en un seul portefeuille.",
   "connect.connection.ownHost": "Les consultations vont uniquement au serveur {{host}}.",

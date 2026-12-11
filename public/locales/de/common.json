@@ -4582,6 +4582,7 @@
   "connect.connection.exposed": "Offengelegt",
   "connect.connection.partly": "Teilweise privat",
   "connect.connection.private": "Privat",
+  "connect.connection.privateIfYours": "Privat nur, wenn du diesen Server betreibst",
   "connect.connection.seesAll": "{{host}} sieht diese IP zusammen mit jeder Adresse dieser Wallet.",
   "connect.connection.torLinks": "Tor verbirgt die IP, nicht die Abfragen: {{host}} kann diese Adressen weiterhin als eine Wallet verknüpfen.",
   "connect.connection.ownHost": "Abfragen gehen nur an den Server unter {{host}}.",

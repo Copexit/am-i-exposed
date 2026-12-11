@@ -4588,6 +4588,7 @@
   "connect.connection.exposed": "Exposta",
   "connect.connection.partly": "Parcialmente privada",
   "connect.connection.private": "Privada",
+  "connect.connection.privateIfYours": "Privada só se o servidor for seu",
   "connect.connection.seesAll": "{{host}} vê este IP junto com cada endereço desta carteira.",
   "connect.connection.torLinks": "O Tor esconde o IP, não as consultas: {{host}} ainda pode vincular estes endereços como uma única carteira.",
   "connect.connection.ownHost": "As consultas vão apenas para o servidor em {{host}}.",

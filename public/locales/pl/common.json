@@ -4860,6 +4860,7 @@
   "connect.connection.exposed": "Ujawniony",
   "connect.connection.partly": "Częściowo prywatny",
   "connect.connection.private": "Prywatny",
+  "connect.connection.privateIfYours": "Prywatny tylko wtedy, gdy to Twój serwer",
   "connect.connection.seesAll": "{{host}} widzi ten adres IP razem z każdym adresem tego portfela.",
   "connect.connection.torLinks": "Tor ukrywa IP, nie zapytania: {{host}} nadal może powiązać te adresy jako jeden portfel.",
   "connect.connection.ownHost": "Zapytania trafiają tylko do serwera {{host}}.",

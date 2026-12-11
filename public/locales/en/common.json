@@ -4582,6 +4582,7 @@
   "connect.connection.exposed": "Exposed",
   "connect.connection.partly": "Partly private",
   "connect.connection.private": "Private",
+  "connect.connection.privateIfYours": "Private only if you run this server",
   "connect.connection.seesAll": "{{host}} sees this IP with every address of this wallet.",
   "connect.connection.torLinks": "Tor hides the IP, not the lookups: {{host}} can still link these addresses as one wallet.",
   "connect.connection.ownHost": "Lookups go only to the server at {{host}}.",
