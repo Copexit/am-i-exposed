@@ -716,8 +716,17 @@ export const receiveWalletsChanged = signal(0);
 
 /** Loaded wallets that can show a session with their own data (Check and Sign 2 need it): the wallet workspace registers. */
 const walletTargets = new Set<{ outpoints: ReadonlySet<string>; open: (id: string) => void }>();
+/** The coins of the session last opened app-wide (no wallet view held them then) */
+let requestedOutpoints: readonly string[] = [];
 export function registerPayjoinWallet(target: { outpoints: ReadonlySet<string>; open: (id: string) => void }): () => void {
   walletTargets.add(target);
+  // Opened app-wide just before this wallet view registered (a click right after the wallet opened):
+  // it moves here, where Check and Sign 2 have the wallet's data
+  const id = payjoinOpenRequest.get();
+  if (id && requestedOutpoints.some((op) => target.outpoints.has(op))) {
+    payjoinOpenRequest.set(null);
+    target.open(id);
+  }
   return () => { walletTargets.delete(target); };
 }
 
@@ -726,6 +735,7 @@ export function openPayjoinSession(id: string, outpoints: readonly string[] = []
   for (const w of walletTargets) {
     if (outpoints.some((op) => w.outpoints.has(op))) { w.open(id); return; }
   }
+  requestedOutpoints = outpoints;
   payjoinOpenRequest.set(id);
 }
 

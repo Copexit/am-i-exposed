@@ -114,6 +114,25 @@ describe("PayjoinPill", () => {
     off(); off2();
   });
 
+  it("opened app-wide just before the wallet holding its coins registered: the session moves to that wallet", async () => {
+    m.value.sessions = [view("s1")];
+    m.value.openCount = 1;
+    both();
+    fireEvent.click(screen.getByRole("button", { name: /Payjoin in progress/ }));
+    expect(payjoinOpenRequest.get()).toBe("s1");
+    const other = vi.fn();
+    const off2 = registerPayjoinWallet({ outpoints: new Set([`${"b".repeat(64)}:0`]), open: other });
+    expect(payjoinOpenRequest.get()).toBe("s1");
+    const open = vi.fn();
+    const off = registerPayjoinWallet({ outpoints: new Set([`${"a".repeat(64)}:0`]), open });
+    expect(open).toHaveBeenCalledWith("s1");
+    expect(other).not.toHaveBeenCalled();
+    expect(payjoinOpenRequest.get()).toBeNull();
+    await act(async () => {});
+    expect(screen.queryByTestId("stub-dialog")).toBeNull();
+    off(); off2();
+  });
+
   it("phones: the pill shows the icon and the count, the full text stays the accessible name and title", () => {
     m.value.sessions = [view("s1")];
     m.value.openCount = 1;
