@@ -164,6 +164,7 @@ pub fn run() {
             hw::hw_fingerprint,
             hw::hw_xpub,
             hw::hw_sign_psbt,
+            hw::hw_display_address,
             watch::launched_hidden
         ]);
     // Linux: WebKitGTK has no camera prompt of its own, so without an answer the QR scanner's

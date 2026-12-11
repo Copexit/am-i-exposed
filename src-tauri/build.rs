@@ -38,6 +38,7 @@ const COMMANDS: &[&str] = &[
     "hw_fingerprint",
     "hw_xpub",
     "hw_sign_psbt",
+    "hw_display_address",
     "startup_link",
     "set_bitcoin_handler",
     "clipboard_clear_if",

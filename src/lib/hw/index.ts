@@ -7,6 +7,7 @@ import * as btc from "@scure/btc-signer";
 import { createBase58check } from "@scure/base";
 import { sha256 } from "@noble/hashes/sha2.js";
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
+import type { ScriptType } from "@/lib/bitcoin/descriptor";
 
 // Inlined per module, not imported: Turbopack folds the env checks here
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
@@ -52,6 +53,9 @@ export const hwXpub = (id: string, path: string, network: BitcoinNetwork) => cal
 /** The device's signed PSBT, base64. `fingerprint`: the one read and checked; another device refuses with "mismatch". */
 export const hwSignPsbt = (id: string, psbtBase64: string, network: BitcoinNetwork, fingerprint: string) =>
   call<string>("hw_sign_psbt", { id, psbtBase64, network, fingerprint });
+/** Shows the address at `path` (account path + /0/index) on the device and returns the address it derived. Another wallet's device refuses with "mismatch". */
+export const hwDisplayAddress = (id: string, path: string, scriptType: ScriptType, network: BitcoinNetwork, fingerprint: string) =>
+  call<string>("hw_display_address", { id, path, scriptType, network, fingerprint });
 /** A BitBox02 shows a pairing code on every opening; the same code arrives here to compare. Returns the unsubscribe. */
 export async function onPairingCode(cb: (code: string) => void): Promise<() => void> {
   if (!HW_AVAILABLE) return () => {};

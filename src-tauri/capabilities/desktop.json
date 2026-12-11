@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "Main window, desktop only. Own title bar (drag, double-click to maximize, minimize, maximize, close; macOS keeps its native buttons), Menu bar (create the items, set it as the app menu, release them), bundle type (which update path applies), opt-in one-click update (check, download and install; signature checked against plugins.updater.pubkey) and the relaunch after it, window.print() for Print / Save as PDF (macOS routes it through the webview print command), the link of the first launch (startup_link), the opt-in bitcoin: handler (Linux, Windows), clipboard clear after a copy (compared in Rust, the clip is never returned), USB hardware wallets (hw_*: list, fingerprint, xpub, sign a PSBT; nothing leaves the computer).",
+  "description": "Main window, desktop only. Own title bar (drag, double-click to maximize, minimize, maximize, close; macOS keeps its native buttons), Menu bar (create the items, set it as the app menu, release them), bundle type (which update path applies), opt-in one-click update (check, download and install; signature checked against plugins.updater.pubkey) and the relaunch after it, window.print() for Print / Save as PDF (macOS routes it through the webview print command), the link of the first launch (startup_link), the opt-in bitcoin: handler (Linux, Windows), clipboard clear after a copy (compared in Rust, the clip is never returned), USB hardware wallets (hw_*: list, fingerprint, xpub, sign a PSBT, show a receive address; nothing leaves the computer).",
   "platforms": ["linux", "macOS", "windows"],
   "windows": ["main"],
   "permissions": [
@@ -18,6 +18,7 @@
     "allow-hw-fingerprint",
     "allow-hw-xpub",
     "allow-hw-sign-psbt",
+    "allow-hw-display-address",
     "core:menu:allow-new",
     "core:menu:allow-set-as-app-menu",
     "core:resources:allow-close",
