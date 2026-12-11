@@ -735,9 +735,9 @@ export type PayjoinScanOpts = { payjoin: ScanPayjoin };
  * A signed payment from the app-wide dialog (no wallet loaded) to the scanner: kept until
  * the home page's scanner takes it, so it survives the navigation there.
  */
-const handoff = signal<{ payload: string; opts: PayjoinScanOpts } | null>(null);
+const handoff = signal<{ payload: string; opts?: PayjoinScanOpts } | null>(null);
 export const payjoinHandoff = {
-  send: (payload: string, opts: PayjoinScanOpts) => handoff.set({ payload, opts }),
+  send: (payload: string, opts?: PayjoinScanOpts) => handoff.set({ payload, opts }),
   take() {
     const h = handoff.get();
     if (h) handoff.set(null);

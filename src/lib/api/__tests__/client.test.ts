@@ -1,11 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import "fake-indexeddb/auto";
 import { createApiClient } from "../client";
+import { idbGet } from "../idb-cache";
 import type { NetworkConfig } from "@/lib/bitcoin/networks";
 
 // Mock the mempool module
 vi.mock("../mempool", () => ({
   createMempoolClient: vi.fn(),
 }));
+
+const lock = vi.hoisted(() => ({ on: false }));
+vi.mock("@/lib/backup/wallet-vault", () => ({ isLockOn: () => lock.on }));
 
 import { createMempoolClient } from "../mempool";
 const mockCreateClient = vi.mocked(createMempoolClient);
@@ -109,5 +114,24 @@ describe("createApiClient", () => {
     const price = await client.getHistoricalEurPrice(1700000000);
     expect(price).toBe(62_000);
     expect(mock.getHistoricalEurPrice).toHaveBeenCalledWith(1700000000);
+  });
+});
+
+describe("createApiClient and the wallet lock", () => {
+  it("every cached client reads and writes no response cache while the lock is on, by default", async () => {
+    const tx = { txid: "f1", status: { confirmed: true, block_height: 1, block_time: 1 }, vin: [], vout: [] };
+    const mock = makeMockClient({ getTransaction: vi.fn().mockResolvedValue(tx) });
+    mockCreateClient.mockReturnValue(mock as unknown as ReturnType<typeof createMempoolClient>);
+    lock.on = true;
+    const api = createApiClient(MAINNET_CONFIG);
+    await api.getTransaction("f1");
+    await api.getTransaction("f1");
+    await new Promise((r) => setTimeout(r, 10));
+    expect(mock.getTransaction).toHaveBeenCalledTimes(2);
+    expect(await idbGet("mainnet@https://mempool.space/api:tx:f1")).toBeUndefined();
+    // Lock off: the same client caches again
+    lock.on = false;
+    await api.getTransaction("f1");
+    await vi.waitFor(async () => expect(await idbGet("mainnet@https://mempool.space/api:tx:f1")).toBeDefined());
   });
 });

@@ -299,7 +299,7 @@ describe("useBookmarks", () => {
       const v = await import("../walletVault");
       localStorage.setItem("bookmarks", JSON.stringify([{ ...wallet, input: placeholderFor(ZPUB), locked: true, savedAt: 1 }]));
       localStorage.setItem(fingerprintStorageKey(ZPUB), "a1b2c3d4");
-      v.forgetLockedWallets();
+      await v.forgetLockedWallets();
       expect(localStorage.getItem(fingerprintStorageKey(ZPUB))).toBeNull();
       expect(JSON.parse(localStorage.getItem("bookmarks")!)).toEqual([]);
     });

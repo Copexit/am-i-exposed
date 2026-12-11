@@ -102,7 +102,7 @@ describe("platform storage (native, Tauri invoke mocked)", () => {
     expect(await cache.idbCount()).toBe(0);
 
     const sw = await import("../wallet/saved-wallets");
-    expect(await sw.importSavedWallets([{ meta: { key: "a".repeat(64), scriptType: "p2wpkh", backend: "x", scannedAt: 1, size: 2 }, json: "{}" }])).toBe(1);
+    expect(await sw.importSavedWallets([{ meta: { key: "a".repeat(64), scriptType: "p2wpkh", backend: "x", scannedAt: 1, size: 2 }, json: "{}" }])).toEqual({ written: 1, skipped: 0 });
     expect((await sw.listSavedWallets()).map((m) => m.key)).toEqual(["a".repeat(64)]);
     expect(ns("wallet-data").get("a".repeat(64))).toBe("{}");
     await sw.forgetWallet("a".repeat(64));

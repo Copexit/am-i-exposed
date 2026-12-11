@@ -77,7 +77,9 @@ jobs:
   # exists there, so no passphrase screen. macOS has no WebDriver for WKWebView.
   tauri-driver-windows:
     runs-on: windows-latest
-    # Not proven in CI yet: drop this once the job has passed
+    # Not proven in CI yet (WebView2 never opens its debug port for msedgedriver): by hand only until it passes,
+    # since every PR run costs about 20 Windows minutes. Drop the `if` and continue-on-error once it does.
+    if: github.event_name == 'workflow_dispatch'
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4

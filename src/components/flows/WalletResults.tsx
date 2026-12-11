@@ -2,12 +2,11 @@
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, QrCode } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { WalletAuditResult, WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import type { DescriptorParseResult, ScriptType } from "@/lib/bitcoin/descriptor";
 import { RESCAN_GAP_LIMITS, type UtxoTraceResult, type SavedStatus } from "@/hooks/useWalletAnalysis";
-import { SavedScanBar } from "@/components/wallet/SavedScanBar";
-import { WalletBookmarkButton } from "@/components/wallet/WalletBookmarkButton";
+import { WalletBar } from "@/components/wallet/WalletBar";
 import { WalletWatchPanel } from "@/components/native/WalletWatch";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { GRADE_COLORS, GRADE_VAR, P2PKH_DUST_LIMIT } from "@/lib/constants";
@@ -22,7 +21,8 @@ import { selectTxids, WALLET_CAP } from "@/lib/services/wabisabi-attribution";
 import { isCoinJoinTx } from "@/lib/analysis/heuristics/coinjoin";
 import { WalletWorkspace } from "./WalletWorkspace";
 import { isPlaceholder } from "@/lib/backup/wallet-vault";
-import { resolvePlaceholder } from "@/hooks/walletVault";
+import { resolvePlaceholder, useWalletLock, walletDisplay } from "@/hooks/walletVault";
+import { matchesInput, useBookmarks } from "@/hooks/useBookmarks";
 import { WalletLabelsContext } from "@/components/wallet/WalletLabels";
 import { matchLabels } from "@/lib/wallet/labels";
 import type { Bip329Record } from "@/lib/wallet/bip329";
@@ -103,6 +103,10 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   const { t } = useTranslation();
   const { network, config } = useNetwork();
   const [addressesOpen, setAddressesOpen] = useState(false);
+  /** The wallet bar's Send / Labels, handed to the workspace (seq: a second press opens again) */
+  const [openPanel, setOpenPanel] = useState<{ panel: "advisor" | "labels"; seq: number } | undefined>();
+  const { bookmarks } = useBookmarks();
+  const { unlocked } = useWalletLock(); // walletDisplay reads the vault: also re-renders on lock and unlock
   // A wallet opened from the vault keeps a placeholder in the query; the key itself is unlocked by then.
   const spend = useMemo(() => ({
     query: (query && isPlaceholder(query) ? resolvePlaceholder(query) : query) ?? descriptor.xpub,
@@ -154,6 +158,13 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   }, [addressInfos]);
   const worst = useMemo(() => findWorstOffender(addressInfos), [addressInfos]);
   const showWorst = !!worst && (worst.reuseCount > 0 || worst.dustCount > 0);
+  // The bar's name: the wallet's bookmark (a vault placeholder or the key itself), shown only as walletDisplay allows
+  const bookmark = query ? bookmarks.find((b) => b.type === "wallet" && (matchesInput(b, query) || matchesInput(b, spend.query))) : undefined;
+  const shown = bookmark ? walletDisplay(bookmark) : null;
+  const locked = bookmark?.locked === true;
+  /** A locked bookmark while the vault is locked: the bar names nothing about it */
+  const hidden = locked && !unlocked;
+  const openPanelFor = (panel: "advisor" | "labels") => setOpenPanel((o) => ({ panel, seq: (o?.seq ?? 0) + 1 }));
   const derivedCount = descriptor.receiveAddresses.length + descriptor.changeAddresses.length;
   const gradeColor = GRADE_VAR[result.grade];
 
@@ -174,26 +185,27 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   return (
     <WalletLabelsContext.Provider value={labels}>
     <FlowShell className="py-6 sm:py-10 space-y-10" testId="wallet-results">
-      {/* The scan's own actions (saved, bookmark, watch) sit together above the verdict */}
-      <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
+      <div className="mb-3">
         <NewScanLink onBack={onBack} />
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {(saved || saveError) && (
-            <SavedScanBar saved={saved ?? null} saveError={saveError ?? null} onFullRescan={onFullRescan} onForget={onForget} />
-          )}
-          {receiveKey && (
-            <button type="button" onClick={() => setReceiving({})} data-testid="receive-open"
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-2 -mx-2 rounded-md text-[13px] text-muted hover:text-foreground hover:bg-surface-2 transition-colors cursor-pointer">
-              <QrCode size={13} aria-hidden="true" />
-              {t("wallet.receive.open", { defaultValue: "Receive" })}
-            </button>
-          )}
-          {query && (
-            <WalletBookmarkButton input={query} scriptType={descriptor.scriptType} grade={result.grade} score={result.score} snapshotKey={snapshotKey ?? null} />
-          )}
-        </div>
       </div>
+      {/* Sticky: a direct child of the shell, so it stays up for the whole page */}
+      <WalletBar
+        name={shown?.name ?? null}
+        scriptType={hidden ? null : descriptor.scriptType}
+        locked={locked}
+        balance={result.totalBalance}
+        grade={result.grade}
+        saved={saved ?? null}
+        saveError={saveError ?? null}
+        onFullRescan={onFullRescan}
+        onForget={onForget}
+        bookmark={query ? { input: query, scriptType: descriptor.scriptType, grade: result.grade, score: result.score, snapshotKey: snapshotKey ?? null } : null}
+        onSend={result.totalUtxos > 0 ? () => openPanelFor("advisor") : undefined}
+        onCoins={result.activeAddresses > 0 ? openAddresses : undefined}
+        // The workspace (advisor, labels) renders only for a wallet with history
+        onLabels={result.totalTxs > 0 || result.activeAddresses > 0 || result.totalUtxos > 0 ? () => openPanelFor("labels") : undefined}
+        onReceive={receiveKey ? () => setReceiving({}) : undefined}
+      />
       {receiving && receiveKey && receiveId && (
         <Suspense fallback={null}>
           <ReceiveScreen key={receiving.address ?? "new"} walletId={receiveId} network={network} walletKey={receiveKey} infos={addressInfos}
@@ -211,6 +223,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
           <ReceiveBanners walletId={receiveId} network={network} onOpen={l => setReceiving({ address: l.address, amount: l.amount })} />
         </Suspense>
       )}
+      <div className="space-y-3 empty:hidden">
       {IS_NATIVE && saved && snapshotKey && query && (
         <WalletWatchPanel
           id={snapshotKey}
@@ -233,6 +246,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
 
       {/* Verdict band */}
       <section
+        id="wallet-verdict"
         data-testid="wallet-verdict"
         data-grade={result.grade}
         data-score={result.score}
@@ -328,7 +342,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
             </div>
           )}
         </div>
-        <aside className="lg:col-span-4 lg:sticky lg:top-24 rounded-xl border border-hairline p-5 space-y-4">
+        <aside className="lg:col-span-4 lg:sticky lg:top-[calc(var(--header-h,64px)+var(--wallet-bar-h,0px)+16px)] rounded-xl border border-hairline p-5 space-y-4">
           <p className="eyebrow">{t("flows.auditScope", { defaultValue: "Audit scope" })}</p>
           <dl className="space-y-2.5 text-sm">
             <ScopeRow label={t("flows.receiveChain", { defaultValue: "Receive chain" })} value={fmtN(descriptor.receiveAddresses.length)} />
@@ -382,6 +396,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
         labelRecords={labelRecords}
         onLabelsChange={onLabelsChange}
         spend={spend}
+        open={openPanel}
       />
     </FlowShell>
     </WalletLabelsContext.Provider>

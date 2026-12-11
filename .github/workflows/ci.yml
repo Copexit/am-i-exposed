@@ -246,7 +246,10 @@ jobs:
         if: failure()
         with:
           name: playwright-report-native
-          path: playwright-report/
+          # The list reporter writes no report: the failed tests' page snapshots (error-context.md) are in test-results/
+          path: |
+            playwright-report/
+            test-results/
           retention-days: 14
 
   e2e:
@@ -314,5 +317,8 @@ jobs:
         if: failure()
         with:
           name: playwright-report
-          path: playwright-report/
+          # The list reporter writes no report: the failed tests' page snapshots (error-context.md) are in test-results/
+          path: |
+            playwright-report/
+            test-results/
           retention-days: 14

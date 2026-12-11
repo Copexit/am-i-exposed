@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, act, waitFor } from "@testing-library/react";
 import type { WalletAuditResult } from "@/lib/analysis/wallet-audit";
 
 vi.mock("react-i18next", async () => {
@@ -46,4 +46,27 @@ describe("WalletWorkspace", () => {
     // jsdom renders far slower than a browser; this only catches a blocking regression (an ANR is 5 s).
     expect(ms).toBeLessThan(4_000);
   }, 20_000);
+
+  it("Send opens the Coin Selection Advisor panel", async () => {
+    const props = { result, addressInfos: infos, utxoTraces: null, onScan, addressesOpen: false, onAddressesOpenChange: () => {}, xpub: "xpubTEST", labelRecords: [], onLabelsChange: onLabels };
+    const { rerender } = render(<WalletWorkspace {...props} />);
+    expect(screen.queryByLabelText("Amount (sats)")).toBeNull();
+    rerender(<WalletWorkspace {...props} open={{ panel: "advisor", seq: 1 }} />);
+    expect(screen.getByLabelText("Amount (sats)")).toBeTruthy();
+    expect(screen.getByText("Paste a payment link; BIP77 links pay by Payjoin")).toBeTruthy();
+    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
+  });
+
+  it("Labels opens the labels panel", () => {
+    const props = { result, addressInfos: infos, utxoTraces: null, onScan, addressesOpen: false, onAddressesOpenChange: () => {}, xpub: "xpubTEST", labelRecords: [], onLabelsChange: onLabels };
+    const { rerender } = render(<WalletWorkspace {...props} />);
+    const toggle = () => screen.getByRole("button", { name: /Labels \(BIP329\)/ });
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    rerender(<WalletWorkspace {...props} open={{ panel: "labels", seq: 1 }} />);
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    // Closed by hand, a second press opens it again
+    fireEvent.click(toggle());
+    rerender(<WalletWorkspace {...props} open={{ panel: "labels", seq: 2 }} />);
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+  });
 });

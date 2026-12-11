@@ -178,7 +178,9 @@ test("native: reload while waiting, the pill resumes from the app's store", asyn
   const { state, engine } = fakeRecipient();
   const n = await setup(page, engine);
   await toWaiting(page);
+  // The reload keeps no wallet key: the wallet's link opens it again
   await page.reload();
+  await page.goto(`/#xpub=${encodeURIComponent(DESCRIPTOR)}`);
   await expect(page.getByText("Wallet Privacy Audit")).toBeVisible({ timeout: 20_000 });
   expect(await storedLocks(page)).toHaveLength(1);
   await expect(pill(page)).toBeVisible({ timeout: 20_000 });

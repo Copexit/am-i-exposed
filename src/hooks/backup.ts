@@ -8,13 +8,13 @@
  */
 
 import { bookmarkStore, mergeBookmarks, mergeGraphs, walletsSkippedByLock, type Bookmark } from "./useBookmarks";
-import { prepareWalletImport, vaultStore } from "./walletVault";
+import { prepareWalletImport, undoAdoption, vaultStore } from "./walletVault";
 import { savedGraphStore } from "./useSavedGraphs";
 import { validateSavedGraph, type SavedGraph } from "@/lib/graph/saved-graph-types";
 import { exportSavedWallets, importSavedWallets, SavedWalletError, type SavedWalletEntry } from "@/lib/wallet/saved-wallets";
 import { sanitizeAnalysisSettings, saveAnalysisSettings } from "@/lib/analysis/settings";
 import { normalizeBackendUrl } from "@/lib/api/normalize-api-url";
-import { isSealedEnvelope, type SealedEnvelope } from "@/lib/crypto/envelope";
+import { isStoredVault, type StoredVault } from "@/lib/backup/wallet-vault";
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
 const IS_NATIVE = process.env.NEXT_PUBLIC_DESKTOP === "1";
 
@@ -33,7 +33,7 @@ export interface BackupPayload {
   savedWallets?: SavedWalletEntry[];
   settings?: Record<string, string>;
   /** The wallet key lock's vault, carried as is (it is already sealed). */
-  walletVault?: SealedEnvelope;
+  walletVault?: StoredVault;
 }
 
 export interface BackupOptions {
@@ -95,7 +95,7 @@ export function parseBackup(x: unknown): BackupPayload | null {
       Object.entries(o.settings).filter((e): e is [string, string] => (SETTINGS_KEYS as readonly string[]).includes(e[0]) && typeof e[1] === "string"),
     );
   }
-  if (isSealedEnvelope(o.walletVault)) payload.walletVault = o.walletVault;
+  if (isStoredVault(o.walletVault)) payload.walletVault = o.walletVault;
   return payload;
 }
 
@@ -117,41 +117,71 @@ export interface RestoreResult {
   graphs: number;
   savedWallets: number;
   settings: number;
-  /** Wallet bookmarks left out because of the wallet lock (see prepareWalletImport) */
+  /** Wallet bookmarks left out because of the wallet lock (see walletsSkippedByLock) */
   skippedWallets: number;
+  /** Locked wallets and saved scans the wallet lock left out (their vault did not open here, or this lock is locked): they rescan when connected again */
+  skippedLocked: number;
+  /**
+   * Saved scans the wallet lock kept out, not counted above: "lockRestored" (clear scans,
+   * the lock restored with this file keeps none in clear), "lockMissing" (sealed scans whose
+   * lock was not restored), "locked" (this lock is locked: unlock and restore again)
+   */
+  skippedScans: number;
+  skippedScansReason?: "lockRestored" | "lockMissing" | "locked";
   error?: "storage_full";
 }
 
 /**
  * Merge a backup into this browser: bookmarks and graphs keep the newer
  * savedAt, saved wallets the later scan; wallet bookmarks, saved wallet data
- * and settings only when asked.
+ * and settings only when asked. `backupPassword` opens the file's wallet
+ * lock when this browser's data key does not (see prepareWalletImport).
  */
-export async function restoreBackup(p: BackupPayload, opts: BackupOptions): Promise<RestoreResult> {
-  const out: RestoreResult = { bookmarks: 0, graphs: 0, savedWallets: 0, settings: 0, skippedWallets: 0 };
-  const full = (): RestoreResult => ({ ...out, error: "storage_full" });
+export async function restoreBackup(p: BackupPayload, opts: BackupOptions, backupPassword?: string): Promise<RestoreResult> {
+  const out: RestoreResult = { bookmarks: 0, graphs: 0, savedWallets: 0, settings: 0, skippedWallets: 0, skippedLocked: 0, skippedScans: 0 };
+  let adopted = false;
+  const full = async (): Promise<RestoreResult> => {
+    // A vault adopted by this restore goes again: no lock is left turned on by a restore that failed
+    if (adopted && p.walletVault) await undoAdoption(p.walletVault);
+    return { ...out, error: "storage_full" };
+  };
 
-  // IndexedDB first: an unexpected failure there leaves nothing half written
+  // Wallet lock first: the file's vault is adopted or merged before a placeholder or sealed scan lands without its key,
+  // and it decides how saved scans are stored (sealed, opened or skipped, never in clear under a lock)
+  const prep = await prepareWalletImport(opts.includeWallets ? p.bookmarks : [], p.walletVault, backupPassword);
+  if (!prep) return full();
+  adopted = prep.adopted;
+  let skippedRecords = 0;
   if (opts.includeSavedWallets && p.savedWallets) {
     try {
-      out.savedWallets = await importSavedWallets(p.savedWallets);
+      const r = await importSavedWallets(p.savedWallets, prep.records);
+      out.savedWallets = r.written;
+      skippedRecords = r.skipped;
     } catch (e) {
       if (e instanceof SavedWalletError) return full();
       throw e;
     }
   }
 
-  // Wallet lock: the file's vault is adopted or merged first, so a placeholder never lands without its key
-  let prep = { items: p.bookmarks as unknown[], acceptLocked: false, lockOn: false, dropped: 0 };
-  if (opts.includeWallets) {
-    const r = await prepareWalletImport(p.bookmarks, p.walletVault);
-    if (!r) return full();
-    prep = r;
-  }
-  const b = mergeBookmarks(prep.items, opts.includeWallets, prep.acceptLocked, prep.lockOn);
+  const items = opts.includeWallets ? prep.items : p.bookmarks;
+  const b = mergeBookmarks(items, opts.includeWallets, prep.acceptLocked, prep.lockOn);
   if (b === null) return full();
   out.bookmarks = b;
-  out.skippedWallets = prep.dropped + walletsSkippedByLock(prep.items, opts.includeWallets, prep.acceptLocked, prep.lockOn);
+  adopted = false; // its locked bookmarks are stored now: the vault stays whatever fails later
+  out.skippedWallets = walletsSkippedByLock(items, opts.includeWallets, prep.acceptLocked, prep.lockOn);
+  if (prep.records.seal) {
+    // Unlocked here: every scan skipped is a sealed one that did not open, like the locked wallets dropped.
+    // ponytail: a scan cannot be matched to its bookmark without the key, so the larger count stands for the wallets
+    out.skippedLocked = Math.max(prep.dropped, skippedRecords);
+  } else {
+    out.skippedLocked = prep.dropped;
+    // Locked here: the bookmark message already tells to unlock first, so scans count only without it
+    const covered = prep.lockOn && out.skippedWallets + prep.dropped > 0;
+    if (skippedRecords > 0 && !covered) {
+      out.skippedScans = skippedRecords;
+      out.skippedScansReason = prep.lockOn ? "locked" : prep.adopted ? "lockRestored" : "lockMissing";
+    }
+  }
   const g = mergeGraphs(p.graphs);
   if (g === null) return full();
   out.graphs = g;

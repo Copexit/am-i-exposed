@@ -125,6 +125,13 @@ describe("CreateTxDialog", () => {
     expect(await screen.findByText(/The fee rate \(18.3 sat\/vB\) is 4.6x the fastest estimate/)).toBeTruthy();
   });
 
+  it("shows the spending warning without blocking the primary button", async () => {
+    open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
+    expect(screen.getByTestId("spending-warning-low")).toBeTruthy();
+    const build = screen.getByTestId("create-tx-build") as HTMLButtonElement;
+    await waitFor(() => expect(build.disabled).toBe(false));
+  });
+
   it("reviews, builds, and accepts only the signed copy of the same transaction", async () => {
     const onSigned = open(`wpkh([${FP}/84h/1h/0h]${TPUB}/<0;1>/*)`);
     expect(screen.getByTestId("create-tx-recipient").textContent).toBe(RECIPIENT);

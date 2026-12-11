@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Eye, LogIn, PanelBottomClose } from "lucide-react";
 import { createLocalStorageStore } from "@/hooks/createLocalStorageStore";
 import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
-import { lockedPlaceholder } from "@/hooks/walletVault";
+import { walletHash } from "@/hooks/useHashRouting";
 import { useNetwork } from "@/context/NetworkContext";
 import { createApiClient, isLocalApi } from "@/lib/api/client";
 import { abortSignalTimeout } from "@/lib/abort-signal";
@@ -37,8 +37,6 @@ function takePending(): void {
   pendingOpen = null;
   if (hash) openView?.(hash);
 }
-
-const walletHash = (input: string) => `xpub=${encodeURIComponent(lockedPlaceholder(input) ?? input)}`;
 
 /**
  * Apps: runs the wallet watch while the app is open (a check at start, on

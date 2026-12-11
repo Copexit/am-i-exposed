@@ -37,10 +37,15 @@ function cameraAvailable(): boolean {
   return typeof window !== "undefined" && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
 }
 
-/** Camera modal that reads static, BC-UR and BBQr QR codes. Frame contents are never logged. */
-export function QrScanner({ onResult, onClose }: { onResult: (text: string) => void; onClose: () => void }) {
+/** The camera, decoder and progress UI with no overlay chrome: embeddable inline. */
+export function QrScanBody({ onResult, onClose, closeRef }: {
+  onResult: (text: string) => void;
+  onClose: () => void;
+  /** Filled with the stop-camera-then-close action, for a host that closes from outside (Escape, backdrop). */
+  closeRef?: { current: () => void };
+}) {
   const { t } = useTranslation();
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const assembler = useRef(new QrAssembler());
   const stopRef = useRef<() => void>(() => {});
@@ -83,6 +88,7 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
   useEffect(() => { cb.current = { onResult, onClose }; });
 
   const close = useCallback(() => { stopRef.current(); cb.current.onClose(); }, []);
+  useEffect(() => { if (closeRef) closeRef.current = close; }, [closeRef, close]);
 
   /** Shared by camera frames and photos. Returns true when scanning should stop. */
   const handle = useCallback((s: AssemblerState): boolean => {
@@ -104,11 +110,14 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
     return false;
   }, []);
 
-  useFocusTrap(dialogRef, true);
-  // Again after the native scanner hands over to this dialog
-  useEffect(() => { if (!nativeScan) dialogRef.current?.focus(); }, [nativeScan]);
+  // Again after the native scanner hands over to the hosting dialog, if any
+  // Not on mount: the shell focuses the dialog after its focus trap has recorded the opener.
+  const wasNative = useRef(nativeScan);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    if (wasNative.current && !nativeScan) rootRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+    wasNative.current = nativeScan;
+  }, [nativeScan]);
+  useEffect(() => {
     // Hidden page: release the camera but keep the modal (the photo picker hides the page on
     // Android). Visible again: restart the camera if it was paused; assembled parts are kept.
     const pause = () => {
@@ -120,15 +129,13 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
       if (document.visibilityState === "hidden") pause();
       else if (pausedRef.current) { pausedRef.current = false; setRun((n) => n + 1); }
     };
-    document.addEventListener("keydown", onKey);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", pause);
     return () => {
-      document.removeEventListener("keydown", onKey);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", pause);
     };
-  }, [close]);
+  }, []);
 
   // Android app: one code through the native scanner (camera preview under the transparent webview).
   // It returns a single frame, so a BC-UR or BBQr part hands over to the webview scanner, parts kept.
@@ -424,6 +431,166 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
 
   const resValue = nearestResolution(resolution, resOptions);
 
+  return (
+    <div ref={rootRef}>
+      {!cameraOff && (
+        <div className="relative bg-black">
+          <video ref={videoRef} playsInline muted autoPlay className={`w-full aspect-square object-cover${mirror ? " -scale-x-100" : ""}`} />
+          {/* Viewfinder: a centred square, the area the decoder reads best */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 m-auto w-3/5 aspect-square rounded-xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.25)]" />
+          {reads > 0 && (
+            <motion.span
+              key={reads}
+              aria-hidden="true"
+              data-testid="qr-read"
+              initial={{ opacity: 1 }}
+              animate={{ opacity: 0 }}
+              transition={{ duration: 0.8, ease: "easeOut" }}
+              className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-xs text-white"
+            >
+              <Check size={12} aria-hidden="true" className="text-severity-good" />
+              {t("qr.read", { defaultValue: "QR read" })}
+            </motion.span>
+          )}
+          {actual && (
+            <span className="num absolute bottom-2 right-2 rounded bg-black/70 px-1.5 py-0.5 text-xs text-white" title={t("qr.actualResolution", { defaultValue: "Resolution delivered by the camera" })}>
+              {actual}
+            </span>
+          )}
+        </div>
+      )}
+
+      <div className="p-5 space-y-3 text-sm">
+        {progress.kind === "progress" && (
+          <div className="space-y-1.5">
+            <p className="flex justify-between text-foreground">
+              <span>{partsText(progress)}</span>
+              <span className="num text-muted">{progress.percent}%</span>
+            </p>
+            <div className="h-1.5 rounded-full bg-surface-inset overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} aria-label={t("qr.progressLabel", { defaultValue: "Scan progress" })}>
+              <div className="h-full bg-bitcoin transition-[width]" style={{ width: `${progress.percent}%` }} />
+            </div>
+          </div>
+        )}
+        {!cameraOff && progress.kind === "idle" && reads === 0 && (
+          <p className="text-muted">{t("qr.nativeHint", { defaultValue: "Point the camera at a QR code" })}</p>
+        )}
+        {/* Throttled to about every 25%: per-frame updates would flood a screen reader */}
+        <p className="sr-only" aria-live="polite">
+          {announced?.kind === "progress" && t("qr.progressAnnounce", { received: announced.received, total: announced.total, percent: announced.percent, defaultValue: "{{received}} of {{total}} parts, {{percent}}%" })}
+        </p>
+
+        {!cameraOff && (
+          <div className="flex flex-wrap items-center gap-2">
+            {devices.length > 1 && (
+              <>
+                <label htmlFor="qr-camera" className="sr-only">{t("qr.camera", { defaultValue: "Camera" })}</label>
+                <select id="qr-camera" className={`${selectCls} flex-1 basis-40`} value={devices.some((d) => d.deviceId === current) ? current : devices[0]?.deviceId} onChange={(e) => chooseCamera(e.target.value)}>
+                  {devices.map((d, i) => (
+                    <option key={d.deviceId || i} value={d.deviceId}>{d.label || t("qr.cameraN", { n: i + 1, defaultValue: "Camera {{n}}" })}</option>
+                  ))}
+                </select>
+              </>
+            )}
+            <label htmlFor="qr-resolution" className="sr-only">{t("qr.resolution", { defaultValue: "Resolution" })}</label>
+            <select id="qr-resolution" className={selectCls} value={resValue} onChange={(e) => chooseResolution(e.target.value as ResolutionId)}>
+              {resOptions.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+            </select>
+            <button type="button" onClick={toggleMirror} aria-pressed={mirror} className={toggleBtn} aria-label={t("qr.mirror", { defaultValue: "Mirror preview" })}>
+              <FlipHorizontal size={18} aria-hidden="true" />
+            </button>
+            {torch !== null && (
+              <button type="button" onClick={toggleTorch} aria-pressed={torch} className={toggleBtn} aria-label={t("qr.torch", { defaultValue: "Torch" })}>
+                <Flashlight size={18} aria-hidden="true" />
+              </button>
+            )}
+            {zoom && (
+              <label className="flex basis-full items-center gap-2 min-h-[44px] text-muted">
+                <ZoomIn size={18} aria-hidden="true" />
+                <span className="sr-only">{t("qr.zoom", { defaultValue: "Zoom" })}</span>
+                <input
+                  type="range"
+                  min={zoom.min}
+                  max={zoom.max}
+                  step={zoom.step}
+                  value={zoom.value}
+                  onChange={(e) => setZoomValue(Number(e.target.value))}
+                  className="flex-1 accent-bitcoin cursor-pointer"
+                />
+              </label>
+            )}
+          </div>
+        )}
+
+        <div aria-live="polite" className="space-y-3 empty:hidden">
+          {progress.kind === "error" && (
+            <p className="text-severity-high">
+              {progress.reason === "multisig"
+                ? t("qr.multisig", { defaultValue: "Multisig wallet exports are not supported yet." })
+                : t("qr.unsupported", { defaultValue: "This QR type is not supported." })}
+            </p>
+          )}
+          {cameraOff && !secure && (
+            <p className="text-muted">
+              {t("qr.insecure", { defaultValue: "The camera is not available here: browsers only allow it over HTTPS or localhost, and Tor Browser turns it off. You can take a photo of a static QR instead; animated QRs need the camera." })}
+            </p>
+          )}
+          {message && <p className="text-muted">{messageText[message]}</p>}
+          {stalled && !message && (
+            <p className="text-muted">
+              {t("qr.stalled", { defaultValue: "The camera has not started. Allow camera access if asked, or take a photo of the QR, or paste it." })}
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2 empty:hidden">
+          {progress.kind === "error" && (
+            <button type="button" onClick={scanAgain} className={actionBtn}>
+              <RefreshCw size={16} aria-hidden="true" />
+              {t("qr.scanAgain", { defaultValue: "Scan again" })}
+            </button>
+          )}
+          {cameraOff && secure && message !== "decoderFailed" && (
+            <button type="button" onClick={retryCamera} className={actionBtn}>
+              <RefreshCw size={16} aria-hidden="true" />
+              {t("qr.retryCamera", { defaultValue: "Try camera again" })}
+            </button>
+          )}
+          {(cameraOff || stalled) && (
+            <label className={actionBtn}>
+              <Camera size={16} aria-hidden="true" />
+              {t("qr.photo", { defaultValue: "Take a photo of the QR" })}
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                onChange={(e) => { void onPhoto(e.target.files?.[0]); e.target.value = ""; }}
+              />
+            </label>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Camera modal that reads static, BC-UR and BBQr QR codes. Frame contents are never logged.
+ * Overlay around QrScanBody: backdrop, title row, Escape, focus trap. */
+export function QrScanner({ onResult, onClose }: { onResult: (text: string) => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<() => void>(onClose);
+  const close = useCallback(() => closeRef.current(), []);
+  useFocusTrap(dialogRef, true);
+  useEffect(() => { dialogRef.current?.focus(); }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [close]);
+  const iconBtn = "inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-muted hover:text-foreground transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-bitcoin focus-visible:outline-none";
+
   return createPortal(
     <motion.div
       initial={{ opacity: 0 }}
@@ -451,145 +618,7 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
             <X size={18} aria-hidden="true" />
           </button>
         </div>
-
-        {!cameraOff && (
-          <div className="relative bg-black">
-            <video ref={videoRef} playsInline muted autoPlay className={`w-full aspect-square object-cover${mirror ? " -scale-x-100" : ""}`} />
-            {/* Viewfinder: a centred square, the area the decoder reads best */}
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 m-auto w-3/5 aspect-square rounded-xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.25)]" />
-            {reads > 0 && (
-              <motion.span
-                key={reads}
-                aria-hidden="true"
-                data-testid="qr-read"
-                initial={{ opacity: 1 }}
-                animate={{ opacity: 0 }}
-                transition={{ duration: 0.8, ease: "easeOut" }}
-                className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-xs text-white"
-              >
-                <Check size={12} aria-hidden="true" className="text-severity-good" />
-                {t("qr.read", { defaultValue: "QR read" })}
-              </motion.span>
-            )}
-            {actual && (
-              <span className="num absolute bottom-2 right-2 rounded bg-black/70 px-1.5 py-0.5 text-xs text-white" title={t("qr.actualResolution", { defaultValue: "Resolution delivered by the camera" })}>
-                {actual}
-              </span>
-            )}
-          </div>
-        )}
-
-        <div className="p-5 space-y-3 text-sm">
-          {progress.kind === "progress" && (
-            <div className="space-y-1.5">
-              <p className="flex justify-between text-foreground">
-                <span>{partsText(progress)}</span>
-                <span className="num text-muted">{progress.percent}%</span>
-              </p>
-              <div className="h-1.5 rounded-full bg-surface-inset overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} aria-label={t("qr.progressLabel", { defaultValue: "Scan progress" })}>
-                <div className="h-full bg-bitcoin transition-[width]" style={{ width: `${progress.percent}%` }} />
-              </div>
-            </div>
-          )}
-          {!cameraOff && progress.kind === "idle" && reads === 0 && (
-            <p className="text-muted">{t("qr.nativeHint", { defaultValue: "Point the camera at a QR code" })}</p>
-          )}
-          {/* Throttled to about every 25%: per-frame updates would flood a screen reader */}
-          <p className="sr-only" aria-live="polite">
-            {announced?.kind === "progress" && t("qr.progressAnnounce", { received: announced.received, total: announced.total, percent: announced.percent, defaultValue: "{{received}} of {{total}} parts, {{percent}}%" })}
-          </p>
-
-          {!cameraOff && (
-            <div className="flex flex-wrap items-center gap-2">
-              {devices.length > 1 && (
-                <>
-                  <label htmlFor="qr-camera" className="sr-only">{t("qr.camera", { defaultValue: "Camera" })}</label>
-                  <select id="qr-camera" className={`${selectCls} flex-1 basis-40`} value={devices.some((d) => d.deviceId === current) ? current : devices[0]?.deviceId} onChange={(e) => chooseCamera(e.target.value)}>
-                    {devices.map((d, i) => (
-                      <option key={d.deviceId || i} value={d.deviceId}>{d.label || t("qr.cameraN", { n: i + 1, defaultValue: "Camera {{n}}" })}</option>
-                    ))}
-                  </select>
-                </>
-              )}
-              <label htmlFor="qr-resolution" className="sr-only">{t("qr.resolution", { defaultValue: "Resolution" })}</label>
-              <select id="qr-resolution" className={selectCls} value={resValue} onChange={(e) => chooseResolution(e.target.value as ResolutionId)}>
-                {resOptions.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-              </select>
-              <button type="button" onClick={toggleMirror} aria-pressed={mirror} className={toggleBtn} aria-label={t("qr.mirror", { defaultValue: "Mirror preview" })}>
-                <FlipHorizontal size={18} aria-hidden="true" />
-              </button>
-              {torch !== null && (
-                <button type="button" onClick={toggleTorch} aria-pressed={torch} className={toggleBtn} aria-label={t("qr.torch", { defaultValue: "Torch" })}>
-                  <Flashlight size={18} aria-hidden="true" />
-                </button>
-              )}
-              {zoom && (
-                <label className="flex basis-full items-center gap-2 min-h-[44px] text-muted">
-                  <ZoomIn size={18} aria-hidden="true" />
-                  <span className="sr-only">{t("qr.zoom", { defaultValue: "Zoom" })}</span>
-                  <input
-                    type="range"
-                    min={zoom.min}
-                    max={zoom.max}
-                    step={zoom.step}
-                    value={zoom.value}
-                    onChange={(e) => setZoomValue(Number(e.target.value))}
-                    className="flex-1 accent-bitcoin cursor-pointer"
-                  />
-                </label>
-              )}
-            </div>
-          )}
-
-          <div aria-live="polite" className="space-y-3 empty:hidden">
-            {progress.kind === "error" && (
-              <p className="text-severity-high">
-                {progress.reason === "multisig"
-                  ? t("qr.multisig", { defaultValue: "Multisig wallet exports are not supported yet." })
-                  : t("qr.unsupported", { defaultValue: "This QR type is not supported." })}
-              </p>
-            )}
-            {cameraOff && !secure && (
-              <p className="text-muted">
-                {t("qr.insecure", { defaultValue: "The camera is not available here: browsers only allow it over HTTPS or localhost, and Tor Browser turns it off. You can take a photo of a static QR instead; animated QRs need the camera." })}
-              </p>
-            )}
-            {message && <p className="text-muted">{messageText[message]}</p>}
-            {stalled && !message && (
-              <p className="text-muted">
-                {t("qr.stalled", { defaultValue: "The camera has not started. Allow camera access if asked, or take a photo of the QR, or paste it." })}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-wrap gap-2 empty:hidden">
-            {progress.kind === "error" && (
-              <button type="button" onClick={scanAgain} className={actionBtn}>
-                <RefreshCw size={16} aria-hidden="true" />
-                {t("qr.scanAgain", { defaultValue: "Scan again" })}
-              </button>
-            )}
-            {cameraOff && secure && message !== "decoderFailed" && (
-              <button type="button" onClick={retryCamera} className={actionBtn}>
-                <RefreshCw size={16} aria-hidden="true" />
-                {t("qr.retryCamera", { defaultValue: "Try camera again" })}
-              </button>
-            )}
-            {(cameraOff || stalled) && (
-              <label className={actionBtn}>
-                <Camera size={16} aria-hidden="true" />
-                {t("qr.photo", { defaultValue: "Take a photo of the QR" })}
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="sr-only"
-                  onChange={(e) => { void onPhoto(e.target.files?.[0]); e.target.value = ""; }}
-                />
-              </label>
-            )}
-          </div>
-        </div>
+        <QrScanBody onResult={onResult} onClose={onClose} closeRef={closeRef} />
       </div>
     </motion.div>,
     document.body,

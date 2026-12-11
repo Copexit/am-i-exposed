@@ -131,6 +131,7 @@ export function CoinSelector({ utxos, control, history, spend, onPayjoin, onOpen
     request: sameAddress ? null : request,
     walletType: spend?.scriptType ?? "p2wpkh",
     walletId: onPayjoin ? wid : null,
+    query: spend?.query,
     mailboxKey: sessions.map(s => s.lock.mailboxHash).sort().join(),
   });
   /** The request was already paid or attempted: Create is blocked, "Pay this address anyway" behind a confirm */

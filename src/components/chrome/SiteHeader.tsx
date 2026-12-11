@@ -12,9 +12,10 @@ import { useDevMode } from "@/hooks/useDevMode";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { PrivacyNotice } from "./PrivacyNotice";
 import { navItems, isNavActive, graphHref } from "./nav";
-import { useLocationHash } from "./useLocationHash";
+import { useViewHash } from "./useLocationHash";
 import { setHash } from "@/lib/hash-nav";
 import { PayjoinPill } from "@/components/wallet/payjoin/PayjoinPill";
+import { WalletsMenu } from "@/components/connect/WalletsMenu";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bitcoin";
 
@@ -22,7 +23,8 @@ export function SiteHeader() {
   const { t } = useTranslation();
   const pathname = usePathname() ?? "/";
   const router = useRouter();
-  const hash = useLocationHash();
+  // Over the connect sheet the Graph link keeps the shown tx
+  const hash = useViewHash();
   const { devMode, toggleDevMode } = useDevMode();
   const [open, setOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
@@ -136,6 +138,7 @@ export function SiteHeader() {
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <PayjoinPill />
           <ConnectionBadge />
+          <WalletsMenu />
           <ApiSettings />
           <button
             type="button"

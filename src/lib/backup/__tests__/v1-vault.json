@@ -1,0 +1,10 @@
+{
+  "format": "am-i-exposed-sealed",
+  "v": 1,
+  "kdf": "PBKDF2-SHA256",
+  "iterations": 600000,
+  "salt": "weXUyKUO2sdcxCTyvJ6H7w==",
+  "iv": "kx3ASV06gsUh90ea",
+  "gzip": true,
+  "ct": "36XuuyMyngjkcCcX5aXfVzZQuV6LxnFprxmSZHEJRvAPJuJOgghQLgmgW1aDKWwjIxxliK22HMVoNC2vs63zIhmmpbOb3uTuEynY+nFufJhcrQQN0YZS4+SNzFt6mAZ2BgrfCGhewbj2tN752vcpaXaO8qUpCWl5tgtMPIP8U/Pnh4YiQsFML6KKFjSLc6NdNED6JCrU/EhC5gfB9tw6UBtpu9W8W75ZVNG/0FIQmZU872Z/tHznxSqsYuu077yis6jvgG3Sk0pICQJfnC1JScO1QB637Q9jRm1xww=="
+}

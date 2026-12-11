@@ -116,6 +116,21 @@ describe("createCachedMempoolClient", () => {
     expect((await idbGet<MempoolTransaction>("signet@http://node.local/api:tx:bbb"))?.txid).toBe("bbb");
   });
 
+  it("skipCache is asked per request: a request running when it turns true writes nothing", async () => {
+    let answer!: (tx: MempoolTransaction) => void;
+    const mock = makeMockClient({ getTransaction: vi.fn(() => new Promise<MempoolTransaction>((r) => { answer = r; })) });
+    mockCreate.mockReturnValue(mock as ReturnType<typeof createMempoolClient>);
+    let skip = false;
+    const client = createCachedMempoolClient("https://mempool.space/api", "mainnet", undefined, () => skip);
+    const pending = client.getTransaction("ddd");
+    await vi.waitFor(() => expect(mock.getTransaction).toHaveBeenCalled());
+    skip = true; // say the wallet lock turns on while the request runs
+    answer(makeMockTx("ddd", true));
+    await pending;
+    await new Promise((r) => setTimeout(r, 10));
+    expect(await idbGet("mainnet@https://mempool.space/api:tx:ddd")).toBeUndefined();
+  });
+
   describe("getTransaction", () => {
     it("caches confirmed transactions with infinite TTL", async () => {
       const tx = makeMockTx("aaa", true);

@@ -626,6 +626,11 @@ export const storage = {
     mirror?.delete(key);
     void queueWrite("local", [[key, null]]).catch(() => {});
   },
+  /** Every stored key (the apps: the encrypted store's keys too). */
+  keys(): string[] {
+    const web = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k): k is string => k !== null);
+    return mirror ? [...new Set([...web, ...mirror.keys()])] : web;
+  },
 };
 
 /** Async key-value namespaces of the encrypted store (response cache, saved wallets). Native only. */

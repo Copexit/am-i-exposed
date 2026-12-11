@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { Heart, X } from "lucide-react";
 
 export const OPEN_SUPPORT_EVENT = "ami:open-support";
+/** Opens the app settings (the connect sheet's "Turn on app lock") */
+export const OPEN_SETTINGS_EVENT = "ami:open-settings";
 
 const LAUNCHES_KEY = "ami-launches";
 const NEXT_KEY = "ami-support-card-next";

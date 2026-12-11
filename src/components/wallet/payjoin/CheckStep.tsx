@@ -19,6 +19,7 @@ import type { PayjoinRecord } from "@/lib/payjoin/store";
 import { btcNetwork, walletKey, walletPayment, type WalletKey } from "@/lib/wallet/psbt-builder";
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import type { Bookmark } from "@/hooks/useBookmarks";
+import { walletDisplay } from "@/hooks/walletVault";
 import { PayjoinCard } from "@/components/results/PayjoinCard";
 import { KeyOriginFields, type useKeyOrigin } from "../sign/build";
 import { PRIMARY, SECONDARY, StepHeading } from "./ui";
@@ -289,7 +290,7 @@ export function CheckStep({ rec, wallet, walletName, busy, onContinue, onSendOri
 
 /**
  * The name of the saved wallet that made this payment: a wallet bookmark (with a name,
- * same network, key readable now) whose key derives the first own coin's public key
+ * same network, key readable now; a locked one's from its vault entry) whose key derives the first own coin's public key
  * from the signed Original's witness, or its script from the stored proposal.
  * ponytail: a taproot coin without UTXO data in the proposal finds no name.
  */
@@ -310,12 +311,15 @@ export function savedWalletName(rec: PayjoinRecord, bookmarks: readonly Bookmark
     prevScript = p ? bytesToHex(p.script) : null;
   } catch { /* no proposal */ }
   for (const b of bookmarks) {
-    if (b.type !== "wallet" || !b.label || b.network !== rec.lock.network || !b.scriptType) continue;
+    if (b.type !== "wallet") continue;
+    // A locked wallet's name, script type and network come from its vault entry (none while locked)
+    const { name, scriptType, network } = walletDisplay(b);
+    if (!name || network !== rec.lock.network || !scriptType) continue;
     const input = b.locked ? resolve(b.input) : b.input;
     if (!input) continue;
     try {
-      const { pub, pay } = walletPayment(walletKey(input, b.scriptType as ScriptType), first.chain, first.index);
-      if (bytesToHex(pub) === witnessPub || bytesToHex(pay.script) === prevScript) return b.label;
+      const { pub, pay } = walletPayment(walletKey(input, scriptType as ScriptType), first.chain, first.index);
+      if (bytesToHex(pub) === witnessPub || bytesToHex(pay.script) === prevScript) return name;
     } catch { /* not a usable key */ }
   }
   return null;

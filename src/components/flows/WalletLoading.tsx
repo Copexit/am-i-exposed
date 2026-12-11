@@ -7,8 +7,8 @@ import { Check, ShieldCheck } from "lucide-react";
 import { fmtN } from "@/lib/format";
 import { FlowShell } from "./FlowUi";
 
-type WalletPhase = "deriving" | "fetching" | "tracing" | "analyzing";
-const PHASES: readonly WalletPhase[] = ["deriving", "fetching", "tracing", "analyzing"];
+export type WalletPhase = "deriving" | "fetching" | "tracing" | "analyzing";
+export const PHASES: readonly WalletPhase[] = ["deriving", "fetching", "tracing", "analyzing"];
 
 interface WalletLoadingProps {
   query: string | null;
@@ -23,6 +23,34 @@ type StageState = "done" | "active" | "pending" | "skipped";
 
 /** Wallet scan progress as a quiet instrument: four stages with real counts. */
 export function WalletLoading({ query, phase, progress, traceProgress, isLocalApi, isThirdPartyApi }: WalletLoadingProps) {
+  const { t } = useTranslation();
+  return (
+    <FlowShell width="narrow" className="py-12 sm:py-20" testId="wallet-loading">
+      <div className="space-y-2 mb-8">
+        <span className="eyebrow">{t("wallet.auditTitle", { defaultValue: "Wallet Privacy Audit" })}</span>
+        <p className="num text-[13px] text-muted break-all leading-relaxed">{query}</p>
+      </div>
+
+      {isLocalApi && (
+        <p className="flex items-center gap-2 text-[13px] text-severity-good mb-6">
+          <ShieldCheck size={14} aria-hidden="true" />
+          {t("wallet.localApiBanner", { defaultValue: "Your own server - address queries go only to it" })}
+        </p>
+      )}
+
+      <WalletPhaseList phase={phase} progress={progress} traceProgress={traceProgress} />
+
+      {phase === "fetching" && isThirdPartyApi && (
+        <p className="text-[13px] text-muted leading-relaxed mt-5">
+          {t("wallet.hostedSlowNote", { defaultValue: "Using the public API - this may take several minutes. For faster scans, connect a personal mempool instance." })}
+        </p>
+      )}
+    </FlowShell>
+  );
+}
+
+/** The four scan stages (derive, fetch, trace, analyze) with their counts: the loading page and the connect sheet's sync step. */
+export function WalletPhaseList({ phase, progress, traceProgress }: Pick<WalletLoadingProps, "phase" | "progress" | "traceProgress">) {
   const { t } = useTranslation();
   // Remember whether tracing ran: the hook skips it when there are no txs to trace.
   const [seen, setSeen] = useState<ReadonlySet<WalletPhase>>(() => new Set([phase]));
@@ -54,51 +82,31 @@ export function WalletLoading({ query, phase, progress, traceProgress, isLocalAp
     : null;
 
   return (
-    <FlowShell width="narrow" className="py-12 sm:py-20" testId="wallet-loading">
-      <div className="space-y-2 mb-8">
-        <span className="eyebrow">{t("wallet.auditTitle", { defaultValue: "Wallet Privacy Audit" })}</span>
-        <p className="num text-[13px] text-muted break-all leading-relaxed">{query}</p>
-      </div>
-
-      {isLocalApi && (
-        <p className="flex items-center gap-2 text-[13px] text-severity-good mb-6">
-          <ShieldCheck size={14} aria-hidden="true" />
-          {t("wallet.localApiBanner", { defaultValue: "Your own server - address queries go only to it" })}
-        </p>
-      )}
-
-      <ol className="rounded-xl border border-hairline bg-surface-1 shadow-(--shadow-card) divide-y divide-hairline">
-        {PHASES.map((p, i) => {
-          const state = stateOf(p, i);
-          const info = detail(p);
-          return (
-            <li key={p} aria-current={state === "active" ? "step" : undefined} className="px-4 sm:px-5 py-3.5">
-              <div className="flex items-center gap-3 min-h-[24px]">
-                <StageMark state={state} />
-                <span className={`flex-1 text-[15px] ${state === "active" ? "text-foreground" : state === "done" ? "text-muted" : "text-faint"}`}>
-                  {labels[p]}
-                  {state === "skipped" && (
-                    <span className="text-faint"> · {t("flows.stageSkipped", { defaultValue: "nothing to trace" })}</span>
-                  )}
-                </span>
-                {info && <span className="num text-[13px] text-muted">{info}</span>}
+    <ol className="rounded-xl border border-hairline bg-surface-1 shadow-(--shadow-card) divide-y divide-hairline">
+      {PHASES.map((p, i) => {
+        const state = stateOf(p, i);
+        const info = detail(p);
+        return (
+          <li key={p} aria-current={state === "active" ? "step" : undefined} className="px-4 sm:px-5 py-3.5">
+            <div className="flex items-center gap-3 min-h-[24px]">
+              <StageMark state={state} />
+              <span className={`flex-1 text-[15px] ${state === "active" ? "text-foreground" : state === "done" ? "text-muted" : "text-faint"}`}>
+                {labels[p]}
+                {state === "skipped" && (
+                  <span className="text-faint"> · {t("flows.stageSkipped", { defaultValue: "nothing to trace" })}</span>
+                )}
+              </span>
+              {info && <span className="num text-[13px] text-muted">{info}</span>}
+            </div>
+            {state === "active" && (p === "fetching" || p === "tracing") && (
+              <div className="mt-3 ml-7">
+                <ProgressBar pct={p === "tracing" ? tracePct : null} label={labels[p]} />
               </div>
-              {state === "active" && (p === "fetching" || p === "tracing") && (
-                <div className="mt-3 ml-7">
-                  <ProgressBar pct={p === "tracing" ? tracePct : null} label={labels[p]} />
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-
-      {phase === "fetching" && isThirdPartyApi && (
-        <p className="text-[13px] text-muted leading-relaxed mt-5">
-          {t("wallet.hostedSlowNote", { defaultValue: "Using the public API - this may take several minutes. For faster scans, connect a personal mempool instance." })}
-        </p>
-      )}
-    </FlowShell>
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

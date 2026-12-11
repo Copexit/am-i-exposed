@@ -26,7 +26,7 @@ const WalletGraphExplorerPanel = lazy(() => import("@/components/wallet/WalletGr
 const PayjoinDialog = lazy(() => import("@/components/wallet/payjoin/PayjoinDialog").then(m => ({ default: m.PayjoinDialog })));
 
 /** Analyst workspace: wallet graph, address table, tx history, coin selection. */
-export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addressesOpen, onAddressesOpenChange, accountPath, xpub, labelRecords, onLabelsChange, spend }: {
+export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addressesOpen, onAddressesOpenChange, accountPath, xpub, labelRecords, onLabelsChange, spend, open }: {
   result: WalletAuditResult;
   /** Account derivation path when known, for the UTXO list's path tooltips */
   accountPath?: string;
@@ -41,6 +41,8 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
   onLabelsChange: (records: Bip329Record[]) => void;
   /** The wallet as scanned, for "Create transaction" */
   spend?: SpendWallet;
+  /** The wallet bar's Send / Labels: opens that panel and scrolls to it, once per seq */
+  open?: { panel: "advisor" | "labels"; seq: number };
 }) {
   const { t } = useTranslation();
   const [txsOpen, setTxsOpen] = useState(false);
@@ -53,7 +55,20 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
   const [coinsOpen, setCoinsOpen] = useState(false);
   /** The Payjoin dialog: a new payment from a plan, or an open session */
   const [payjoin, setPayjoin] = useState<{ plan: CoinSelectionPlan; request: PaymentRequest; feeRate: number } | { sessionId: string } | null>(null);
+  /** Opened from the wallet bar's Send: the advisor shows the payment-link hint */
+  const [sendHint, setSendHint] = useState(false);
   const hasTxs = result.totalTxs > 0;
+  // Each press is a new seq: open the panel while rendering, scroll once it is in the DOM
+  const [handledSeq, setHandledSeq] = useState<number>();
+  if (open && open.seq !== handledSeq) {
+    setHandledSeq(open.seq);
+    if (open.panel === "advisor") { setCoinsOpen(true); setSendHint(true); } else setLabelsOpen(true);
+  }
+  const openSeq = open?.seq;
+  const openPanel = open?.panel;
+  useEffect(() => {
+    if (openSeq !== undefined && openPanel) requestAnimationFrame(() => document.getElementById(`wallet-${openPanel}`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  }, [openSeq, openPanel]);
   // The header pill opens a session spending these coins here, with the wallet (Check and Sign 2 need it)
   useEffect(() => {
     if (!spend) return;
@@ -139,12 +154,14 @@ export function WalletWorkspace({ result, addressInfos, utxoTraces, onScan, addr
 
         {allUtxos.length > 0 && (
           <Panel
+            id="wallet-advisor"
             title={t("wallet.coinSelection", { defaultValue: "Coin Selection Advisor" })}
             count={allUtxos.length}
             countLabel={t("flows.utxosAvailable", { count: allUtxos.length, defaultValue: "{{count}} UTXOs" })}
             open={coinsOpen}
-            onToggle={() => setCoinsOpen(o => !o)}
+            onToggle={() => { setCoinsOpen(o => !o); setSendHint(false); }}
           >
+            {sendHint && <p className="text-[13px] text-muted mb-3">{t("wallet.bar.sendHint", { defaultValue: "Paste a payment link; BIP77 links pay by Payjoin" })}</p>}
             <CoinSelector utxos={allUtxos} control={coinControl} history={addressInfos} spend={spend}
               onPayjoin={spend ? (plan, request, feeRate) => setPayjoin({ plan, request, feeRate }) : undefined}
               onOpenSession={(sessionId) => setPayjoin({ sessionId })} />

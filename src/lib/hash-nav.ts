@@ -16,3 +16,8 @@ export function setHash(hash: string, { replace = false }: { replace?: boolean }
   else window.history.pushState(null, "", url);
   window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: window.location.href }));
 }
+
+/** Open the connect sheet (`#connect`), at a device's steps when `deviceId` is given. */
+export function openConnect(deviceId?: string): void {
+  setHash(deviceId ? `connect=${deviceId}` : "connect");
+}

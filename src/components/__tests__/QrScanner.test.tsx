@@ -17,7 +17,7 @@ vi.mock("@/lib/input/qr-decode", async (orig) => ({
   decodeImageFile: vi.fn(async () => null),
 }));
 
-import { QrScanner } from "../QrScanner";
+import { QrScanner, QrScanBody } from "../QrScanner";
 
 const ADDRESS = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
 
@@ -567,5 +567,27 @@ describe("QrScanner", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Scan again" }));
       expect(await screen.findByText("Point the camera at a QR code")).toBeTruthy();
     });
+  });
+});
+
+describe("QrScanBody", () => {
+  it("renders inline: no dialog role, no portal", () => {
+    setCamera(async () => fakeStream().stream);
+    render(<div data-testid="host"><QrScanBody onResult={vi.fn()} onClose={vi.fn()} /></div>);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByTestId("host").querySelector("video")).not.toBeNull();
+  });
+});
+
+describe("QrScanner focus", () => {
+  it("returns focus to the opener on close", async () => {
+    setCamera(async () => fakeStream().stream);
+    const { rerender } = render(<button>open</button>);
+    const opener = screen.getByText("open");
+    opener.focus();
+    rerender(<><button>open</button><QrScanner onResult={vi.fn()} onClose={vi.fn()} /></>);
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    rerender(<button>open</button>);
+    expect(document.activeElement).toBe(opener);
   });
 });
