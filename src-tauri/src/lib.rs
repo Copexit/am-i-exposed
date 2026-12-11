@@ -158,8 +158,11 @@ pub fn run() {
     // a user click; every other permission keeps the webview default. Other platforms already
     // prompt (macOS, Windows) or are handled natively (Android), so no handler is registered there.
     #[cfg(target_os = "linux")]
+    // The microphone is denied, not left to the default: wry grants a combined audio+video
+    // request whole when the camera is allowed and the microphone answers Default.
     let builder = builder.on_permission_request(|_, kind| match kind {
         tauri::webview::PermissionKind::Camera => tauri::webview::PermissionResponse::Allow,
+        tauri::webview::PermissionKind::Microphone => tauri::webview::PermissionResponse::Deny,
         _ => tauri::webview::PermissionResponse::Default,
     });
     #[cfg(target_os = "android")]
