@@ -3558,7 +3558,7 @@
   "wallet.coinSel.checklistLink": "Lista de gasto",
   "wallet.coinSel.reuseCheck": "Comprobar si esta dirección ya se usó",
   "wallet.coinSel.reuseLoading": "Consultando a {{host}}...",
-  "wallet.coinSel.reuseUnused": "{{host}} no muestra transacciones anteriores para esta dirección.",
+  "wallet.coinSel.reuseUnused": "Todo bien: esta dirección no se ha usado nunca.",
   "wallet.coinSel.reuseUsed": "Comprobado en {{host}}: ya se ha usado.",
   "wallet.coinSel.reuseError": "La comprobación ha fallado. Inténtalo más tarde.",
   "wallet.coinSel.alert.reused-history.title": "Evita enviar a una dirección reutilizada",

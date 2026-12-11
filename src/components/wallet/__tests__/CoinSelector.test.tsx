@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import type { CoinSelectionInput } from "@/lib/analysis/coin-selection";
 
 vi.mock("react-i18next", async () => {
@@ -274,6 +274,15 @@ describe("CoinSelector: spending decision tree", () => {
     // Another address: the answer no longer applies
     fireEvent.change(screen.getByLabelText("Recipient address (optional)"), { target: { value: TAPROOT } });
     expect(screen.queryByTestId("reuse-result")).toBeNull();
+  });
+
+  it("an unused address: the check answers a plain green all good", async () => {
+    getAddress.mockResolvedValue({ chain_stats: { tx_count: 0 }, mempool_stats: { tx_count: 0 } });
+    runTo(FRESH, "123456");
+    fireEvent.click(screen.getByRole("button", { name: "Check if this address was used before" }));
+    await waitFor(() => expect(screen.getByTestId("reuse-result").textContent).toBe("All good: this address has never been used."));
+    expect(screen.getByTestId("reuse-result").className).toMatch(/text-severity-good/);
+    expect(screen.queryByTestId("spend-alert-reused-api")).toBeNull();
   });
 });
 

@@ -3774,7 +3774,7 @@
   "wallet.coinSel.checklistLink": "Lista kontrolna wydatków",
   "wallet.coinSel.reuseCheck": "Sprawdź, czy ten adres był już używany",
   "wallet.coinSel.reuseLoading": "Pytanie {{host}}...",
-  "wallet.coinSel.reuseUnused": "{{host}} nie pokazuje wcześniejszych transakcji dla tego adresu.",
+  "wallet.coinSel.reuseUnused": "Wszystko w porządku: ten adres nie był jeszcze używany.",
   "wallet.coinSel.reuseUsed": "Sprawdzono na {{host}}: już używany.",
   "wallet.coinSel.reuseError": "Sprawdzenie nie powiodło się. Spróbuj później.",
   "wallet.coinSel.alert.reused-history.title": "Unikaj wysyłania na ponownie użyty adres",

@@ -3556,7 +3556,7 @@
   "wallet.coinSel.checklistLink": "Ausgaben-Checkliste",
   "wallet.coinSel.reuseCheck": "Prüfen, ob diese Adresse schon benutzt wurde",
   "wallet.coinSel.reuseLoading": "Frage {{host}}...",
-  "wallet.coinSel.reuseUnused": "{{host}} zeigt keine früheren Transaktionen für diese Adresse.",
+  "wallet.coinSel.reuseUnused": "Alles gut: Diese Adresse wurde noch nie verwendet.",
   "wallet.coinSel.reuseUsed": "Geprüft auf {{host}}: bereits verwendet.",
   "wallet.coinSel.reuseError": "Die Prüfung ist fehlgeschlagen. Später erneut versuchen.",
   "wallet.coinSel.alert.reused-history.title": "Nicht an eine wiederverwendete Adresse senden",
