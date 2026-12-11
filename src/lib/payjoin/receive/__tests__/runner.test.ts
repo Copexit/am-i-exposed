@@ -16,7 +16,7 @@ import { payjoinStore, type PayjoinStore, type ReceiveLock, type ReceiveProgress
 import { outpointHash } from "../checks";
 import type { ReceiveEngine } from "../engine";
 import { SESSION_SECS, SIGN_WINDOW_MS, PROPOSAL_WINDOW_MS } from "../machine";
-import { loadReceive, pickReceiveRelay, receiveGap, runReceive, startReceive, stopReceive, submitSigned, type ReceiveDeps } from "../runner";
+import { loadReceive, pickReceiveRelay, postInFlight, receiveGap, runReceive, startReceive, stopReceive, submitSigned, type ReceiveDeps } from "../runner";
 import type { CheckAnswers, Contributed, OriginalInfo, RecvProcessed } from "../types";
 import { createFakeReceiveEngine } from "./fake-receive-engine";
 
@@ -718,6 +718,31 @@ describe("startReceive, stopReceive, receiveGap", () => {
 });
 
 describe("fix round 1", () => {
+  it("the signed proposal's post is announced while in flight and settles only after its result is stored", async () => {
+    await store.createReceive(receive());
+    let submitted = false;
+    let inFlight: Promise<void> | undefined;
+    let settled = false;
+    let settledBeforePosted: boolean | undefined;
+    const h = harness((c) => sim({ polls: [{ outcome: "waiting" }, { outcome: "original" }] }, c).engine, {
+      relayPost: async () => {
+        if (!inFlight && (await record()).lock.state === "posting") {
+          inFlight = postInFlight("r1");
+          void inFlight?.then(() => { settled = true; });
+        }
+        return { status: 200, bodyB64: "" };
+      },
+      onChange: (r) => { if (r.lock.state === "posted" && settledBeforePosted === undefined) settledBeforePosted = settled; },
+      until: (r) => r?.lock.state === "posted",
+      onSleep: async (hh) => { if (!submitted && (await record()).lock.state === "sign") { submitted = true; await submitSigned("r1", "SIGNED", hh.deps); } },
+    });
+    await runReceive("r1", h.deps, h.ctrl.signal);
+    expect(inFlight).toBeDefined();
+    expect(settledBeforePosted).toBe(false);
+    await inFlight;
+    expect(postInFlight("r1")).toBeUndefined();
+  });
+
   it("onChange gets every stored record: openedAt, sign, and the terminal state", async () => {
     await store.createReceive(receive());
     const seen: ReceiveRecord[] = [];

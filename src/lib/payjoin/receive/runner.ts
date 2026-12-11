@@ -179,6 +179,10 @@ const inflight = new Map<string, AbortController>();
 const signedHere = new Set<string>();
 const proposalSent = new Set<string>();
 
+/** The signed proposal's post per session, settled once its result is stored: a hide on Android lets this one request finish. */
+const posting = new Map<string, Promise<void>>();
+export const postInFlight = (id: string): Promise<void> | undefined => posting.get(id);
+
 /** Ends the running session's current sleep. */
 export const wakeReceive = (id: string) => wakers.get(id)?.();
 
@@ -602,22 +606,29 @@ export async function runReceive(id: string, deps: ReceiveDeps, signal: AbortSig
     const relay = pickReceiveRelay(rec.lock.directory, exclude, deps.random);
     let x: Awaited<ReturnType<typeof exchange>>;
     proposalSent.add(id);
+    let settle!: () => void;
+    posting.set(id, new Promise<void>((r) => { settle = r; }));
     try {
-      x = await exchange(relay);
-    } catch (e) {
-      // Signed proposal over the size limit: cancel and broadcast the Original, never retried
-      if (e instanceof PayjoinEngineError && e.kind === "no-payjoin") return giveUp(rec, e.message);
-      throw e;
+      try {
+        x = await exchange(relay);
+      } catch (e) {
+        // Signed proposal over the size limit: cancel and broadcast the Original, never retried
+        if (e instanceof PayjoinEngineError && e.kind === "no-payjoin") return giveUp(rec, e.message);
+        throw e;
+      }
+      if (!x) return;
+      const { p } = x;
+      if (p.outcome === "key-rejected") return keyRejected(rec, relay);
+      keyRejectedBy = null;
+      const evs = (r: ReceiveRecord): More => ({ progress: withEvents(r, p.eventsAppended) });
+      if (p.outcome === "posted") { ok(); await save(rec, { t: "posted" }, evs); return; }
+      if (p.outcome === "fallback" || p.outcome === "fatal") { await save(rec, { t: "post-failed" }, evs); return; }
+      exclude = [relay];
+      if (p.eventsAppended.length > 0) await save(rec, null, evs);
+    } finally {
+      posting.delete(id);
+      settle();
     }
-    if (!x) return;
-    const { p } = x;
-    if (p.outcome === "key-rejected") return keyRejected(rec, relay);
-    keyRejectedBy = null;
-    const evs = (r: ReceiveRecord): More => ({ progress: withEvents(r, p.eventsAppended) });
-    if (p.outcome === "posted") { ok(); await save(rec, { t: "posted" }, evs); return; }
-    if (p.outcome === "fallback" || p.outcome === "fatal") { await save(rec, { t: "post-failed" }, evs); return; }
-    exclude = [relay];
-    if (p.eventsAppended.length > 0) await save(rec, null, evs);
     await failed(rec);
   }
 

@@ -10,6 +10,7 @@ import { payjoinStore, StoreUnavailable, type PayjoinLock, type PayjoinProgress,
 import type { ChannelMsg } from "@/lib/payjoin/lease";
 import { createFakeEngine } from "@/lib/payjoin/__tests__/fake-engine";
 import { createFakeReceiveEngine } from "@/lib/payjoin/receive/__tests__/fake-receive-engine";
+import type { ReceiveEngine } from "@/lib/payjoin/receive/engine";
 import type { ReceiveDeps } from "@/lib/payjoin/receive/runner";
 import { RELAYS } from "@/lib/payjoin/relays";
 import type { WalletKey } from "@/lib/wallet/psbt-builder";
@@ -617,6 +618,44 @@ describe("usePayjoinSessions", () => {
         await waitFor(() => expect(relaySignal!.aborted).toBe(true));
         await new Promise((r) => setTimeout(r, 100));
         expect(log).toEqual(["chain", "relay"]);
+        expect(tauri.invoke).not.toHaveBeenCalled();
+      });
+
+      it("hidden while the signed proposal is being posted: that one post finishes and is stored, then nothing more goes out", async () => {
+        await payjoinStore().createReceive(receiveRec("m3", {
+          state: "sign", originalTx: "02aa", originalTxid: "cd".repeat(32), senderOutpoints: [`${"e".repeat(64)}:0`],
+          originalAt: T0, signDeadline: T0 + 600_000, reservedOutpoint: `${"f".repeat(64)}:1`, payjoinTxid: "ef".repeat(32),
+        }));
+        const log: string[] = [];
+        let relaySignal: AbortSignal | undefined;
+        let answer!: (v: { status: number; bodyB64: string }) => void;
+        const engine = createFakeReceiveEngine({
+          recvResume: async () => ({ state: "posting", fallbackTxHex: null }),
+          recvFinalize: async () => ["finalized"],
+          recvNextRequest: async () => ({ reqId: "q1", url: "https://relay.invalid/", bodyB64: "", contentType: "message/ohttp-req" }),
+          recvProcessResponse: async () => ({ outcome: "posted", eventsAppended: ["posted"] }) as Awaited<ReturnType<ReceiveEngine["recvProcessResponse"]>>,
+        });
+        const relayPost = vi.fn((_req: unknown, signal?: AbortSignal) => {
+          log.push("relay");
+          relaySignal = signal;
+          return new Promise<{ status: number; bodyB64: string }>((r) => { answer = r; });
+        });
+        const addressTxs = vi.fn(async () => { log.push("chain"); return []; });
+        const { use, wrapper } = await mobile();
+        const { result } = renderHook(() => use(), { wrapper: wrapper(deps({ loadReceiveEngine: async () => engine, relayPost, addressTxs })) });
+        act(() => setVisible("visible"));
+        await waitFor(() => expect(result.current.receives.map((r) => r.lock.state)).toEqual(["sign"]));
+        await act(async () => { await result.current.submitSigned("m3", "SIGNED"); });
+        await waitFor(() => expect(log).toContain("relay"));
+
+        act(() => setVisible("hidden"));
+        await new Promise((r) => setTimeout(r, 50));
+        expect(relaySignal!.aborted).toBe(false);
+        await act(async () => { answer({ status: 200, bodyB64: "" }); });
+        await waitFor(() => expect(result.current.receives[0]!.lock.state).toBe("posted"));
+        const sent = log.length;
+        await new Promise((r) => setTimeout(r, 100));
+        expect(log).toHaveLength(sent);
         expect(tauri.invoke).not.toHaveBeenCalled();
       });
 

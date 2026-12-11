@@ -405,10 +405,22 @@ function createController(getDeps: () => Promise<ProviderDeps>, on: {
   const onVisible = () => {
     if (appHidden()) {
       // The request in flight is cut and nothing more goes out. A new runner on return starts as after a restart:
-      // a chain check and a tick come before any poll, so an overdue window broadcasts the Original after the address check
+      // a chain check and a tick come before any poll, so an overdue window broadcasts the Original after the address check.
+      // A signed proposal being posted is the exception: that one request finishes (cutting it would lose the Payjoin)
       for (const id of rxKnown) {
-        runners.get(id)?.ctrl.abort();
-        runners.delete(id);
+        const r = runners.get(id);
+        if (!r) continue;
+        const stop = () => {
+          if (!appHidden() || runners.get(id) !== r) return;
+          r.ctrl.abort();
+          runners.delete(id);
+        };
+        // A runner exists only once the module has loaded: this resolves in a microtask
+        void rxRunnerMod().then((m) => {
+          const post = m.postInFlight(id);
+          if (post) void post.then(stop);
+          else stop();
+        });
       }
     } else if (IS_MOBILE_APP) for (const id of rxKnown) void claim(id);
     // Send runners are woken on every change (hidden too: only receive sessions stop)
