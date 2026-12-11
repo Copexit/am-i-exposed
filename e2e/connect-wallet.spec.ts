@@ -25,6 +25,8 @@ async function continueConnection(sheet: Locator) {
 }
 
 test("connect from the landing: Coldcard Mk4, wallet file, results", async ({ page }) => {
+  // Creating the wallet lock derives a key from the password: slow on CI runners
+  test.slow();
   await page.goto("/");
   await page.getByRole("button", { name: "Connect a wallet" }).click();
   const sheet = page.getByRole("dialog");

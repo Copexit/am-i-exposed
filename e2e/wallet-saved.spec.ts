@@ -121,6 +121,8 @@ test("wallet bookmark: privacy dialog, one-click reopen, export excludes wallets
 });
 
 test("wallet key lock: a locked bookmark asks for the password, then the wallet scan starts", async ({ page }) => {
+  // Three password-key derivations and three scans: slow on CI runners
+  test.slow();
   const PASSWORD = "correct horse battery";
   await page.goto(`/#xpub=${ZPUB}`);
   await expect(stat(page, "Total balance")).toHaveText("39,852,779 sats", { timeout: 20_000 });
@@ -146,12 +148,12 @@ test("wallet key lock: a locked bookmark asks for the password, then the wallet 
   await expect(lock.getByTestId("wallet-lock-now")).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(ZPUB);
 
-  // A reload locks again: the row shows the name and script type, never a key
+  // A reload locks again: the name is sealed with the key, so the row says only "Locked wallet"
   await page.reload();
   await page.getByRole("tab", { name: /Bookmarks/ }).click();
   const item = page.getByTestId("wallet-bookmark-item");
-  await expect(item).toContainText("Savings");
-  await expect(item).toContainText("p2wpkh");
+  await expect(item).toContainText("Locked wallet");
+  await expect(item).not.toContainText("Savings");
   await expect(item).not.toContainText("zpub");
   const apiCalls: string[] = [];
   page.on("request", (req) => { if (req.url().includes("wallet-locked")) apiCalls.push(req.url()); });
