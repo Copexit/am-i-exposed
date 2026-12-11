@@ -275,7 +275,17 @@ test("native receive: consent, QR only after the gateway answers, sign on USB, P
 
   // The sender's Original: checked, a coin chosen, the sign screen with its countdown
   f.st.deliver = true;
-  await expect(again.getByTestId("pj-receive-sign")).toBeVisible({ timeout: 30_000 });
+  const mark = n.urls.length;
+  // ponytail: temporary probe for the stall after a reopen (CI only shows it), removed with the fix
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(m.text()); });
+  await expect(again.getByTestId("pj-receive-sign")).toBeVisible({ timeout: 30_000 }).catch((e: unknown) => {
+    console.log("PROBE st", JSON.stringify({ delivered: f.st.delivered, checks: f.st.checks.length, n: f.st.n, toSign: !!f.st.toSign }));
+    console.log("PROBE urls", n.urls.slice(mark).map((u) => u.replace(/\/[0-9a-z]{30,}/gi, "/<id>")).join("\n"));
+    console.log("PROBE errors", errors.join("\n"));
+    throw e;
+  });
   expect(f.st.checks[0]).toEqual({ broadcastOk: true, owned: [false], seen: [false], outputs: [true, false] });
   await expect(again.getByTestId("pj-receive-amounts")).toBeVisible({ timeout: 20_000 });
   const before = await secondsLeft(again);
