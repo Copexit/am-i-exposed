@@ -70,6 +70,17 @@ pub fn run() {
                     let _ = handle.deep_link().register_all();
                 });
             }
+            // Linux: getUserMedia needs MediaStream on in WebKitGTK (off by default in some
+            // releases); the camera grant itself is on_permission_request below.
+            #[cfg(target_os = "linux")]
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.with_webview(|wv| {
+                    use webkit2gtk::{SettingsExt, WebViewExt};
+                    if let Some(settings) = WebViewExt::settings(&wv.inner()) {
+                        settings.set_enable_media_stream(true);
+                    }
+                });
+            }
             // BitBox02 pairing codes reach the webview as an event
             #[cfg(desktop)]
             hw::set_pairing_prompt(app.handle().clone());
@@ -142,6 +153,15 @@ pub fn run() {
             hw::hw_sign_psbt,
             watch::launched_hidden
         ]);
+    // Linux: WebKitGTK has no camera prompt of its own, so without an answer the QR scanner's
+    // getUserMedia() was denied or never settled. The camera is only opened by the QR scanner, on
+    // a user click; every other permission keeps the webview default. Other platforms already
+    // prompt (macOS, Windows) or are handled natively (Android), so no handler is registered there.
+    #[cfg(target_os = "linux")]
+    let builder = builder.on_permission_request(|_, kind| match kind {
+        tauri::webview::PermissionKind::Camera => tauri::webview::PermissionResponse::Allow,
+        _ => tauri::webview::PermissionResponse::Default,
+    });
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(tauri_plugin_android_extras::init())

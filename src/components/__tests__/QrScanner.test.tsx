@@ -83,6 +83,28 @@ describe("QrScanner", () => {
     expect(await screen.findByText(/No camera found/)).toBeTruthy();
   });
 
+  it("a camera request that never settles offers the photo fallback, and a late stream still starts", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let resolve: (s: MediaStream) => void = () => {};
+      const gum = setCamera(() => new Promise<MediaStream>((r) => { resolve = r; }));
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      await waitFor(() => expect(gum).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(screen.queryByText(/camera has not started/)).toBeNull();
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(await screen.findByText(/camera has not started/)).toBeTruthy();
+      expect(document.querySelector('input[type="file"]')).toBeTruthy();
+      // An answer to a slow permission prompt still opens the camera
+      resolve(fakeStream("environment", "cam-1", { settings: { width: 1280, height: 720 } }).stream);
+      expect(await screen.findByText("1280x720")).toBeTruthy();
+      expect(screen.queryByText(/camera has not started/)).toBeNull();
+      expect(document.querySelector('input[type="file"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("the close button stops the camera tracks and the decoder", async () => {
     const { stop, stream } = fakeStream();
     const gum = setCamera(async () => stream);

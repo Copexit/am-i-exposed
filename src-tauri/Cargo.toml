@@ -99,6 +99,10 @@ bhwi = { version = "0.1", default-features = false }
 bhwi-async = { version = "=0.1.1", default-features = false, features = ["bitbox", "coldcard", "keepkey", "ledger", "specter", "trezor"] }
 bhwi-async-transport = { version = "=0.1.1", default-features = false, features = ["bitbox", "coldcard", "keepkey", "ledger", "specter", "trezor"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# MediaStream setting for the QR scanner's camera (src/lib.rs); same crate and version wry uses
+webkit2gtk = { version = "3", features = ["v2_38"] }
+
 [target.'cfg(windows)'.dependencies]
 # Turning the bitcoin: handler off removes only the per-user key it wrote
 windows-registry = "0.6"

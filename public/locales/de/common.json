@@ -2912,6 +2912,7 @@
   "qr.torch": "Taschenlampe",
   "qr.zoom": "Zoom",
   "qr.busy": "Kamera belegt: Eine andere App verwendet sie möglicherweise.",
+  "qr.stalled": "Die Kamera ist nicht gestartet. Erlaube den Kamerazugriff, falls danach gefragt wird, oder nimm ein Foto des QR-Codes auf oder füge ihn ein.",
   "qr.retryCamera": "Kamera erneut versuchen",
   "video.error": "Das Video konnte nicht geladen werden.",
   "video.openFile": "Videodatei öffnen",

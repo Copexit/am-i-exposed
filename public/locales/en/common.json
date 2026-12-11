@@ -2912,6 +2912,7 @@
   "qr.torch": "Torch",
   "qr.zoom": "Zoom",
   "qr.busy": "Camera busy: another app may be using it.",
+  "qr.stalled": "The camera has not started. Allow camera access if asked, or take a photo of the QR, or paste it.",
   "qr.retryCamera": "Try camera again",
   "video.error": "The video could not be loaded.",
   "video.openFile": "Open the video file",
