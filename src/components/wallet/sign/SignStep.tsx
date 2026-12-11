@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
 import { Check, FileDown, Pause, Play, QrCode, Copy } from "lucide-react";
@@ -76,6 +76,10 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
   const [checked, setChecked] = useState<Checked | null>(null);
   const [copied, setCopied] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
+  /** Signed over USB: the result sits below the device controls, so it is brought into view */
+  const [usbSigned, setUsbSigned] = useState(false);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const continueRef = useRef<HTMLButtonElement>(null);
   const b64 = useMemo(() => toBase64(built.psbt), [built.psbt]);
   const filename = useMemo(() => {
     let id = "";
@@ -85,6 +89,11 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
   const sats = t("common.sats", { defaultValue: "sats" });
 
   useEffect(() => { if (tab === "ur" || tab === "bbqr") onExported(); }, [tab, onExported]);
+  useEffect(() => {
+    if (!usbSigned || !checked) return;
+    resultRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    continueRef.current?.focus({ preventScroll: true });
+  }, [usbSigned, checked]);
 
   async function saveFile() {
     const blob = new Blob([built.psbt as BlobPart], { type: "application/octet-stream" });
@@ -129,7 +138,10 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
       </div>
 
       <div role="tabpanel" className="flex flex-col items-center gap-3">
-        {tab === "usb" && <UsbPanel psbt={built.psbt} network={network} payjoin={payjoin} onSending={onExported} onSigned={(p) => { setPaste(p); check(p); }} />}
+        {/* Signed and identical: the device controls are done, the result below is what matters */}
+        {tab === "usb" && !(usbSigned && checked?.kind === "ok") && (
+          <UsbPanel psbt={built.psbt} network={network} payjoin={payjoin} onSending={onExported} onSigned={(p) => { setPaste(p); check(p); setUsbSigned(true); }} />
+        )}
         {(tab === "ur" || tab === "bbqr") && <AnimatedQr key={tab} psbt={built.psbt} format={tab} />}
         {tab === "file" && (
           <div className="w-full space-y-2 text-center py-2">
@@ -178,7 +190,7 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
           <span className="text-[13px] text-muted">{t("wallet.psbt.signedHelp", { defaultValue: "Scan the signed QR, open the signed file, or paste it below." })}</span>
         </div>
         {fileError && <p role="alert" className="text-severity-critical text-[13px]">{fileError}</p>}
-        <textarea value={paste} onChange={e => { setPaste(e.target.value); setChecked(null); }} rows={3} spellCheck={false} data-testid="psbt-signed-input"
+        <textarea value={paste} onChange={e => { setPaste(e.target.value); setChecked(null); setUsbSigned(false); }} rows={3} spellCheck={false} data-testid="psbt-signed-input"
           placeholder={t("wallet.psbt.pastePlaceholder", { defaultValue: "Signed PSBT (base64 or hex) or signed transaction hex" })}
           className="w-full rounded-lg bg-surface-inset border border-card-border p-3 font-mono text-[12px] text-foreground focus:border-bitcoin/50 focus-visible:outline-none" />
         <button type="button" data-testid="psbt-check" onClick={() => check(paste)} disabled={!paste.trim()}
@@ -186,24 +198,26 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
           {t("wallet.psbt.check", { defaultValue: "Check signed transaction" })}
         </button>
 
-        {checked?.kind === "ok" && (
-          <div role="status" data-testid="psbt-match" className="rounded-lg border border-severity-good/40 bg-severity-good/10 px-4 py-3 space-y-3">
-            <p className="flex gap-2 text-foreground"><Check size={16} className="shrink-0 mt-0.5 text-severity-good" aria-hidden="true" />{t("wallet.psbt.matches", { defaultValue: "Signed, and identical to the transaction reviewed here: same coins, outputs and fee." })}</p>
-            <button type="button" data-testid="psbt-continue" onClick={() => onSigned(checked.payload)} className="h-11 px-5 rounded-lg bg-bitcoin/90 hover:bg-bitcoin text-black font-semibold cursor-pointer">
-              {t("wallet.psbt.continue", { defaultValue: "Analyze and broadcast" })}
-            </button>
-          </div>
-        )}
-        {checked?.kind === "partial" && <p role="alert" className="text-severity-medium">{t("wallet.psbt.partial", { defaultValue: "This transaction is not fully signed yet. Sign every input on the signer, then bring it back." })}</p>}
-        {checked?.kind === "error" && <p role="alert" className="text-severity-critical">{t("wallet.psbt.unreadable", { defaultValue: "This is not a PSBT or transaction that can be read." })}</p>}
-        {checked?.kind === "mismatch" && (
-          <div role="alert" data-testid="psbt-mismatch" className="rounded-lg border border-severity-critical/40 bg-severity-critical/10 px-4 py-3 space-y-1.5">
-            <p className="font-medium text-foreground">{t("wallet.psbt.mismatch", { defaultValue: "This is not the transaction reviewed here. Do not broadcast it." })}</p>
-            <ul className="text-[13px] text-foreground space-y-1">
-              {checked.diffs.map((d, i) => <li key={i} className="break-all">{typeof d === "string" ? d : describeMismatch(d, t, sats)}</li>)}
-            </ul>
-          </div>
-        )}
+        <div ref={resultRef} className="space-y-3 empty:hidden">
+          {checked?.kind === "ok" && (
+            <div role="status" data-testid="psbt-match" className="rounded-lg border border-severity-good/40 bg-severity-good/10 px-4 py-3 space-y-3">
+              <p className="flex gap-2 text-foreground"><Check size={16} className="shrink-0 mt-0.5 text-severity-good" aria-hidden="true" />{t("wallet.psbt.matches", { defaultValue: "Signed, and identical to the transaction reviewed here: same coins, outputs and fee." })}</p>
+              <button ref={continueRef} type="button" data-testid="psbt-continue" onClick={() => onSigned(checked.payload)} className="h-11 px-5 rounded-lg bg-bitcoin/90 hover:bg-bitcoin text-black font-semibold cursor-pointer">
+                {t("wallet.psbt.continue", { defaultValue: "Analyze and broadcast" })}
+              </button>
+            </div>
+          )}
+          {checked?.kind === "partial" && <p role="alert" className="text-severity-medium">{t("wallet.psbt.partial", { defaultValue: "This transaction is not fully signed yet. Sign every input on the signer, then bring it back." })}</p>}
+          {checked?.kind === "error" && <p role="alert" className="text-severity-critical">{t("wallet.psbt.unreadable", { defaultValue: "This is not a PSBT or transaction that can be read." })}</p>}
+          {checked?.kind === "mismatch" && (
+            <div role="alert" data-testid="psbt-mismatch" className="rounded-lg border border-severity-critical/40 bg-severity-critical/10 px-4 py-3 space-y-1.5">
+              <p className="font-medium text-foreground">{t("wallet.psbt.mismatch", { defaultValue: "This is not the transaction reviewed here. Do not broadcast it." })}</p>
+              <ul className="text-[13px] text-foreground space-y-1">
+                {checked.diffs.map((d, i) => <li key={i} className="break-all">{typeof d === "string" ? d : describeMismatch(d, t, sats)}</li>)}
+              </ul>
+            </div>
+          )}
+        </div>
       </section>
     </>
   );
