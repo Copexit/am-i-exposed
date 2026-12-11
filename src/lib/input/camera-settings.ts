@@ -23,14 +23,15 @@ function write(key: string, value: string): void {
 }
 
 /**
- * Options the camera can deliver, from track.getCapabilities(). Unknown (WebKitGTK has no
- * getCapabilities): 480p and 720p only, which nearly every webcam delivers.
- * Long and short sides are compared, since some cameras report a portrait max.
+ * Options the camera can deliver, from track.getCapabilities(). Unknown: all of them in a
+ * browser; in the desktop app (WebKitGTK has no getCapabilities) 480p and 720p only, which
+ * nearly every webcam delivers. Long and short sides are compared, since some cameras report
+ * a portrait max.
  */
 export function resolutionOptions(caps: { width?: { max?: number }; height?: { max?: number } } | undefined): Resolution[] {
   const w = caps?.width?.max;
   const h = caps?.height?.max;
-  if (!w || !h) return RESOLUTIONS.slice(0, 2);
+  if (!w || !h) return process.env.NEXT_PUBLIC_DESKTOP === "1" ? RESOLUTIONS.slice(0, 2) : [...RESOLUTIONS];
   const long = Math.max(w, h);
   const short = Math.min(w, h);
   const fit = RESOLUTIONS.filter((r) => r.width <= long && r.height <= short);

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   RESOLUTIONS, resolutionOptions, loadResolution, saveResolution, nearestResolution,
   loadCamera, saveCamera, pickCamera, loadMirror, saveMirror, forgetCamera, CAMERA_KEY,
@@ -9,13 +9,20 @@ const ids = (o: { id: string }[]) => o.map((r) => r.id);
 const cam = (deviceId: string, label = "") => ({ deviceId, label });
 
 beforeEach(() => localStorage.clear());
+afterEach(() => vi.unstubAllEnvs());
 
 describe("resolutionOptions", () => {
   it("offers no 4K", () => {
     expect(ids([...RESOLUTIONS])).toEqual(["480p", "720p", "1080p"]);
   });
 
-  it("offers only 480p and 720p when the camera reports no capabilities (WebKitGTK)", () => {
+  it("lists all three in a browser when the camera reports no capabilities", () => {
+    expect(ids(resolutionOptions(undefined))).toEqual(["480p", "720p", "1080p"]);
+    expect(ids(resolutionOptions({}))).toEqual(["480p", "720p", "1080p"]);
+  });
+
+  it("offers only 480p and 720p in the desktop app when the camera reports no capabilities (WebKitGTK)", () => {
+    vi.stubEnv("NEXT_PUBLIC_DESKTOP", "1");
     expect(ids(resolutionOptions(undefined))).toEqual(["480p", "720p"]);
     expect(ids(resolutionOptions({}))).toEqual(["480p", "720p"]);
   });

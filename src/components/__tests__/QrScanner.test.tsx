@@ -59,7 +59,7 @@ function setVisibility(state: "hidden" | "visible") {
   Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
   fireEvent(document, new Event("visibilitychange"));
 }
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("QrScanner", () => {
   it("without a secure context offers only the photo input and never asks for the camera", () => {
@@ -252,7 +252,15 @@ describe("QrScanner", () => {
       await waitFor(() => expect(optionIds()).toEqual(["480p", "720p", "1080p"]));
     });
 
-    it("without getCapabilities (WebKitGTK) offers only 480p and 720p", async () => {
+    it("without getCapabilities a browser keeps all three", async () => {
+      setCamera(async () => fakeStream("environment", "cam-1", { settings: { width: 1280, height: 720 } }).stream);
+      render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
+      expect(await screen.findByText("1280x720")).toBeTruthy();
+      expect(optionIds()).toEqual(["480p", "720p", "1080p"]);
+    });
+
+    it("without getCapabilities the desktop app (WebKitGTK) offers only 480p and 720p", async () => {
+      vi.stubEnv("NEXT_PUBLIC_DESKTOP", "1");
       setCamera(async () => fakeStream("environment", "cam-1", { settings: { width: 1280, height: 720 } }).stream);
       render(<QrScanner onResult={vi.fn()} onClose={vi.fn()} />);
       expect(await screen.findByText("1280x720")).toBeTruthy();
