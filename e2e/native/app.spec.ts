@@ -33,6 +33,14 @@ async function scan(page: Page, input: string) {
   await page.locator("[data-testid='scan-button']").click();
 }
 
+/** A saved wallet bookmark in the apps' encrypted store (where "bookmarks" lives natively), before the first load */
+async function seedWallet(page: Page, extra: Record<string, string>) {
+  const b = { input: "tr([6e37edb9/86h/0h/0h]xpub6Cq7ksUZBk694vNTx5S64FCiqUkvDr5zcsV943xV4X8XQEnGMDGTHwTi8Y7shmrTi79LfGBsAjw3jT7ob32KHSgDRssfgQC48EC9yD1HMdr/<0;1>/*)", type: "wallet", grade: "C", score: 70, savedAt: 1, ...extra };
+  await page.addInitScript((bookmarks: string) => {
+    if (!sessionStorage.getItem("__e2e_store")) sessionStorage.setItem("__e2e_store", JSON.stringify({ local: { bookmarks } }));
+  }, JSON.stringify([b]));
+}
+
 const SETUP = "Choose where blockchain data comes from";
 const MEMPOOL_ONION = "http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api";
 const OWN_ONION = "http://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuv.onion/api";
@@ -183,12 +191,32 @@ test("right-click in a text field: the app's own edit menu (Cut and Copy only wi
   await expect.poll(() => menuTexts(from)).toEqual(["Cut", "Copy", "Paste", "Select all"]);
 });
 
+test("with a saved wallet the app opens on Wallets; a link or a later Scan stays on the scanner", async ({ page }) => {
+  await seedWallet(page, { label: "Savings", scriptType: "p2tr", network: "mainnet" });
+  await mockTauri(page, { local: CUSTOM_BACKEND });
+  await page.goto("/");
+  await expect(page).toHaveURL(/:3335\/wallets\/$/);
+  await expect(page.getByTestId("wallets-list").getByRole("button", { name: /Savings/ })).toBeVisible();
+  // Once per launch: Scan goes to the scanner and stays there
+  await page.getByRole("navigation", { name: "Main navigation" }).first().getByRole("button", { name: "Scan" }).click();
+  await expect(page).toHaveURL(/:3335\/$/);
+  await expect(page.locator("[data-testid='address-input']")).toBeVisible();
+});
+
+test("with a saved wallet, a launch with a link opens the link, not Wallets", async ({ page }) => {
+  await seedWallet(page, {});
+  await mockTauri(page, { local: CUSTOM_BACKEND });
+  await page.goto(`/#tx=${LEGACY_TX}`);
+  await expect(page.locator("[data-testid='score-display']")).toBeVisible({ timeout: 15_000 });
+  await expect(page).toHaveURL(/:3335\/#tx=/);
+});
+
 test("sidebar sections, and the Settings pane with the backend entry", async ({ page }) => {
   await mockTauri(page, { local: CUSTOM_BACKEND });
   await page.goto("/");
   const sidebar = page.getByRole("navigation", { name: "Main navigation" }).first();
   // Client-side route changes stay within the CSP (no injected inline scripts)
-  for (const [name, path] of [["Learn", "/guide/"], ["Graph", "/graph/"], ["Scan", "/"]] as const) {
+  for (const [name, path] of [["Wallets", "/wallets/"], ["Learn", "/guide/"], ["Graph", "/graph/"], ["Scan", "/"]] as const) {
     await sidebar.getByRole("button", { name }).click();
     await expect(page).toHaveURL(new RegExp(`:3335${path}(#.*)?$`));
   }
@@ -339,22 +367,28 @@ test("Settings: grouped, Escape closes it and focus returns", async ({ page }) =
 test.describe("phone width", () => {
   test.use({ viewport: { width: 390, height: 844 }, userAgent: ANDROID_UA, hasTouch: true, isMobile: true });
 
-  test("tab bar instead of the sidebar; Settings tab opens the pane", async ({ page }) => {
+  test("tab bar instead of the sidebar: Scan, Wallets, Graph, Observatory, More; More holds Learn and Settings", async ({ page }) => {
     await mockTauri(page, { local: CUSTOM_BACKEND });
     await page.goto("/");
     const tabs = page.locator("nav.native-tabbar");
     await expect(tabs).toBeVisible();
-    await expect(tabs.getByRole("button")).toHaveCount(5);
+    await expect(tabs.getByRole("button")).toHaveText(["Scan", "Wallets", "Graph", "Observatory", "More"]);
     // The desktop sidebar is the other "Main navigation"
     await expect(page.locator("nav[aria-label='Main navigation']:not(.native-tabbar)")).toBeHidden();
-    await tabs.getByRole("button", { name: "Settings" }).click();
-    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await tabs.getByRole("button", { name: "Wallets" }).click();
+    await expect(page).toHaveURL(/:3335\/wallets\/$/);
+    await tabs.getByRole("button", { name: "More" }).click();
+    const pane = page.getByRole("dialog", { name: "Settings" });
+    await expect(pane).toBeVisible();
+    await pane.getByTestId("more-learn").click();
+    await expect(page).toHaveURL(/:3335\/guide\/$/);
+    await expect(pane).toBeHidden();
   });
 
   test("Settings reaches About (no sidebar on phones); Up is a 44px target", async ({ page }) => {
     await mockTauri(page, { local: CUSTOM_BACKEND });
     await page.goto("/");
-    await page.locator("nav.native-tabbar").getByRole("button", { name: "Settings" }).click();
+    await page.locator("nav.native-tabbar").getByRole("button", { name: "More" }).click();
     const pane = page.getByRole("dialog", { name: "Settings" });
     await pane.getByRole("button", { name: /About am-i.exposed/ }).click();
     await expect(page.getByRole("dialog", { name: "am-i.exposed" })).toBeVisible();

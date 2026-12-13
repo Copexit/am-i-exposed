@@ -18,7 +18,7 @@ vi.mock("@/components/TipJar", () => ({ TipJar: () => null }));
 
 import { PromoCard } from "../PromoCard";
 import { HowItWorks } from "../HowItWorks";
-import { navItems } from "@/components/chrome/nav";
+import { moreNavItems } from "@/components/chrome/nav";
 import { SiteFooter } from "@/components/chrome/SiteFooter";
 import { AboutPage } from "@/components/pages/AboutPage";
 import { WelcomePage } from "@/components/pages/WelcomePage";
@@ -73,8 +73,7 @@ describe("Tutorial links", () => {
     h.on = on;
     mm(false);
     const want = on ? 1 : 0;
-    expect(navItems().some((i) => i.href === "/tutorial/")).toBe(on);
-    if (on) expect(navItems().find((i) => i.href === "/tutorial/")?.hiddenBelow).toBe("lg");
+    expect(moreNavItems().some((i) => i.href === "/tutorial/")).toBe(on);
     expect(tutorialLinks(render(<SiteFooter />).container)).toBe(want);
     cleanup();
     expect(tutorialLinks(render(<AboutPage />).container)).toBe(want);

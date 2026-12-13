@@ -24,3 +24,9 @@ describe("crumbsFor", () => {
     expect(labels("/guide/labeling/")).toEqual(["Learn>/guide/", "Labeling"]);
   });
 });
+
+describe("crumbsFor: Wallets", () => {
+  it("is its own section", () => {
+    expect(crumbsFor("/wallets/", "")).toEqual([{ key: "connect.menu.label", label: "Wallets" }]);
+  });
+});

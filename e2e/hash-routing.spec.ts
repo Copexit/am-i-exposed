@@ -29,6 +29,7 @@ test.describe("/", () => {
     const score = page.locator("[data-testid='score-display']");
     await expect(score).toBeVisible({ timeout: 15_000 });
 
+    await page.getByTestId("nav-more").click();
     await page.getByRole("navigation").getByRole("link", { name: "Guide" }).first().click();
     await expect(page).toHaveURL(/\/guide\/?$/);
     await page.goBack();

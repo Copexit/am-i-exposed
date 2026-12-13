@@ -1,19 +1,29 @@
 import { VIDEOS_ENABLED } from "@/lib/media/videos-enabled";
 
-/** Primary navigation. Guide stays active across the knowledge pages. */
-const BASE_NAV = [
+/** Primary navigation: the tool's main uses, the same on the website and in the apps. */
+const PRIMARY_NAV = [
+  { href: "/", key: "native.nav.scan", label: "Scan" },
+  { href: "/wallets/", key: "connect.menu.label", label: "Wallets" },
   { href: "/graph/", key: "common.graphExplorer", label: "Graph" },
   { href: "/observatory/", key: "common.observatory", label: "Observatory" },
+] as const;
+
+/** Under "More". Guide stays active across the knowledge pages. */
+const MORE_NAV = [
   { href: "/guide/", key: "common.guide", label: "Guide" },
   { href: "/install/", key: "common.install", label: "Install" },
   { href: "/about/", key: "common.about", label: "About" },
 ] as const;
 
-export interface NavItem { href: string; key: string; label: string; /** desktop bar only: hidden below this breakpoint (mobile menu always lists it) */ hiddenBelow?: "lg" }
+export interface NavItem { href: string; key: string; label: string }
 
-/** Tutorial is appended only on builds that ship the videos. From md to lg the bar has no room for a 6th item in long locales (pl). */
 export function navItems(): readonly NavItem[] {
-  return VIDEOS_ENABLED ? [...BASE_NAV, { href: "/tutorial/", key: "common.tutorial", label: "Tutorial", hiddenBelow: "lg" }] : BASE_NAV;
+  return PRIMARY_NAV;
+}
+
+/** Tutorial is appended only on builds that ship the videos. */
+export function moreNavItems(): readonly NavItem[] {
+  return VIDEOS_ENABLED ? [...MORE_NAV, { href: "/tutorial/", key: "common.tutorial", label: "Tutorial" }] : MORE_NAV;
 }
 
 const strip = (p: string) => p.replace(/\/+$/, "") || "/";

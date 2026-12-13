@@ -66,6 +66,7 @@ test("the header links Install instead of Self-Host", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const nav = page.getByRole("banner");
+  await nav.getByTestId("nav-more").click();
   await expect(nav.getByRole("link", { name: "Install" })).toHaveAttribute("href", "/install/");
   await expect(nav.getByRole("link", { name: "Self-Host" })).toHaveCount(0);
 });

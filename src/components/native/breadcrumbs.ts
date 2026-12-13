@@ -12,6 +12,7 @@ export interface Crumb {
 
 const SECTION: Record<string, [string, string, string]> = {
   "": ["native.nav.scan", "Scan", "/"],
+  wallets: ["connect.menu.label", "Wallets", "/wallets/"],
   graph: ["common.graphExplorer", "Graph", "/graph/"],
   observatory: ["common.observatory", "Observatory", "/observatory/"],
   guide: ["native.nav.learn", "Learn", "/guide/"],
