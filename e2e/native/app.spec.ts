@@ -176,6 +176,10 @@ test("right-click in a text field: the app's own edit menu (Cut and Copy only wi
     document.addEventListener("contextmenu", (e) => setTimeout(() => done(e.defaultPrevented)), { once: true });
   }));
 
+  // The menu bar is built once at start-up (its items go through the same log): wait for it, then count from there
+  await expect.poll(() => menuTexts(0)).toContain("Help");
+  const all = await menuTexts(0);
+  expect(all.slice(all.indexOf("Scan"), all.indexOf("Scan") + 5)).toEqual(["Scan", "Wallets", "Graph", "Observatory", "Learn"]);
   let from = await count();
   let wasPrevented = prevented();
   await field.click({ button: "right" });
