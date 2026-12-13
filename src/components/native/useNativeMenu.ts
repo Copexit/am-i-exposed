@@ -117,10 +117,12 @@ export function useNativeMenu(actions: MenuActions, updateVersion: string | null
           await item(L("native.toolbar.back", "Back"), () => a().back(), mac ? "Cmd+BracketLeft" : "Alt+ArrowLeft"),
           await item(L("native.toolbar.forward", "Forward"), () => a().forward(), mac ? "Cmd+BracketRight" : "Alt+ArrowRight"),
           await sep(),
+          // Indexes into NativeShell's SECTIONS, in its order
           await item(L("native.nav.scan", "Scan"), () => a().section(0), "CmdOrCtrl+1"),
-          await item(L("common.graphExplorer", "Graph"), () => a().section(1), "CmdOrCtrl+2"),
-          await item(L("common.observatory", "Observatory"), () => a().section(2), "CmdOrCtrl+3"),
-          await item(L("native.nav.learn", "Learn"), () => a().section(3), "CmdOrCtrl+4"),
+          await item(L("connect.menu.label", "Wallets"), () => a().section(1), "CmdOrCtrl+2"),
+          await item(L("common.graphExplorer", "Graph"), () => a().section(2), "CmdOrCtrl+3"),
+          await item(L("common.observatory", "Observatory"), () => a().section(3), "CmdOrCtrl+4"),
+          await item(L("native.nav.learn", "Learn"), () => a().section(4), "CmdOrCtrl+5"),
         ],
       });
 

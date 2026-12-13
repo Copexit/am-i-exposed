@@ -70,15 +70,16 @@ test("deep link opens the right device", async ({ page }) => {
   await expect(page.getByRole("dialog").getByTestId("connect-device-passport")).toBeVisible();
 });
 
-test("header menu opens the sheet from another page", async ({ page }) => {
+test("the Wallets tab opens the sheet from another page", async ({ page }) => {
   await page.goto("/about/");
-  await page.getByRole("button", { name: "Wallets" }).click();
-  await page.getByRole("button", { name: "Connect a wallet" }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Wallets" }).click();
+  await expect(page).toHaveURL(/\/wallets\/$/);
+  await page.getByTestId("wallets-connect").click();
   await expect(page).toHaveURL(/\/#connect$/);
   await expect(page.getByRole("dialog").getByTestId("connect-device-passport")).toBeVisible({ timeout: 15_000 });
 });
 
-test("Escape from the header menu sheet keeps the tx result, without a second analysis", async ({ page }) => {
+test("Escape from the sheet opened over a tx result keeps it, without a second analysis", async ({ page }) => {
   const txRequests: string[] = [];
   page.on("request", (req) => {
     if (new RegExp(`/api/tx/${TXID}$`).test(req.url().split("?")[0]!)) txRequests.push(req.url());
@@ -91,8 +92,8 @@ test("Escape from the header menu sheet keeps the tx result, without a second an
   const before = txRequests.length;
   expect(before).toBeGreaterThan(0);
 
-  await page.getByRole("button", { name: "Wallets" }).click();
-  await page.getByRole("button", { name: "Connect a wallet" }).click();
+  // #connect opens the sheet over whatever is shown
+  await page.evaluate(() => { window.location.hash = "connect"; });
   const sheet = page.getByRole("dialog");
   await expect(sheet.getByTestId("connect-device-passport")).toBeVisible();
 

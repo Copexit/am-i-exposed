@@ -1,21 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { motion, AnimatePresence } from "motion/react";
-import { Menu, X } from "lucide-react";
+import { ChevronDown, Menu, X } from "lucide-react";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { ApiSettings } from "@/components/ApiSettings";
 import { useDevMode } from "@/hooks/useDevMode";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { PrivacyNotice } from "./PrivacyNotice";
-import { navItems, isNavActive, graphHref } from "./nav";
+import { navItems, moreNavItems, isNavActive, graphHref, type NavItem } from "./nav";
 import { useViewHash } from "./useLocationHash";
 import { setHash } from "@/lib/hash-nav";
 import { PayjoinPill } from "@/components/wallet/payjoin/PayjoinPill";
-import { WalletsMenu } from "@/components/connect/WalletsMenu";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bitcoin";
 
@@ -78,6 +77,12 @@ export function SiteHeader() {
   };
 
   const navLabel = (key: string, label: string) => t(key, { defaultValue: label });
+  // Scan on the scanner itself: back to an empty scan box (a shown result goes), like the logo
+  const onScanLink = (e: MouseEvent) => {
+    if (pathname !== "/") return;
+    e.preventDefault();
+    setHash("");
+  };
   const hrefFor = (href: string) => (href === "/graph/" ? graphHref(pathname, hash) : href);
   // The graph explorer ships analysis code (heuristics, entity data): prefetch it on
   // intent (hover/focus/touch) instead of on every page view.
@@ -117,7 +122,8 @@ export function SiteHeader() {
                 href={hrefFor(item.href)}
                 {...prefetchProps(item.href)}
                 aria-current={active ? "page" : undefined}
-                className={`relative ${item.hiddenBelow === "lg" ? "hidden lg:inline-flex" : ""} whitespace-nowrap rounded-lg px-2 lg:px-3 py-2 text-[14px] transition-colors ${FOCUS} ${
+                onClick={item.href === "/" ? onScanLink : undefined}
+                className={`relative whitespace-nowrap rounded-lg px-2 lg:px-3 py-2 text-[14px] transition-colors ${FOCUS} ${
                   active ? "text-foreground" : "text-muted hover:text-foreground"
                 }`}
               >
@@ -133,12 +139,12 @@ export function SiteHeader() {
               </Link>
             );
           })}
+          <MoreMenu items={moreNavItems()} pathname={pathname} label={navLabel} />
         </nav>
 
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <PayjoinPill />
           <ConnectionBadge />
-          <WalletsMenu />
           <ApiSettings />
           <button
             type="button"
@@ -170,14 +176,14 @@ export function SiteHeader() {
             style={{ paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))" }}
           >
             <ul className="divide-y divide-hairline">
-              {navItems().map((item) => {
+              {[...navItems(), ...moreNavItems()].map((item) => {
                 const active = isNavActive(item.href, pathname);
                 return (
                   <li key={item.href}>
                     <Link
                       href={hrefFor(item.href)}
                       {...prefetchProps(item.href)}
-                      onClick={() => setOpen(false)}
+                      onClick={(e) => { setOpen(false); if (item.href === "/") onScanLink(e); }}
                       aria-current={active ? "page" : undefined}
                       className={`flex min-h-14 items-center justify-between rounded-md text-[20px] tracking-tight ${FOCUS} ${
                         active ? "text-foreground" : "text-muted"
@@ -194,5 +200,58 @@ export function SiteHeader() {
         )}
       </AnimatePresence>
     </header>
+  );
+}
+
+/** Desktop bar: the secondary pages (Guide, Install, About, Tutorial) behind "More". */
+function MoreMenu({ items, pathname, label }: { items: readonly NavItem[]; pathname: string; label: (key: string, label: string) => string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const active = items.some((i) => isNavActive(i.href, pathname));
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); buttonRef.current?.focus(); } };
+    const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("pointerdown", onDown); };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      <button
+        ref={buttonRef}
+        type="button"
+        data-testid="nav-more"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="true"
+        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 lg:px-3 py-2 text-[14px] transition-colors cursor-pointer ${FOCUS} ${active ? "text-foreground" : "text-muted hover:text-foreground"}`}
+      >
+        {t("common.more", { defaultValue: "More" })}
+        <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <ul className="absolute left-0 top-full mt-2 z-50 w-48 rounded-xl border border-hairline-strong bg-surface-float shadow-(--shadow-pop) p-2">
+          {items.map((item) => {
+            const current = isNavActive(item.href, pathname);
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  onClick={() => setOpen(false)}
+                  aria-current={current ? "page" : undefined}
+                  className={`flex items-center justify-between rounded-lg px-3 min-h-[40px] text-[14px] hover:bg-surface-inset ${FOCUS} ${current ? "text-foreground" : "text-muted hover:text-foreground"}`}
+                >
+                  {label(item.key, item.label)}
+                  {current && <span className="size-1.5 rounded-full bg-bitcoin" aria-hidden="true" />}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }

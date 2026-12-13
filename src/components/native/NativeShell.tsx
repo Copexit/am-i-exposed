@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { BookOpen, ChevronLeft, ChevronRight, Copy, Heart, Info, Minus, Network, Radar, ScanSearch, Search, Settings, Shield, Square, X } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Copy, Heart, Info, Menu, Minus, Network, Radar, ScanSearch, Search, Settings, Shield, Square, Wallet, X } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
 import { useChainTip } from "@/hooks/useChainTip";
 import { SettingsBody } from "@/components/ApiSettings";
@@ -29,14 +29,24 @@ import { NativeBackendSettings, savedSetup, torScreenRequest, useSavedSetup, use
 import { useNativeMenu, type MenuActions } from "./useNativeMenu";
 import { UpdateBanner, UpdateDot, UpdatePrompt, UpdatesSetting, useUpdateChecker, useUpdateOffer } from "./Updates";
 import { PayjoinPill } from "@/components/wallet/payjoin/PayjoinPill";
-import { WalletsMenu } from "@/components/connect/WalletsMenu";
+import { bookmarkStore } from "@/hooks/useBookmarks";
 
 const SECTIONS = [
   { href: "/", icon: ScanSearch, key: "native.nav.scan", label: "Scan" },
+  { href: "/wallets/", icon: Wallet, key: "connect.menu.label", label: "Wallets" },
   { href: "/graph/", icon: Network, key: "common.graphExplorer", label: "Graph" },
   { href: "/observatory/", icon: Radar, key: "common.observatory", label: "Observatory" },
   { href: "/guide/", icon: BookOpen, key: "native.nav.learn", label: "Learn" },
 ] as const;
+/** Android's tab bar: the main sections, then More (Learn, Settings, Support, About) */
+const TABS = SECTIONS.filter((s) => s.href !== "/guide/");
+
+/** Opened without a link and with a saved wallet: the app starts on Wallets (once per launch) */
+function startOnWallets(pathname: string, hash: string): boolean {
+  if (pathname !== "/" || hash || sessionStorage.getItem("ami-started")) return false;
+  sessionStorage.setItem("ami-started", "1");
+  return bookmarkStore.getSnapshot().some((b) => b.type === "wallet");
+}
 
 const WEBSITE = "https://am-i.exposed/";
 const REPO = "https://github.com/Copexit/am-i-exposed";
@@ -167,17 +177,27 @@ export function NativeShell({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // No webview context menu (Reload, Inspect, Back): text fields keep theirs, a selection gets Copy
+  // Opened without a link and with a saved wallet: Wallets first (the website stays scan-first)
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (startOnWallets(window.location.pathname, window.location.hash)) router.replace("/wallets/");
+  }, [router]);
+
+  // No webview context menu (Reload, Inspect, Back, GTK's Insert Emoji): the app's own, in the app's language
   useEffect(() => {
     const onMenu = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, [contenteditable='true']")) return;
       // Android: long-press is the system's text selection, not a menu
       if (document.documentElement.dataset.os === "android") return;
       e.preventDefault();
+      if (!live.current) return;
+      const field = target?.closest<HTMLElement>("input, textarea, [contenteditable='true']");
+      if (field) { void popupEditMenu(live.current.menuText, hasFieldSelection(field)); return; }
       const data = dataTargetAt(target, network);
-      if (data && live.current) void popupDataMenu(data, live.current.menuText, live.current.dataActions);
-      else if (window.getSelection()?.toString()) void popupCopyMenu();
+      if (data) void popupDataMenu(data, live.current.menuText, live.current.dataActions);
+      else if (window.getSelection()?.toString()) void popupCopyMenu(live.current.menuText);
     };
     document.addEventListener("contextmenu", onMenu);
     return () => document.removeEventListener("contextmenu", onMenu);
@@ -432,7 +452,6 @@ export function NativeShell({ children }: { children: ReactNode }) {
             <div className="ml-auto flex items-center gap-1">
               <PayjoinPill />
               <TorPill />
-              <WalletsMenu compact onNavigate={() => setSettingsOpen(false)} />
               {findOpen ? (
                 <FindBar onClose={() => setFindOpen(false)} />
               ) : (
@@ -451,7 +470,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
             {children}
           </main>
 
-          {settingsOpen && <SettingsPane onClose={() => setSettingsOpen(false)} onSupport={() => setSupportOpen(true)} onAbout={() => setAboutOpen(true)} />}
+          {settingsOpen && <SettingsPane onClose={() => setSettingsOpen(false)} onSupport={() => setSupportOpen(true)} onAbout={() => setAboutOpen(true)} onLearn={() => go("/guide/")} />}
         </div>
       </div>
 
@@ -459,7 +478,7 @@ export function NativeShell({ children }: { children: ReactNode }) {
         <StatusBar onOpenSettings={() => setSettingsOpen(true)} update={updateOffer?.version ?? null} />
       </div>
       <nav aria-label={t("common.mainNavigation", { defaultValue: "Main navigation" })} className="native-tabbar sm:hidden shrink-0 grid grid-cols-5 border-t border-hairline bg-surface-1">
-        {SECTIONS.map(({ href, icon: Icon, key, label }) => {
+        {TABS.map(({ href, icon: Icon, key, label }) => {
           const active = !settingsOpen && (href === "/" ? pathname === "/" : isNavActive(href, pathname));
           return (
             <TabButton key={href} active={active} onClick={() => go(href, { replace: true })} label={t(key, { defaultValue: label })}>
@@ -467,9 +486,9 @@ export function NativeShell({ children }: { children: ReactNode }) {
             </TabButton>
           );
         })}
-        <TabButton active={settingsOpen} onClick={() => setSettingsOpen(true)} label={t("settings.title", { defaultValue: "Settings" })}>
+        <TabButton active={settingsOpen || isNavActive("/guide/", pathname)} onClick={() => setSettingsOpen(true)} label={t("common.more", { defaultValue: "More" })}>
           <span className="relative">
-            <Settings size={20} aria-hidden="true" />
+            <Menu size={20} aria-hidden="true" />
             {updateOffer && <UpdateDot className="absolute -top-0.5 -right-1" />}
           </span>
         </TabButton>
@@ -515,7 +534,7 @@ function choiceIsOwn(): boolean {
   return savedSetup().server !== "public";
 }
 
-interface DataMenuText { copy: string; copyUri: string; scan: string; graph: string; explorer: string }
+interface DataMenuText { copy: string; copyUri: string; scan: string; graph: string; explorer: string; cut: string; paste: string; selectAll: string }
 interface DataMenuActions {
   copy: (value: string) => void;
   scan: (d: DataTarget) => void;
@@ -530,6 +549,9 @@ function dataMenuText(t: (k: string, o: { defaultValue: string }) => string): Da
     scan: t("native.ctx.scan", { defaultValue: "Scan" }),
     graph: t("native.ctx.graph", { defaultValue: "Open in Graph" }),
     explorer: t("native.ctx.explorer", { defaultValue: "Open in Explorer" }),
+    cut: t("native.ctx.cut", { defaultValue: "Cut" }),
+    paste: t("native.ctx.paste", { defaultValue: "Paste" }),
+    selectAll: t("native.ctx.selectAll", { defaultValue: "Select all" }),
   };
 }
 
@@ -588,9 +610,30 @@ function FindBar({ onClose }: { onClose: () => void }) {
   );
 }
 
-async function popupCopyMenu(): Promise<void> {
+async function popupCopyMenu(text: DataMenuText): Promise<void> {
   const { Menu, PredefinedMenuItem } = await import("@tauri-apps/api/menu");
-  const menu = await Menu.new({ items: [await PredefinedMenuItem.new({ item: "Copy" })] });
+  const menu = await Menu.new({ items: [await PredefinedMenuItem.new({ item: "Copy", text: text.copy })] });
+  await menu.popup();
+}
+
+/** Selected text inside a field (number inputs have no selection range: none) */
+function hasFieldSelection(field: HTMLElement): boolean {
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+    try { return field.selectionStart !== null && field.selectionStart !== field.selectionEnd; } catch { return false; }
+  }
+  return !!window.getSelection()?.toString();
+}
+
+/** Right-click in a text field: the edit actions in the app's language (Cut and Copy only with a selection). */
+async function popupEditMenu(text: DataMenuText, selected: boolean): Promise<void> {
+  const { Menu, PredefinedMenuItem } = await import("@tauri-apps/api/menu");
+  const items = [
+    ...(selected ? [await PredefinedMenuItem.new({ item: "Cut", text: text.cut }), await PredefinedMenuItem.new({ item: "Copy", text: text.copy })] : []),
+    await PredefinedMenuItem.new({ item: "Paste", text: text.paste }),
+    await PredefinedMenuItem.new({ item: "Separator" }),
+    await PredefinedMenuItem.new({ item: "SelectAll", text: text.selectAll }),
+  ];
+  const menu = await Menu.new({ items });
   await menu.popup();
 }
 
@@ -781,7 +824,7 @@ function SettingsGroup({ title, children, className = "" }: { title: string; chi
   );
 }
 
-function SettingsPane({ onClose, onSupport, onAbout }: { onClose: () => void; onSupport: () => void; onAbout: () => void }) {
+function SettingsPane({ onClose, onSupport, onAbout, onLearn }: { onClose: () => void; onSupport: () => void; onAbout: () => void; onLearn: () => void }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   useModal(ref, true, onClose);
@@ -820,6 +863,11 @@ function SettingsPane({ onClose, onSupport, onAbout }: { onClose: () => void; on
         </SettingsGroup>
         {/* Phones have no sidebar: Support and About live here */}
         <SettingsGroup title={t("native.nav.about", { defaultValue: "About" })} className="sm:hidden">
+          <button type="button" data-testid="more-learn" onClick={onLearn} className={row}>
+            <BookOpen size={18} className="shrink-0 text-muted" aria-hidden="true" />
+            <span className="flex-1 text-sm text-foreground">{t("native.nav.learn", { defaultValue: "Learn" })}</span>
+            <ChevronRight size={16} className="text-muted" aria-hidden="true" />
+          </button>
           <button type="button" onClick={onSupport} className={row}>
             <Heart size={18} className="shrink-0 text-bitcoin" aria-hidden="true" />
             <span className="flex-1 text-sm text-foreground">{t("native.support.row", { defaultValue: "Support am-i.exposed" })}</span>

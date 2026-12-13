@@ -5,6 +5,7 @@ import { writeFileSync, existsSync } from "fs";
 
 const PAGES = [
   { path: "/", priority: "1.0", changefreq: "weekly", source: "src/app/page.tsx" },
+  { path: "/wallets/", priority: "0.8", changefreq: "monthly", source: "src/app/wallets src/components/pages/WalletsPage.tsx" },
   { path: "/install/", priority: "0.8", changefreq: "monthly", source: "src/app/install src/components/pages/InstallPage.tsx" },
   { path: "/about/", priority: "0.6", changefreq: "monthly", source: "src/app/about/page.tsx" },
   { path: "/faq/", priority: "0.7", changefreq: "monthly", source: "src/app/faq/page.tsx" },

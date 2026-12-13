@@ -57,13 +57,13 @@ test("desktop: click plays the 16x9 promo", async ({ page }) => {
   await expect(page.locator("video")).toBeFocused();
 });
 
-test("header: Tutorial sits in the desktop bar only from lg", async ({ page }) => {
-  const nav = page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Tutorial" });
-  await page.setViewportSize({ width: 820, height: 900 });
-  await page.goto("/");
-  await expect(nav).toBeHidden();
+test("header: Tutorial is under More", async ({ page }) => {
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
   await page.setViewportSize(DESKTOP);
-  await expect(nav).toBeVisible();
+  await page.goto("/");
+  await expect(nav.getByRole("link", { name: "Tutorial" })).toBeHidden();
+  await nav.getByTestId("nav-more").click();
+  await expect(nav.getByRole("link", { name: "Tutorial" })).toBeVisible();
 });
 
 test("ami-language=es plays the es promo", async ({ page }) => {
