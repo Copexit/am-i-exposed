@@ -7,6 +7,10 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ## [Unreleased]
 
+### Fixed
+
+- Desktop apps: right-click menus open again. Paste, Cut, Copy and Select all in text fields, and Copy, Scan and Open in Graph on a txid or address, were blocked by a missing menu permission.
+
 ## [0.47.0] - 2026-12-13
 
 ### Added
