@@ -124,9 +124,9 @@ describe("payjoin client: fetching", () => {
       expect(init.method).toBe("POST");
       expect(JSON.parse(init.body as string)).toEqual({ intervalMs: 604800000, maxDataPoints: 200, timeRange: { from: "now-1y", to: "now" } });
     }
-    expect(m.weeks.length).toBe(11);
-    expect(m.completed.length).toBe(11);
-    expect(m.latest.length).toBe(5);
+    expect(m.weeks?.length).toBe(11);
+    expect(m.completed?.length).toBe(11);
+    expect(m.latest?.length).toBe(5);
     expect(cacheSpy.mock.calls.map(([k]) => k).sort()).toEqual(["payjoin:panel:5", "payjoin:panel:7", "payjoin:panel:9"]);
     for (const [, ttl] of cacheSpy.mock.calls) expect(ttl).toBe(3_600_000);
   });
