@@ -3,7 +3,7 @@ import type { BroadcastOutcome } from "@/lib/api/broadcast";
 import type { MigrationRow } from "@/lib/wallet/migration/plan";
 import { plan } from "@/lib/wallet/migration/__tests__/fixtures";
 import { seeded } from "@/lib/wallet/migration/__tests__/seeded";
-import { rebase, tick } from "../useMigrationBroadcaster";
+import { tick } from "../useMigrationBroadcaster";
 
 const txid = (n: number) => n.toString(16).padStart(64, "0");
 const row = (n: number, height: number, extra: Partial<MigrationRow> = {}): MigrationRow => ({
@@ -80,19 +80,5 @@ describe("tick", () => {
     const p = plan([row(1, 1500)]);
     const d = { ...deps(1500), tip: async () => null };
     expect(await tick(p, d, seeded())).toBe(p);
-  });
-});
-
-describe("rebase", () => {
-  it("keeps rows changed meanwhile (a row signed while the tick ran)", () => {
-    const start = plan([row(1, 1500), row(2, 1600, { status: "planned", signedHex: undefined })]);
-    const out = { ...start, rows: [{ ...start.rows[0]!, status: "sent" as const }, start.rows[1]!] };
-    const latest = { ...start, rows: [start.rows[0]!, { ...start.rows[1]!, status: "signed" as const, signedHex: "new" }] };
-    expect(rebase(start, out, latest)!.rows.map(r => r.status)).toEqual(["sent", "signed"]);
-  });
-
-  it("a plan ended meanwhile stays ended", () => {
-    const start = plan([row(1, 1500)]);
-    expect(rebase(start, start, null)).toBeNull();
   });
 });

@@ -15,6 +15,8 @@ export const GRACE_BLOCKS = 6;
 
 export interface MigrationPlan {
   v: 1;
+  /** Revision, one up per save: a save from an older revision is refused (store.ts) */
+  rev?: number;
   /** walletId of the source key */
   sourceId: string;
   network: BitcoinNetwork;
@@ -37,9 +39,9 @@ export interface MigrationPlan {
 type Random = (n: number) => number;
 const byHeight = (a: MigrationRow, b: MigrationRow) => a.height - b.height;
 
-/** Planned rows with height <= tip + WAVE_BLOCKS, in height order. */
+/** Planned rows due within the next WAVE_BLOCKS and not past their grace, in height order. */
 export function waveRows(plan: MigrationPlan, tip: number): MigrationRow[] {
-  return plan.rows.filter(r => r.status === "planned" && r.height <= tip + WAVE_BLOCKS).sort(byHeight);
+  return plan.rows.filter(r => r.status === "planned" && r.height <= tip + WAVE_BLOCKS && r.height + GRACE_BLOCKS >= tip).sort(byHeight);
 }
 
 /**

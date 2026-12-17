@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { useState } from "react";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import * as btc from "@scure/btc-signer";
 import { HDKey } from "@scure/bip32";
@@ -48,10 +47,13 @@ vi.mock("@/lib/api/client", () => ({
 }));
 const broadcastTx = vi.hoisted(() => vi.fn(async (_b: string, _h: string, txid: string) => ({ kind: "sent" as const, txid, mismatch: false })));
 vi.mock("@/lib/api/broadcast", () => ({ broadcastTx }));
+vi.mock("@/hooks/useWalletAnalysis", () => ({ fetchTipHeight: async () => 250_000 }));
 const saved = vi.hoisted(() => [] as { name: string; blob: Blob }[]);
 vi.mock("@/lib/download", () => ({ saveBlob: async (name: string, blob: Blob) => { saved.push({ name, blob }); return true; } }));
 
 import { WaveSigning } from "../WaveSigning";
+import { useMigrationPlan } from "@/hooks/useMigrationBroadcaster";
+import { loadMigration, saveMigration } from "@/lib/wallet/migration/store";
 
 afterEach(() => { cleanup(); localStorage.clear(); saved.length = 0; broadcastTx.mockClear(); });
 
@@ -61,17 +63,16 @@ const start = (mode: "app" | "pool" = "app") => makePlan(F.map((f, i) => ({
   height: TIP + 100 + i * 200, status: "planned" as const,
 })), { sourceId: "src", mode });
 
-/** The plan as WaveSigning last handed it back */
-let latest: MigrationPlan;
-function Harness({ initial }: { initial: MigrationPlan }) {
-  const [p, setP] = useState(initial);
-  return <WaveSigning plan={p} sourceKey={SOURCE} sourceQuery={DESC} dest={DEST} tip={TIP} onPlan={(n) => { latest = n; setP(n); }} onDone={() => {}} />;
+/** WaveSigning on the stored plan, as the dialog renders it */
+function Harness() {
+  const p = useMigrationPlan("src");
+  return p && <WaveSigning plan={p} sourceKey={SOURCE} sourceQuery={DESC} dest={DEST} tip={TIP} onDone={() => {}} />;
 }
 
 async function buildWave(mode: "app" | "pool" = "app") {
-  latest = start(mode);
-  const out = { get plan() { return latest; } };
-  render(<Harness initial={latest} />);
+  saveMigration(start(mode));
+  const out = { get plan(): MigrationPlan { return loadMigration("src")!; } };
+  render(<Harness />);
   const build = screen.getByTestId("migrate-build") as HTMLButtonElement;
   await waitFor(() => expect(build.disabled).toBe(false));
   fireEvent.click(build);

@@ -230,7 +230,7 @@ export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sour
               </div>
             </section>
           ) : signing && tip !== null && planDest && typeof planDest !== "string" ? (
-            <WaveSigning plan={plan} sourceKey={sourceKey} sourceQuery={sourceQuery} dest={planDest} tip={tip} onPlan={saveMigration} onDone={() => setSigning(false)} />
+            <WaveSigning plan={plan} sourceKey={sourceKey} sourceQuery={sourceQuery} dest={planDest} tip={tip} onDone={() => setSigning(false)} />
           ) : (
             <PlanView plan={plan} tip={tip} dateAt={dateAt} sats={sats} onEnd={() => void end()} onSignWave={() => setSigning(true)} />
           )}

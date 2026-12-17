@@ -11,9 +11,8 @@ import { createApiClient } from "@/lib/api/client";
 import { broadcastTx, getTxStatus, type BroadcastOutcome } from "@/lib/api/broadcast";
 import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import { cryptoRandom } from "@/lib/wallet/psbt-builder";
-import type { MigrationRow } from "@/lib/wallet/migration/plan";
 import { dueRow, markMissed, setStatus, type MigrationPlan } from "@/lib/wallet/migration/wave";
-import { loadMigration, subscribeMigration } from "@/lib/wallet/migration/store";
+import { commitMigration, loadMigration, subscribeMigration } from "@/lib/wallet/migration/store";
 
 export const TICK_MS = 4 * 60_000;
 export const TICK_JITTER_MS = 2 * 60_000;
@@ -66,32 +65,14 @@ export async function tick(plan: MigrationPlan, deps: TickDeps, random: (n: numb
   return p;
 }
 
-const same = (a: MigrationRow | undefined, b: MigrationRow | undefined) => JSON.stringify(a) === JSON.stringify(b);
-
-/**
- * A tick's result applied to the plan as it is now: rows changed while the tick ran
- * (signed in the dialog) keep their change. null: the plan was ended meanwhile.
- */
-export function rebase(start: MigrationPlan, out: MigrationPlan, latest: MigrationPlan | null): MigrationPlan | null {
-  if (!latest) return null;
-  if (latest === start) return out;
-  const before = new Map(start.rows.map(r => [r.id, r]));
-  const after = new Map(out.rows.map(r => [r.id, r]));
-  return {
-    ...latest,
-    endHeight: Math.max(latest.endHeight, out.endHeight),
-    rows: latest.rows.map(r => (same(r, before.get(r.id)) ? after.get(r.id) ?? r : r)),
-  };
-}
-
 export const isActive = (plan: MigrationPlan | null) => !!plan && plan.rows.some(r => r.status !== "confirmed" && r.status !== "dead");
 
-export function useMigrationBroadcaster(plan: MigrationPlan | null, onChange: (p: MigrationPlan) => void): void {
+/** Runs the plan's ticks while it has rows to move; each result is committed onto the stored plan. */
+export function useMigrationBroadcaster(plan: MigrationPlan | null): void {
   const { config } = useNetwork();
   const planRef = useRef(plan);
-  const onChangeRef = useRef(onChange);
   const configRef = useRef(config);
-  useEffect(() => { planRef.current = plan; onChangeRef.current = onChange; configRef.current = config; });
+  useEffect(() => { planRef.current = plan; configRef.current = config; });
   const active = isActive(plan);
   const sourceId = plan?.sourceId;
   // Read only while a plan runs: the backend change restarts the timer
@@ -114,8 +95,8 @@ export function useMigrationBroadcaster(plan: MigrationPlan | null, onChange: (p
             txStatus: (id) => getTxStatus(base, id),
             broadcast: (hex, id) => broadcastTx(base, hex, id),
           });
-          const next = out === start ? null : rebase(start, out, planRef.current);
-          if (live && next) onChangeRef.current(next);
+          // Onto the plan as stored now (another tab or the dialog may have changed it meanwhile)
+          if (live && out !== start) commitMigration(start, out);
         } catch { /* a failed read: next tick */ }
       }
       if (live) timer = setTimeout(() => void run(), TICK_MS + cryptoRandom(TICK_JITTER_MS));

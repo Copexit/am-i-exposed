@@ -126,6 +126,14 @@ export function spaceSiblings(rows: MigrationRow[], minGap = SIBLING_GAP, random
   });
 }
 
+/** Deterministic random source from a string (FNV-1a seed, LCG): the same draws for the same row. */
+export function seededRandom(seed: string): Random {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 0x01000193);
+  let x = h >>> 0;
+  return (n: number) => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return Math.floor((x / 0x100000000) * n); };
+}
+
 function shuffle<T>(list: T[], random: Random): T[] {
   const a = [...list];
   for (let i = a.length - 1; i > 0; i--) {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach } from "vitest";
 import { SECURE_LOCAL_KEYS } from "@/lib/platform";
-import { MIGRATION_KEY, endMigration, loadMigration, saveMigration, subscribeMigration } from "../store";
+import { MIGRATION_KEY, commitMigration, endMigration, loadMigration, rebase, saveMigration, subscribeMigration } from "../store";
 import { assignWave } from "../wave";
 import { DEST, plan } from "./fixtures";
 
@@ -20,7 +20,7 @@ describe("migration store", () => {
     let calls = 0;
     const off = subscribeMigration(() => calls++);
     saveMigration(p);
-    expect(loadMigration("src")).toEqual(p);
+    expect(loadMigration("src")).toEqual({ ...p, rev: 1 });
     expect(loadMigration("other")).toBeNull();
     endMigration("src");
     expect(loadMigration("src")).toBeNull();
@@ -47,5 +47,42 @@ describe("migration store", () => {
     expect(loadMigration("src")).toBeNull();
     localStorage.setItem(MIGRATION_KEY, JSON.stringify({ src: { ...plan(rows), v: 2 } }));
     expect(loadMigration("src")).toBeNull();
+  });
+});
+
+describe("revisions (stale tabs)", () => {
+  it("a plan derived from an older revision is refused, so nextIndex never goes back", () => {
+    const first = saveMigration(plan(rows))!;
+    const tabA = saveMigration({ ...first, nextIndex: 5 })!;
+    expect(tabA.rev).toBe(2);
+    // Tab B still holds revision 1
+    expect(saveMigration({ ...first, rows: [] })).toBeNull();
+    expect(loadMigration("src")!.nextIndex).toBe(5);
+  });
+
+  it("commitMigration rebases a stale result onto the stored plan", () => {
+    const start = saveMigration(plan(rows))!;
+    // Meanwhile another tab signs row 2 and hands out indexes
+    const other = saveMigration({ ...start, nextIndex: 7, rows: [start.rows[0]!, { ...start.rows[1]!, status: "signed", signedHex: "aa" }] })!;
+    // This tab's tick, from the old revision, sends row 1 and touches row 2's old copy
+    const out = { ...start, rows: [{ ...start.rows[0]!, status: "sent" as const }, { ...start.rows[1]!, height: 9999 }] };
+    const saved = commitMigration(start, out)!;
+    expect(saved.rows.map(r => r.status)).toEqual(["sent", "signed"]);
+    expect(saved.rows[1]!.height).toBe(other.rows[1]!.height);
+    expect(saved.nextIndex).toBe(7);
+  });
+
+  it("a plan ended meanwhile stays ended", () => {
+    const start = plan(rows);
+    expect(rebase(start, start, null)).toBeNull();
+  });
+
+  it("another tab's write reaches subscribers (storage event)", () => {
+    let calls = 0;
+    const off = subscribeMigration(() => calls++);
+    window.dispatchEvent(new StorageEvent("storage", { key: MIGRATION_KEY }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "other" }));
+    expect(calls).toBe(1);
+    off();
   });
 });

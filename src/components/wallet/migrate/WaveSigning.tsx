@@ -13,8 +13,10 @@ import { readInputFile } from "@/lib/input/file";
 import { parseLocalTx } from "@/lib/input/local-tx";
 import { buildPsbt, freshCoins, matchSigned, StaleCoinsError, type WalletKey } from "@/lib/wallet/psbt-builder";
 import { nextUnusedChange } from "@/lib/wallet/migration/destination";
-import { coinsTotal, type MigrationRow } from "@/lib/wallet/migration/plan";
+import { coinsTotal, seededRandom, type MigrationRow } from "@/lib/wallet/migration/plan";
 import { assignWave, setStatus, waveRows, type MigrationPlan } from "@/lib/wallet/migration/wave";
+import { commitMigration, loadMigration } from "@/lib/wallet/migration/store";
+import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import { buildErrorText, KeyOriginFields, useKeyOrigin } from "../sign/build";
 import { SignStep, type Built } from "../sign/SignStep";
 
@@ -25,9 +27,8 @@ const BTN = "inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-h
  * (no change, nLockTime = the row's height), signed one by one or as a batch of files.
  * Signed copies are kept only when matchSigned finds them identical to a row's draft.
  */
-export function WaveSigning({ plan, sourceKey, sourceQuery, dest, tip, onPlan, onDone }: {
-  plan: MigrationPlan; sourceKey: WalletKey; sourceQuery: string; dest: WalletKey; tip: number;
-  onPlan: (p: MigrationPlan) => void; onDone: () => void;
+export function WaveSigning({ plan, sourceKey, sourceQuery, dest, tip, onDone }: {
+  plan: MigrationPlan; sourceKey: WalletKey; sourceQuery: string; dest: WalletKey; tip: number; onDone: () => void;
 }) {
   const { t } = useTranslation();
   const { network, config } = useNetwork();
@@ -44,22 +45,29 @@ export function WaveSigning({ plan, sourceKey, sourceQuery, dest, tip, onPlan, o
   const planRef = useRef(plan);
   useEffect(() => { planRef.current = plan; }, [plan]);
   const sats = t("common.sats", { defaultValue: "sats" });
-  const update = (p: MigrationPlan) => { planRef.current = p; onPlan(p); };
+  /** `out` (from `start`) onto the stored plan: a tick or another tab may have changed it meanwhile */
+  const commit = (start: MigrationPlan, out: MigrationPlan) => { planRef.current = commitMigration(start, out) ?? loadMigration(start.sourceId) ?? out; };
 
   async function build() {
     setBusy(true); setError(null);
     try {
+      const start = plan;
       const fresh = createApiClient(config, undefined, { fresh: true });
-      const [first, fees] = await Promise.all([nextUnusedChange(fresh, dest, plan.nextIndex), fresh.getRecommendedFees()]);
-      let p = assignWave(plan, tip, first, { lo: fees.hourFee, hi: fees.halfHourFee }, dest);
+      const [first, fees, now] = await Promise.all([
+        nextUnusedChange(fresh, dest, start.nextIndex), fresh.getRecommendedFees(), fetchTipHeight(config.mempoolBaseUrl, AbortSignal.timeout(30_000)),
+      ]);
+      const height = now ?? tip;
+      let p = assignWave(start, height, first, { lo: fees.hourFee, hi: fees.halfHourFee }, dest);
       const drafts = new Map<string, Built>();
       const errors = new Map<string, string>();
-      for (const r of waveRows(p, tip).filter(x => x.destIndex !== undefined)) {
+      for (const r of waveRows(p, height).filter(x => x.destIndex !== undefined && x.fee !== undefined)) {
         try {
           const coins = await freshCoins(fresh, r.coins, sourceKey.scriptType);
           const { psbt, draft } = buildPsbt({
             key: sourceKey, fingerprint: origin.fingerprint, accountPath: origin.accountPath, coins,
             recipient: r.destAddress!, amount: coinsTotal(r.coins) - r.fee!, change: null, fee: r.fee!, lockTime: r.height,
+            // Same input order on every build of this row: a file signed from an earlier build still matches
+            random: seededRandom(r.id),
           });
           drafts.set(r.id, { psbt, draft, changeIndex: null, changeAddr: null });
         } catch (e) {
@@ -69,7 +77,7 @@ export function WaveSigning({ plan, sourceKey, sourceQuery, dest, tip, onPlan, o
         }
       }
       origin.remember();
-      update(p);
+      commit(start, p);
       setBuilt(drafts);
       setRowErrors(errors);
     } catch {
@@ -81,19 +89,23 @@ export function WaveSigning({ plan, sourceKey, sourceQuery, dest, tip, onPlan, o
 
   /** Keeps a signed copy for the row whose draft it matches; false when it matches none */
   async function keep(payload: string, only?: string): Promise<boolean> {
-    const row = planRef.current.rows.find(r => r.status === "planned" && built.has(r.id) && (!only || r.id === only) && matchSigned(built.get(r.id)!.draft, payload, network).length === 0);
+    const start = planRef.current;
+    // The draft must still be the row's (a tick may have rescheduled it since the build)
+    const fits = (r: MigrationRow, d: Built["draft"]) => d.lockTime === r.height && d.fee === r.fee && d.outputs[0]?.address === r.destAddress;
+    const row = start.rows.find(r => r.status === "planned" && built.has(r.id) && (!only || r.id === only) && fits(r, built.get(r.id)!.draft) && matchSigned(built.get(r.id)!.draft, payload, network).length === 0);
     if (!row) return false;
     let local;
     try { local = parseLocalTx(payload, network); } catch { return false; }
     if (local.status !== "signed" || !local.signedHex) return false;
     const { signedHex } = local;
     const txid = local.tx.txid;
-    update(setStatus(planRef.current, row.id, { status: "signed", signedHex, txid }));
+    commit(start, setStatus(start, row.id, { status: "signed", signedHex, txid }));
     setOpenRow(null);
     if (planRef.current.mode === "pool") {
       // The Broadcast Pool holds it until its locktime height
       const out = await broadcastTx(config.mempoolBaseUrl, signedHex, txid);
-      if (out.kind === "sent" || out.kind === "already-confirmed") update(setStatus(planRef.current, row.id, { status: "sent" }));
+      const before = planRef.current;
+      if (out.kind === "sent" || out.kind === "already-confirmed") commit(before, setStatus(before, row.id, { status: "sent" }));
     }
     return true;
   }

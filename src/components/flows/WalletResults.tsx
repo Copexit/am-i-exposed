@@ -34,7 +34,6 @@ import { sessionAccountPath } from "@/lib/wallet/fingerprint-memory";
 import { HW_AVAILABLE } from "@/lib/hw";
 import { receiveWalletRefresh } from "@/lib/payjoin/receive/wallet-refresh";
 import { useMigrationBroadcaster, useMigrationPlan } from "@/hooks/useMigrationBroadcaster";
-import { saveMigration } from "@/lib/wallet/migration/store";
 import type { MigrationCoin } from "@/lib/wallet/migration/plan";
 
 const ReceiveScreen = lazy(() => import("@/components/wallet/receive/ReceiveScreen").then(m => ({ default: m.ReceiveScreen })));
@@ -127,7 +126,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   const [migrating, setMigrating] = useState(false);
   // A migration plan of this wallet broadcasts while the wallet is open (its network only)
   const migration = useMigrationPlan(receiveId);
-  useMigrationBroadcaster(migration?.network === network ? migration : null, saveMigration);
+  useMigrationBroadcaster(migration?.network === network ? migration : null);
   const migrationCoins = useMemo((): MigrationCoin[] => addressInfos.flatMap(i => i.utxos.map(u => ({
     txid: u.txid, vout: u.vout, value: u.value, address: i.derived.address, chain: (i.derived.isChange ? 1 : 0) as 0 | 1, index: i.derived.index, confirmed: u.status.confirmed,
   }))), [addressInfos]);

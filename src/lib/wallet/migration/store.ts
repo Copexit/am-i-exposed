@@ -3,6 +3,7 @@
  * the apps, localStorage on the website. Deleted when the plan ends or completes.
  */
 import { storage } from "@/lib/platform";
+import type { MigrationRow } from "./plan";
 import type { MigrationPlan } from "./wave";
 
 export const MIGRATION_KEY = "ami-migration";
@@ -36,8 +37,44 @@ export function loadMigration(sourceId: string): MigrationPlan | null {
   return p && p.v === 1 && Array.isArray(p.rows) ? p : null;
 }
 
-export function saveMigration(plan: MigrationPlan): void {
-  writeAll({ ...readAll(), [plan.sourceId]: plan });
+const revOf = (p: MigrationPlan | null | undefined) => p?.rev ?? 0;
+
+/**
+ * Stores the plan when it was derived from the stored revision (or none is stored), with
+ * the next revision. A plan older than the stored one (a stale tab) is refused: null.
+ */
+export function saveMigration(plan: MigrationPlan): MigrationPlan | null {
+  const all = readAll();
+  const stored = all[plan.sourceId];
+  if (stored && revOf(stored) !== revOf(plan)) return null;
+  const next = { ...plan, rev: revOf(plan) + 1 };
+  writeAll({ ...all, [plan.sourceId]: next });
+  return next;
+}
+
+const same = (a: MigrationRow | undefined, b: MigrationRow | undefined) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * `out` (computed from `start`) applied to the plan as stored now: rows changed meanwhile
+ * keep that change, the next index never goes back. null: the plan was ended meanwhile.
+ */
+export function rebase(start: MigrationPlan, out: MigrationPlan, latest: MigrationPlan | null): MigrationPlan | null {
+  if (!latest) return null;
+  if (revOf(latest) === revOf(start)) return out;
+  const before = new Map(start.rows.map(r => [r.id, r]));
+  const after = new Map(out.rows.map(r => [r.id, r]));
+  return {
+    ...latest,
+    nextIndex: Math.max(latest.nextIndex, out.nextIndex),
+    endHeight: Math.max(latest.endHeight, out.endHeight),
+    rows: latest.rows.map(r => (same(r, before.get(r.id)) ? after.get(r.id) ?? r : r)),
+  };
+}
+
+/** Rebases `out` onto the stored plan and saves it: the saved plan, or null when the plan was ended. */
+export function commitMigration(start: MigrationPlan, out: MigrationPlan): MigrationPlan | null {
+  const merged = rebase(start, out, loadMigration(start.sourceId));
+  return merged && saveMigration(merged);
 }
 
 export function endMigration(sourceId: string): void {
@@ -45,7 +82,13 @@ export function endMigration(sourceId: string): void {
   writeAll(rest);
 }
 
+/** Called on every change, from this tab or (storage event) another one. */
 export function subscribeMigration(listener: () => void): () => void {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  const onStorage = (e: StorageEvent) => { if (e.key === MIGRATION_KEY || e.key === null) listener(); };
+  if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(listener);
+    if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
+  };
 }
