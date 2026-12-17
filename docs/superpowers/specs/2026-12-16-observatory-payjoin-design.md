@@ -76,3 +76,5 @@ Show how much Payjoin v2 is used, week by week, from the Payjoin Dev Kit's publi
 7. The hub keeps the legacy `#p2p...` redirect and adds the same for old WabiSabi hash states (`#period=...`, `#view=...`) to `/observatory/wabisabi/`. On testnet and signet the hub shows the existing mainnet-only notice.
 8. Locales: the six in `public/locales` (de, en, es, fr, pl, pt); renamed title keys get new wording in each (es Castilian tuteo, pt Brazilian).
 9. Footer: "CoinJoin map" becomes "Privacy Observatory" (to the hub), plus links to each tab. The native menu keeps Observatory on its existing shortcut.
+10. (Builder ruling, accepted 2026-12-17) The Overview's WabiSabi 24 h volume is the sum of `Volume24h` from coordinators-status, not the last volume-history day: a rolling 24 h, one request fewer, and the last history day is partial.
+11. (Fix round, 2026-12-17) Panel 9 carries no week, only the query time. The headline's week is dated from panel 7's last bar only when that bar's total equals panel 9's; otherwise it reads "Latest weekly report" without dates.
