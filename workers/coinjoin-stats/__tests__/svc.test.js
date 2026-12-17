@@ -173,3 +173,43 @@ describe("GET query validation", () => {
     expect(f).not.toHaveBeenCalled();
   });
 });
+
+describe("fixedBody POST routes", () => {
+  const FIXED = { intervalMs: 604800000, maxDataPoints: 200, timeRange: { from: "now-1y", to: "now" } };
+  const call = (svc, path, body) => svc(new Request(`https://w.dev${path}`, { method: "POST", body }), new URL(`https://w.dev${path}`), ctx, {});
+
+  it("payjoin-metrics: forwards exactly the registry body, ignores the client body, edge-caches", async () => {
+    const f = vi.spyOn(globalThis, "fetch").mockImplementation(async () => ok({ results: {} }));
+    const path = "/svc/payjoin-metrics/api/public/dashboards/0738d02a41454f91bbd4132cf48036d3/panels/7/query";
+    const res = await post(path, { intervalMs: 1, timeRange: { from: "now-100y" }, evil: "x" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=3600");
+    const [url, init] = f.mock.calls[0];
+    expect(url).toBe("https://payjoin.grafana.net/api/public/dashboards/0738d02a41454f91bbd4132cf48036d3/panels/7/query");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual(FIXED);
+    // A different (or invalid) client body is the same cached request.
+    expect((await post(path, "not json")).status).toBe(200);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("every payjoin-metrics route is a fixed-body aggregate", async () => {
+    const reg = (await import("../../../src/lib/services/registry.json")).default;
+    const s = reg.services.find((x) => x.id === "payjoin-metrics");
+    expect(s.routes.map((r) => r.path.match(/panels\/(\d+)\//)[1])).toEqual(["5", "7", "9"]);
+    for (const r of s.routes) expect(r).toMatchObject({ http: "POST", class: "aggregate", ttl: 3600, fixedBody: FIXED });
+  });
+
+  it("a fixedBody route that is not a POST aggregate is MISCONFIGURED, without fetching", async () => {
+    const f = vi.spyOn(globalThis, "fetch");
+    const svc = createSvc({ services: [{ id: "g", base: "https://g.dev", routes: [
+      { path: "/l", http: "POST", class: "lookup", fixedBody: {} },
+      { path: "/n", http: "POST", fixedBody: {} },
+      { path: "/get", http: "GET", class: "aggregate", fixedBody: {} },
+    ] }] });
+    for (const p of ["/svc/g/l", "/svc/g/n"]) expect((await call(svc, p, "{}")).status).toBe(500);
+    expect((await svc(new Request("https://w.dev/svc/g/get"), new URL("https://w.dev/svc/g/get"), ctx, {})).status).toBe(500);
+    expect(f).not.toHaveBeenCalled();
+    expect(cacheStore.size).toBe(0);
+  });
+});

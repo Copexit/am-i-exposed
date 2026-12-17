@@ -1,7 +1,8 @@
 /**
  * Registry-driven /svc/<id>/<path> route for the tor-proxy sidecar. Mirrors
  * workers/coinjoin-stats/svc.js validation (CommonJS, no cache: every response
- * is no-store). The upstream is service.onion ?? service.base.
+ * is no-store). The upstream is service.onion ?? service.base. A fixedBody
+ * route forwards the registry's body, never the client's.
  */
 const { createNostrRoute } = require("./nostr");
 
@@ -83,6 +84,13 @@ function createSvcHandler({ fetchViaAgent, services, logger = console, openSocke
       // Fail closed: a nostr snapshot is only ever a GET aggregate with registry filters.
       if (req.method !== "GET" || route.class !== "aggregate" || !nostrRoute) return misconfigured(res);
       return nostrRoute(res, service, route);
+    }
+
+    if (route.fixedBody !== undefined) {
+      // Fail closed: a fixed body is only ever a POST aggregate. The client's body is never read.
+      if (req.method !== "POST" || route.class !== "aggregate") return misconfigured(res);
+      if (!upstreamBase) return fail(res, 404, "NOT_FOUND", "Unknown service route");
+      return forward(res, service, route, path, { method: "POST", body: JSON.stringify(route.fixedBody) });
     }
 
     if (req.method === "GET") {

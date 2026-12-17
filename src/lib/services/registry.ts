@@ -21,6 +21,8 @@ export interface ServiceRoute {
   rpc?: Record<string, RpcSpec>;
   /** Appended after the validated params; the client cannot override them. */
   fixedQuery?: Record<string, string>;
+  /** POST aggregate only: the proxies forward exactly this body and ignore the client's. */
+  fixedBody?: unknown;
   /** Proxy runs this fixed filter against the service relays and returns a snapshot. */
   nostr?: { filter: NostrFilter; sinceSeconds?: number };
 }

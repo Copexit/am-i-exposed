@@ -267,4 +267,33 @@ describe("tor-proxy handler", () => {
     await handler(makeReq({ url: "/unknown" }), res);
     expect(res.status()).toBe(400);
   });
+  it("fixedBody POST routes forward exactly the registry body and ignore the client body", async () => {
+    const fetchViaAgent = vi.fn().mockResolvedValue('{"results":{}}');
+    const handler = createHandler({ fetchViaAgent, logger: silentLogger });
+    const path = "/api/public/dashboards/0738d02a41454f91bbd4132cf48036d3/panels/9/query";
+    const res = makeRes();
+    await handler(makeReq({ url: `/svc/payjoin-metrics${path}`, method: "POST", body: '{"timeRange":{"from":"now-100y"},"x":1}' }), res);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["Cache-Control"]).toBe("no-store");
+    const [url, init] = fetchViaAgent.mock.calls[0];
+    expect(url).toBe(`https://payjoin.grafana.net${path}`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ intervalMs: 604800000, maxDataPoints: 200, timeRange: { from: "now-1y", to: "now" } });
+  });
+
+  it("a fixedBody route that is not a POST aggregate is MISCONFIGURED, without calling upstream", async () => {
+    const services = [{ id: "g", base: "https://g.dev", routes: [
+      { path: "/l", http: "POST", class: "lookup", fixedBody: {} },
+      { path: "/get", http: "GET", class: "aggregate", fixedBody: {} },
+    ] }];
+    const fetchViaAgent = vi.fn();
+    const handler = createHandler({ fetchViaAgent, services, logger: silentLogger });
+    for (const [url, method] of [["/svc/g/l", "POST"], ["/svc/g/get", "GET"]]) {
+      const res = makeRes();
+      await handler(makeReq({ url, method, body: method === "POST" ? "{}" : undefined }), res);
+      expect(res.status()).toBe(500);
+      expect(JSON.parse(res.body()).error.code).toBe("MISCONFIGURED");
+    }
+    expect(fetchViaAgent).not.toHaveBeenCalled();
+  });
 });

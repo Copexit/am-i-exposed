@@ -17,7 +17,9 @@ describe("service registry", () => {
       ids.add(s.id);
       for (const r of s.routes) {
         expect(r.path.startsWith("/")).toBe(true);
-        if (r.http === "POST") expect(r.rpc).toBeDefined();
+        // A POST is JSON-RPC or a fixed-body aggregate, never both.
+        if (r.http === "POST") expect(Boolean(r.rpc) !== (r.fixedBody !== undefined)).toBe(true);
+        if (r.fixedBody !== undefined) expect(r.class).toBe("aggregate");
         for (const spec of Object.values(r.rpc ?? {})) {
           if (spec.class === "lookup") {
             expect(spec.params && Object.keys(spec.params).length).toBeGreaterThan(0);
