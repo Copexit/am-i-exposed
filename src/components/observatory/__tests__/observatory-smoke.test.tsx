@@ -27,11 +27,11 @@ vi.mock("@/context/NetworkContext", () => ({
 }));
 
 import { Sparkline } from "../Sparkline";
-import { ObservatoryHero } from "../ObservatoryHero";
-import { WhirlpoolPoolCard } from "../WhirlpoolPoolCard";
+import { ObservatoryHero } from "../whirlpool/ObservatoryHero";
+import { WhirlpoolPoolCard } from "../whirlpool/WhirlpoolPoolCard";
 import { ObservatoryAttribution } from "../ObservatoryAttribution";
 import { ObservatoryErrorState } from "../ObservatoryErrorState";
-import { RecentCyclesTable } from "../RecentCyclesTable";
+import { RecentCyclesTable } from "../whirlpool/RecentCyclesTable";
 
 const summary = summaryFixture as WhirlpoolSummary;
 const charts = chartsFixture as WhirlpoolCharts;

@@ -37,8 +37,8 @@ vi.mock("@/hooks/useWabisator", () => ({
   useRounds: () => ({ data: null, error: null, loading: true, updatedAt: null, refresh: () => {} }),
 }));
 const whirlpoolFetch = vi.hoisted(() => vi.fn());
-vi.mock("@/hooks/useObservatory", () => ({
-  useObservatory: () => {
+vi.mock("@/hooks/useWhirlpool", () => ({
+  useWhirlpool: () => {
     whirlpoolFetch();
     return { whirlpool: { summary: summaryFixture as WhirlpoolSummary, charts: chartsFixture as WhirlpoolCharts, txs: null }, loading: false, error: null, lastUpdatedAt: null, refresh: () => {} };
   },

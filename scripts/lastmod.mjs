@@ -6,7 +6,7 @@ export const ROUTE_SOURCES = {
   "/guide/labeling/": "src/app/guide/labeling src/components/guide/LabelingSection.tsx",
   "/guide/spending/": "src/app/guide/spending src/components/guide/LabelingSection.tsx",
   "/observatory/wabisabi/": "src/app/observatory/wabisabi src/components/observatory/wabisabi",
-  "/observatory/whirlpool/": "src/app/observatory/whirlpool src/components/observatory/ObservatoryPage.tsx",
+  "/observatory/whirlpool/": "src/app/observatory/whirlpool src/components/observatory/whirlpool",
   "/observatory/p2p/": "src/app/observatory/p2p src/components/observatory/p2p",
 };
 

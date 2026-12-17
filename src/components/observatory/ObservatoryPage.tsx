@@ -6,34 +6,13 @@ import { usePathname } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { PageShell } from "@/components/PageShell";
 import { useNetwork } from "@/context/NetworkContext";
-import { useObservatory } from "@/hooks/useObservatory";
-import { useChainTip } from "@/hooks/useChainTip";
 import { OBSERVATORY_TABS, legacyObsRedirect, obsRouteTab, useObsState, type ObservatoryTab } from "@/hooks/useObsState";
 import { useLocationHash } from "@/components/chrome/useLocationHash";
 import { serializeObsHash } from "@/lib/observatory/obs-hash";
-import { ObservatoryHero } from "@/components/observatory/ObservatoryHero";
-import { WhirlpoolPoolCard } from "@/components/observatory/WhirlpoolPoolCard";
-import { RecentCyclesTable } from "@/components/observatory/RecentCyclesTable";
-import { ObservatoryAttribution } from "@/components/observatory/ObservatoryAttribution";
-import { ObservatoryErrorState } from "@/components/observatory/ObservatoryErrorState";
-import { TrendChart, type TrendSeries } from "@/components/observatory/TrendChart";
-import { TrendCard } from "@/components/observatory/TrendCard";
 import { ObservatoryPageHeader } from "@/components/observatory/ObservatoryPageHeader";
-import { SyncPill } from "@/components/observatory/SyncPill";
-import { SkeletonCards } from "@/components/observatory/SkeletonCards";
 import { WabiSabiTab } from "@/components/observatory/wabisabi/WabiSabiTab";
 import { P2pTab } from "@/components/observatory/p2p/P2pTab";
-import {
-  lastCycleBlocks,
-  whirlpoolLifetimeCycles,
-  whirlpoolLifetimeEntered,
-  whirlpoolSparkline,
-} from "@/lib/observatory/selectors";
-import { fmtN } from "@/lib/format";
-
-function fmtBtc(value: number): string {
-  return `${value.toFixed(3).replace(/\.?0+$/, "")} BTC`;
-}
+import { WhirlpoolTab } from "@/components/observatory/whirlpool/WhirlpoolTab";
 
 /**
  * The Observatory. /observatory/ is the hub (WabiSabi shown); /observatory/<tab>/ preselects a tab
@@ -155,161 +134,5 @@ export function ObservatoryPage() {
         {redirect ? null : tab === "whirlpool" ? <WhirlpoolTab /> : tab === "p2p" ? <P2pTab /> : <WabiSabiTab />}
       </div>
     </PageShell>
-  );
-}
-
-/** The Whirlpool tab (whirlpoolstats.xyz). Fetches only while it is shown. */
-function WhirlpoolTab() {
-  const { t, i18n } = useTranslation();
-  const tipHeight = useChainTip();
-  const { whirlpool, loading, lastUpdatedAt } = useObservatory();
-
-  const summary = whirlpool?.summary ?? null;
-  const charts = whirlpool?.charts ?? null;
-
-  const lifetimeEntered = summary ? whirlpoolLifetimeEntered(summary) : null;
-  const lifetimeCycles = summary ? whirlpoolLifetimeCycles(summary) : null;
-
-  const lastCjBlocks = lastCycleBlocks(whirlpool?.txs ?? null);
-  const whirlpoolUpstreamBlock = summary?.tip_height ?? null;
-  const lagBlocks =
-    tipHeight != null && whirlpoolUpstreamBlock != null
-      ? Math.max(0, tipHeight - whirlpoolUpstreamBlock)
-      : null;
-
-  // Build the multi-series payload for the Whirlpool trend chart.
-  const whirlpoolSeries: TrendSeries[] = charts
-    ? summary?.pools.map((p) => ({
-        id: p.pool,
-        label: p.label,
-        color: p.color,
-        points: whirlpoolSparkline(charts, p.pool),
-      })) ?? []
-    : [];
-  const whirlpoolYs = whirlpoolSeries.flatMap((s) => s.points.map((p) => p.y));
-  // The footer text says "0.025 pool", so select that pool's series by id,
-  // not by upstream order.
-  const refPoints = whirlpoolSeries.find((s) => s.id === "0.025_BTC_Pool")?.points ?? [];
-  const refStart = refPoints[0]?.y;
-  const refEnd = refPoints[refPoints.length - 1]?.y;
-
-  const whirlpoolTrendTitle = t("observatory.trends.whirlpoolCapacity", {
-    defaultValue: "Whirlpool capacity per block",
-  });
-
-  return (
-    <>
-      <ObservatoryHero
-        whirlpool={summary}
-        whirlpoolCharts={charts}
-        loading={loading}
-      />
-
-      <section className="space-y-4">
-        <div className="space-y-1">
-          <div className="flex items-baseline justify-between gap-3 flex-wrap">
-            <h2 className="text-xl font-semibold text-foreground">
-              {t("observatory.whirlpool.title", { defaultValue: "Whirlpool pools" })}
-            </h2>
-            {summary && (
-              <SyncPill
-                lagBlocks={lagBlocks}
-                upstreamBlock={whirlpoolUpstreamBlock}
-              />
-            )}
-          </div>
-          {tipHeight != null && (
-            <p className="text-sm text-muted tabular-nums">
-              {t("observatory.whirlpool.currentBlock", {
-                defaultValue: "Current block: {{block}}",
-                block: tipHeight.toLocaleString("en-US"),
-              })}
-            </p>
-          )}
-          {summary && lifetimeEntered != null && lifetimeCycles != null && (
-            <p className="text-sm text-muted">
-              {t("observatory.whirlpool.lifetimeSubtitle", {
-                defaultValue:
-                  "Lifetime entered: {{total}} across {{cycles}} cycles",
-                total: fmtBtc(lifetimeEntered),
-                cycles: fmtN(lifetimeCycles),
-              })}
-            </p>
-          )}
-        </div>
-        {loading && !whirlpool ? (
-          <SkeletonCards count={2} />
-        ) : whirlpool ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {whirlpool.summary.pools.map((pool) => (
-              <WhirlpoolPoolCard
-                key={pool.pool}
-                pool={pool}
-                charts={whirlpool.charts}
-                lastCjBlock={lastCjBlocks[pool.pool] ?? null}
-                tipHeight={tipHeight}
-              />
-            ))}
-          </div>
-        ) : (
-          <ObservatoryErrorState source="whirlpool" staleAt={lastUpdatedAt} />
-        )}
-      </section>
-
-      {whirlpool?.txs && whirlpool.txs.items.length > 0 && (
-        <section className="space-y-4">
-          <div className="space-y-1">
-            <h2 className="text-xl font-semibold text-foreground">
-              {t("observatory.cycles.sectionTitle", {
-                defaultValue: "Recent Whirlpool cycles",
-              })}
-            </h2>
-            <p className="text-sm text-muted">
-              {t("observatory.cycles.sectionSubtitle", {
-                defaultValue:
-                  "Latest coinjoin cycles and TX0 activity. Select any cycle to inspect it in the scanner.",
-              })}
-            </p>
-          </div>
-          <RecentCyclesTable firstPage={whirlpool.txs} />
-        </section>
-      )}
-
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold text-foreground">
-          {t("observatory.trends.title", { defaultValue: "30-day trends" })}
-        </h2>
-        <TrendCard
-          title={whirlpoolTrendTitle}
-          ys={whirlpoolYs}
-          ready={!!whirlpool}
-          loading={loading}
-          footer={refStart != null && refEnd != null && (
-            <div className="text-xs text-muted">
-              {t("observatory.trends.startEndDelta", {
-                defaultValue:
-                  "0.025 pool: start {{start}} BTC · end {{end}} BTC · Δ {{delta}} BTC",
-                start: refStart.toFixed(2),
-                end: refEnd.toFixed(2),
-                delta: (refEnd >= refStart ? "+" : "") + (refEnd - refStart).toFixed(2),
-              })}
-            </div>
-          )}
-        >
-          <TrendChart
-            series={whirlpoolSeries}
-            unit="BTC"
-            formatX={(v) => `#${Math.round(v).toLocaleString("en-US")}`}
-            height={220}
-            ariaLabel={whirlpoolTrendTitle}
-          />
-        </TrendCard>
-      </section>
-
-      <ObservatoryAttribution
-        lastUpdatedAt={lastUpdatedAt}
-        locale={i18n.language || "en"}
-      />
-    </>
   );
 }

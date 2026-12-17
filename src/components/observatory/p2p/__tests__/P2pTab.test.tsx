@@ -19,7 +19,7 @@ vi.mock("@/hooks/useP2p", () => ({
 vi.mock("@/context/NetworkContext", () => ({ useNetwork: () => ({ network: "mainnet", isUmbrel: false, routeReady: true }) }));
 vi.mock("@/hooks/useChainTip", () => ({ useChainTip: () => null }));
 vi.mock("@/components/PageShell", () => ({ PageShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
-vi.mock("@/hooks/useObservatory", () => ({ useObservatory: () => ({ whirlpool: null, loading: true, error: null, lastUpdatedAt: null, refresh: () => {} }) }));
+vi.mock("@/hooks/useWhirlpool", () => ({ useWhirlpool: () => ({ whirlpool: null, loading: true, error: null, lastUpdatedAt: null, refresh: () => {} }) }));
 vi.mock("@/hooks/useWabisator", () => {
   const idle = () => ({ data: null, error: null, loading: true, updatedAt: null, refresh: () => {} });
   return { useFlowMap: idle, useCoordinatorsStatus: idle, useVolumeHistory: idle, useRounds: idle };

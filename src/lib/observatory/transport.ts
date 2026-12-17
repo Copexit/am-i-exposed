@@ -1,11 +1,10 @@
 /**
  * Thin HTTP transport helpers for the observatory clients.
  *
- * Uses plain fetch with a single attempt + AbortController timeout - the
- * upstream Cloudflare Worker is edge-cached so retries don't help, and a
- * 60s retry budget would leave the UI showing skeletons for too long if the
- * worker is unreachable. The JSON-RPC envelope is unwrapped here so the
- * rest of the code sees plain typed results.
+ * One attempt per call, bounded by a timeout (10 s; 45 s through the
+ * tor-proxy sidecar or in the apps). No retries here: the worker is
+ * edge-cached, and the hooks refetch on their own schedule. The JSON-RPC
+ * envelope is unwrapped here so the rest of the code sees plain typed results.
  */
 
 import { ApiError } from "@/lib/api/fetch-with-retry";
