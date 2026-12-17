@@ -55,12 +55,12 @@ function points(raw: unknown): { op: string; metric: string; t: number; v: numbe
   });
 }
 
-/** Ragged per-operator series to weeks: the union of sample dates; an operator without a point that week is absent. */
+/** Ragged per-operator series to weeks: the union of sample dates; an operator without a point that week is absent; duplicate series are summed. */
 export function parseWeeklySeries(raw: unknown): PayjoinWeek[] {
   const byEnd = new Map<number, Record<string, number>>();
   for (const { op, t, v } of points(raw)) {
     const week = byEnd.get(t) ?? {};
-    week[op] = v;
+    week[op] = (week[op] ?? 0) + v;
     byEnd.set(t, week);
   }
   return [...byEnd].sort(([a], [b]) => a - b).map(([end, byOperator]) => ({ end, byOperator }));
@@ -69,14 +69,14 @@ export function parseWeeklySeries(raw: unknown): PayjoinWeek[] {
 export const weekTotals = (weeks: PayjoinWeek[]): PayjoinWeekTotal[] =>
   weeks.map((w) => ({ end: w.end, total: Object.values(w.byOperator).reduce((a, b) => a + b, 0) }));
 
-/** Latest weekly report per operator, largest mailbox first. Missing metrics count 0. */
+/** Latest weekly report per operator, largest mailbox first. Missing metrics count 0; duplicate series (several instances) are summed. */
 export function parseLatestWeek(raw: unknown): PayjoinOperatorWeek[] {
   const rows = new Map<string, PayjoinOperatorWeek>();
   for (const { op, metric, v } of points(raw)) {
     const key = METRIC[metric];
     if (!key) continue;
     const row = rows.get(op) ?? { operator: op, mailbox: 0, completed: 0, started: 0, sheds: 0 };
-    row[key] = v;
+    row[key] += v;
     rows.set(op, row);
   }
   return [...rows.values()].sort((a, b) => b.mailbox - a.mailbox || a.operator.localeCompare(b.operator));

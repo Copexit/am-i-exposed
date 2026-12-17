@@ -90,6 +90,18 @@ describe("payjoin client: latest week (panel 9)", () => {
     ]);
     expect(parseLatestWeek(resp([]))).toEqual([]);
   });
+
+  it("sums duplicate series of one operator (two instances) instead of keeping the last", () => {
+    const f = (name: string, v: number, instance: string) => ({
+      schema: { fields: [{ name: "Time" }, { name, labels: { __name__: name, operator_domain: "x.example", instance } }] },
+      data: { values: [[1], [v]] },
+    });
+    expect(parseLatestWeek(resp([f("db_entries_weekly", 3, "a"), f("db_entries_weekly", 4, "b")]))[0]!.mailbox).toBe(7);
+    expect(parseWeeklySeries(resp([frame("x.example", [1, 2], [3, 1]), frame("x.example", [1], [4])]))).toEqual([
+      { end: 1, byOperator: { "x.example": 7 } },
+      { end: 2, byOperator: { "x.example": 1 } },
+    ]);
+  });
 });
 
 describe("payjoin client: fetching", () => {
