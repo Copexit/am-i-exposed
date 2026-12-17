@@ -6,7 +6,7 @@ export type Period = 1 | 7 | 30;
 interface Opts { isUmbrel: boolean; signal?: AbortSignal }
 
 export const REFRESH_MS = {
-  // 1 d matches the worker's 60 s edge TTL; faster polls would only re-read its cache.
+  // Not faster than the worker's 60 s edge TTL for flow-map: a quicker poll would only re-read its cache.
   flowMap: { 1: 60_000, 7: 60_000, 30: 120_000 } as Record<Period, number>,
   status: 10_000,
   volume: 600_000,

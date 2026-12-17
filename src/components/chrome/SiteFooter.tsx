@@ -40,7 +40,10 @@ export function SiteFooter() {
           aria-label={t("common.footerNavigation", { defaultValue: "Footer navigation" })}
           className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]"
         >
-          <Link href="/observatory/wabisabi/" className={LINK}>{t("common.coinjoinMap", { defaultValue: "CoinJoin map" })}</Link>
+          <Link href="/observatory/" className={LINK}>{t("observatory.pageTitle", { defaultValue: "Privacy Observatory" })}</Link>
+          <Link href="/observatory/wabisabi/" className={LINK}>{t("observatory.tabs.wabisabi", { defaultValue: "WabiSabi (Wasabi)" })}</Link>
+          <Link href="/observatory/whirlpool/" className={LINK}>{t("observatory.tabs.whirlpool", { defaultValue: "Whirlpool (Ashigaru)" })}</Link>
+          <Link href="/observatory/payjoin/" className={LINK}>{t("observatory.tabs.payjoin", { defaultValue: "Payjoin" })}</Link>
           <Link href="/observatory/p2p/" className={LINK}>{t("observatory.tabs.p2p", { defaultValue: "P2P markets" })}</Link>
           <Link href="/guide/labeling/" className={LINK}>{t("guide.toc.labeling", { defaultValue: "Labeling recommendations" })}</Link>
           <Link href="/guide/spending/" className={LINK}>{t("guide.toc.checklist", { defaultValue: "Spending checklist" })}</Link>

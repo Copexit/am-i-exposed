@@ -27,11 +27,11 @@ vi.mock("@/context/NetworkContext", () => ({
 }));
 
 import { Sparkline } from "../Sparkline";
-import { ObservatoryHero } from "../ObservatoryHero";
-import { WhirlpoolPoolCard } from "../WhirlpoolPoolCard";
+import { ObservatoryHero } from "../whirlpool/ObservatoryHero";
+import { WhirlpoolPoolCard } from "../whirlpool/WhirlpoolPoolCard";
 import { ObservatoryAttribution } from "../ObservatoryAttribution";
 import { ObservatoryErrorState } from "../ObservatoryErrorState";
-import { RecentCyclesTable } from "../RecentCyclesTable";
+import { RecentCyclesTable } from "../whirlpool/RecentCyclesTable";
 
 const summary = summaryFixture as WhirlpoolSummary;
 const charts = chartsFixture as WhirlpoolCharts;
@@ -106,14 +106,18 @@ describe("observatory smoke tests", () => {
     expect(container.textContent).not.toMatch(/Last CoinJoin/);
   });
 
-  it("ObservatoryAttribution links out to whirlpoolstats.xyz and wabisator.com", () => {
-    const { container } = render(
-      <ObservatoryAttribution lastUpdatedAt={1_700_000_000_000} locale="en" />,
-    );
-    const links = container.querySelectorAll("a[href]");
-    const hrefs = Array.from(links).map((a) => a.getAttribute("href"));
-    expect(hrefs).toContain("https://whirlpoolstats.xyz");
-    expect(hrefs).toContain("https://wabisator.com");
+  it("ObservatoryAttribution links out to the active tab's source only", () => {
+    const hrefs = (source: "wabisabi" | "whirlpool" | "payjoin") => {
+      const { container, unmount } = render(<ObservatoryAttribution source={source} lastUpdatedAt={1_700_000_000_000} locale="en" />);
+      const out = Array.from(container.querySelectorAll("a[href]")).map((a) => a.getAttribute("href"));
+      unmount();
+      return out;
+    };
+    expect(hrefs("whirlpool")).toEqual(["https://whirlpoolstats.xyz"]);
+    expect(hrefs("wabisabi")).toEqual(["https://wabisator.com"]);
+    const pj = hrefs("payjoin");
+    expect(pj[0]).toMatch(/^https:\/\/payjoin\.grafana\.net\/public-dashboards\/[0-9a-f]{32}$/);
+    expect(pj[1]).toBe("https://payjoin.org");
   });
 
   it("RecentCyclesTable renders one same-origin scan link per cycle", () => {

@@ -5,13 +5,21 @@ import { useTranslation } from "react-i18next";
 import { ExternalLink } from "lucide-react";
 import { useNetwork } from "@/context/NetworkContext";
 import { formatTimeAgo } from "@/lib/format";
+import { PAYJOIN_DASHBOARD_URL } from "@/lib/observatory/payjoin-client";
+
+export type AttributionSource = "wabisabi" | "whirlpool" | "payjoin";
 
 interface ObservatoryAttributionProps {
+  source: AttributionSource;
   lastUpdatedAt: number | null;
   locale: string;
 }
 
+const LINK = "inline-flex items-center gap-1.5 text-sm px-3 py-2 rounded-lg bg-surface-inset border border-card-border text-foreground hover:border-bitcoin/30 transition-all";
+
+/** Where the active tab's data comes from, when it was fetched, and how it travels. Rendered by the page shell. */
 export function ObservatoryAttribution({
+  source,
   lastUpdatedAt,
   locale,
 }: ObservatoryAttributionProps) {
@@ -31,37 +39,30 @@ export function ObservatoryAttribution({
       ? formatTimeAgo(Math.floor(lastUpdatedAt / 1000), locale)
       : null;
 
+  const links: Record<AttributionSource, { href: string; label: string }[]> = {
+    wabisabi: [{ href: "https://wabisator.com", label: t("observatory.attribution.openWabisator", { defaultValue: "Open wabisator.com" }) }],
+    whirlpool: [{ href: "https://whirlpoolstats.xyz", label: t("observatory.attribution.openWhirlpool", { defaultValue: "Open whirlpoolstats.xyz" }) }],
+    payjoin: [
+      { href: PAYJOIN_DASHBOARD_URL, label: t("observatory.attribution.openPayjoinDashboard", { defaultValue: "Open the Payjoin dashboard" }) },
+      { href: "https://payjoin.org", label: t("observatory.attribution.openPayjoinOrg", { defaultValue: "Open payjoin.org" }) },
+    ],
+  };
+
   return (
     <div className="rounded-xl border border-card-border bg-surface-elevated/50 p-5 space-y-4">
       <div className="space-y-1">
         <p className="text-sm font-medium text-foreground">
-          {t("observatory.attribution.poweredBy", {
-            defaultValue: "Live data sourced from independent projects:",
-          })}
+          {source === "payjoin"
+            ? t("observatory.attribution.payjoin", { defaultValue: "Data: Payjoin Dev Kit public dashboard (payjoin.grafana.net), aggregate weekly reports from mailroom operators." })
+            : t("observatory.attribution.poweredBy", { defaultValue: "Live data sourced from independent projects:" })}
         </p>
         <div className="flex flex-wrap gap-3">
-          <a
-            href="https://whirlpoolstats.xyz"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-sm px-3 py-2 rounded-lg bg-surface-inset border border-card-border text-foreground hover:border-bitcoin/30 transition-all"
-          >
-            {t("observatory.attribution.openWhirlpool", {
-              defaultValue: "Open whirlpoolstats.xyz",
-            })}
-            <ExternalLink size={12} className="text-muted" />
-          </a>
-          <a
-            href="https://wabisator.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-sm px-3 py-2 rounded-lg bg-surface-inset border border-card-border text-foreground hover:border-bitcoin/30 transition-all"
-          >
-            {t("observatory.attribution.openWabisator", {
-              defaultValue: "Open wabisator.com",
-            })}
-            <ExternalLink size={12} className="text-muted" />
-          </a>
+          {links[source].map((l) => (
+            <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className={LINK}>
+              {l.label}
+              <ExternalLink size={12} className="text-muted" />
+            </a>
+          ))}
         </div>
       </div>
 

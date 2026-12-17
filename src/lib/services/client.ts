@@ -1,6 +1,6 @@
-import { getJson, postJsonRpc } from "@/lib/observatory/transport";
+import { getJson, postJson, postJsonRpc } from "@/lib/observatory/transport";
 import { ConsentRequiredError, isGrantedConsent, type LookupConsent } from "./consent";
-import { findRpc, validateParam } from "./registry";
+import { findRpc, getService, validateParam } from "./registry";
 import { serviceUrl } from "./route";
 
 interface CallOpts {
@@ -44,4 +44,11 @@ export function serviceGet<T>(
     ? `?${new URLSearchParams(Object.entries(opts.query).map(([k, v]) => [k, String(v)]))}`
     : "";
   return getJson<T>(serviceUrl(serviceId, path, opts) + qs, { signal: opts.signal });
+}
+
+/** POSTs a fixed-body route's registry body (the proxies forward that body and ignore this one; the apps ask the provider directly). */
+export function serviceFixedPost<T>(serviceId: string, path: string, opts: CallOpts): Promise<T> {
+  const route = getService(serviceId)?.routes.find((r) => r.http === "POST" && r.path === path && r.fixedBody !== undefined);
+  if (!route) return Promise.reject(new Error("Unknown service route"));
+  return postJson<T>(serviceUrl(serviceId, path, opts), route.fixedBody, { signal: opts.signal });
 }

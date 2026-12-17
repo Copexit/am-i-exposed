@@ -13,7 +13,6 @@ import { Section, SubNav } from "@/components/observatory/ObsSections";
 import { P2pHeadline } from "./P2pHeadline";
 import { SourceStrip } from "./SourceStrip";
 import { MarketSelector, type MarketPatch } from "./MarketSelector";
-import { P2pFooter } from "./P2pFooter";
 import { PaymentMethodPicker, PmFilterNote } from "./PaymentMethodPicker";
 import { DepthWall } from "./DepthWall";
 import { AmountFilter, fmtBtcAmount, focusAmountInput, type AmountPatch } from "./AmountFilter";
@@ -204,8 +203,6 @@ export function P2pTab() {
           </Section>
         </>
       )}
-
-      <P2pFooter isUmbrel={isUmbrel} />
     </div>
   );
 }

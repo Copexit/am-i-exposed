@@ -100,6 +100,60 @@
       ]
     },
     {
+      "id": "payjoin-metrics",
+      "name": "Payjoin Dev Kit metrics",
+      "kind": "data-provider",
+      "homepage": "https://payjoin.org/mailroom",
+      "base": "https://payjoin.grafana.net",
+      "routes": [
+        {
+          "path": "/api/public/dashboards/0738d02a41454f91bbd4132cf48036d3/panels/5/query",
+          "http": "POST",
+          "class": "aggregate",
+          "ttl": 3600,
+          "timeoutMs": 20000,
+          "fixedBody": {
+            "intervalMs": 604800000,
+            "maxDataPoints": 200,
+            "timeRange": {
+              "from": "now-1y",
+              "to": "now"
+            }
+          }
+        },
+        {
+          "path": "/api/public/dashboards/0738d02a41454f91bbd4132cf48036d3/panels/7/query",
+          "http": "POST",
+          "class": "aggregate",
+          "ttl": 3600,
+          "timeoutMs": 20000,
+          "fixedBody": {
+            "intervalMs": 604800000,
+            "maxDataPoints": 200,
+            "timeRange": {
+              "from": "now-1y",
+              "to": "now"
+            }
+          }
+        },
+        {
+          "path": "/api/public/dashboards/0738d02a41454f91bbd4132cf48036d3/panels/9/query",
+          "http": "POST",
+          "class": "aggregate",
+          "ttl": 3600,
+          "timeoutMs": 20000,
+          "fixedBody": {
+            "intervalMs": 604800000,
+            "maxDataPoints": 200,
+            "timeRange": {
+              "from": "now-1y",
+              "to": "now"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "robosats-temple",
       "name": "Temple of Sats (RoboSats)",
       "kind": "p2p-exchange",

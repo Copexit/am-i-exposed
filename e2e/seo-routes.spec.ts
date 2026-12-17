@@ -9,6 +9,7 @@ test.beforeEach(async ({ page }) => {
 const OBS = [
   { path: "/observatory/wabisabi/", tab: "WabiSabi (Wasabi)", h1: "Live CoinJoin map: WabiSabi coordinators", ready: "#obs-map" },
   { path: "/observatory/whirlpool/", tab: "Whirlpool (Ashigaru)", h1: "Whirlpool CoinJoin pools (Ashigaru)", ready: "text=0.025 BTC Pool" },
+  { path: "/observatory/payjoin/", tab: "Payjoin", h1: "Payjoin v2 usage: weekly mailroom reports", ready: "[data-testid=payjoin-headline]" },
   { path: "/observatory/p2p/", tab: "P2P markets", h1: "KYC-free bitcoin P2P offers: RoboSats, Mostro, HodlHodl", ready: "[data-testid=p2p-headline]" },
 ] as const;
 
@@ -49,12 +50,16 @@ test("old hub deep links open the tab route with the rest of the hash", async ({
   await page.goto("/observatory/#wabisabi&coordinator=kruw");
   await expect(page).toHaveURL(/\/observatory\/wabisabi\/#coordinator=kruw$/);
   await expect(page.getByRole("heading", { name: "Kruw" }).first()).toBeVisible({ timeout: 15_000 });
+
+  // The hub used to show WabiSabi: its old hash states move to the WabiSabi tab
+  await page.goto("/observatory/#period=7&view=table");
+  await expect(page).toHaveURL(/\/observatory\/wabisabi\/#period=7&view=table$/);
 });
 
-test("the hub shows WabiSabi; tab clicks navigate between the routes with history entries", async ({ page }) => {
+test("the hub is the Overview; tab clicks navigate between the routes with history entries", async ({ page }) => {
   await page.goto("/observatory/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("CoinJoin Observatory");
-  await expect(page.getByRole("tab", { name: "WabiSabi (Wasabi)" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy Observatory");
+  await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "Whirlpool (Ashigaru)" }).click();
   await expect(page).toHaveURL(/\/observatory\/whirlpool\/$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Whirlpool CoinJoin pools (Ashigaru)");

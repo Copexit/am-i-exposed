@@ -15,7 +15,7 @@ vi.mock("@/lib/observatory/whirlpool-client", () => ({
   getWhirlpoolTxs: vi.fn(),
 }));
 
-import { useObservatory } from "../useObservatory";
+import { useWhirlpool } from "../useWhirlpool";
 import {
   getWhirlpoolCharts,
   getWhirlpoolSummary,
@@ -42,10 +42,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("useObservatory", () => {
+describe("useWhirlpool", () => {
   it("fetches nothing until the network config settles (an Umbrel user must never hit the public worker)", async () => {
     Object.assign(network, { isUmbrel: false, routeReady: false });
-    const { rerender } = renderHook(() => useObservatory());
+    const { rerender } = renderHook(() => useWhirlpool());
     await new Promise((r) => setTimeout(r, 10));
     expect(getWhirlpoolSummary).not.toHaveBeenCalled();
 
@@ -68,7 +68,7 @@ describe("useObservatory", () => {
       total_pages: 1,
     } as never);
 
-    const { result } = renderHook(() => useObservatory());
+    const { result } = renderHook(() => useWhirlpool());
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.whirlpool?.summary.pools[0]?.pool).toBe("0.025_BTC_Pool");
     expect(result.current.whirlpool?.txs?.items[0]?.txid).toBe("abc");
@@ -82,7 +82,7 @@ describe("useObservatory", () => {
     vi.mocked(getWhirlpoolSummary).mockRejectedValue(new Error("boom"));
     vi.mocked(getWhirlpoolCharts).mockRejectedValue(new Error("boom"));
 
-    const { result } = renderHook(() => useObservatory());
+    const { result } = renderHook(() => useWhirlpool());
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.error).toBe("boom");
     expect(result.current.whirlpool).toBeNull();
@@ -93,7 +93,7 @@ describe("useObservatory", () => {
     vi.mocked(getWhirlpoolCharts).mockResolvedValue({} as never);
     vi.mocked(getWhirlpoolTxs).mockRejectedValue(new Error("txs down"));
 
-    const { result } = renderHook(() => useObservatory());
+    const { result } = renderHook(() => useWhirlpool());
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.whirlpool).not.toBeNull();
     expect(result.current.whirlpool?.txs).toBeNull();

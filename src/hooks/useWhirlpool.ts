@@ -21,7 +21,7 @@ export interface WhirlpoolBundle {
   txs: WhirlpoolTxsPage | null;
 }
 
-export interface UseObservatoryResult {
+export interface UseWhirlpoolResult {
   whirlpool: WhirlpoolBundle | null;
   loading: boolean;
   error: string | null;
@@ -48,7 +48,7 @@ const INITIAL_STATE: ObservatoryState = {
  * routing chosen by NetworkContext (CF Worker on hosted, tor-proxy sidecar on
  * Umbrel). Tab-focus revalidation; no background polling.
  */
-export function useObservatory(): UseObservatoryResult {
+export function useWhirlpool(): UseWhirlpoolResult {
   // Until the route is known (routeReady: Umbrel or not) an Umbrel user looks hosted: wait, or the
   // first render would send their IP to the public Cloudflare worker.
   const { isUmbrel, routeReady: ready } = useNetwork();

@@ -19,11 +19,20 @@ export interface SeoRoute {
   keywords: string[];
 }
 
-const OBSERVATORY = { name: "CoinJoin Observatory", path: "/observatory/" };
+const OBSERVATORY = { name: "Privacy Observatory", path: "/observatory/" };
 const GUIDE = { name: "Privacy Guide", path: "/guide/" };
 
-/** Routes split out of the Observatory tabs and the guide anchors, so each one is indexable on its own. */
+/** The Observatory hub, its tabs and the guide anchors, so each one is indexable on its own. */
 export const SEO_ROUTES = {
+  observatory: {
+    path: "/observatory/",
+    title: "Privacy Observatory: Live Privacy Stats | am-i.exposed",
+    description: "Live bitcoin privacy activity: WabiSabi and Whirlpool CoinJoins, weekly Payjoin v2 relay counts and KYC-free P2P offers, from independent sources.",
+    name: "Privacy Observatory",
+    tagline: "CoinJoins, Payjoin relay counts and KYC-free P2P markets.",
+    schema: "WebPage",
+    keywords: ["bitcoin privacy stats", "coinjoin map", "wabisabi coordinator status", "whirlpool stats", "payjoin usage", "kyc-free bitcoin", "p2p bitcoin premium"],
+  },
   wabisabi: {
     path: "/observatory/wabisabi/",
     title: "Live CoinJoin Map: WabiSabi Coordinators | am-i.exposed",
@@ -43,6 +52,16 @@ export const SEO_ROUTES = {
     schema: "WebPage",
     parent: OBSERVATORY,
     keywords: ["whirlpool stats", "ashigaru pool size", "whirlpool coinjoin", "samourai whirlpool pools", "whirlpoolstats"],
+  },
+  payjoin: {
+    path: "/observatory/payjoin/",
+    title: "Payjoin v2 Usage: Weekly Mailroom Stats | am-i.exposed",
+    description: "How many Payjoin v2 sessions the reporting mailrooms relayed each week, from the Payjoin Dev Kit public dashboard. Relay counts, not on-chain detection.",
+    name: "Payjoin usage",
+    tagline: "Weekly Payjoin v2 relay counts from mailroom operators.",
+    schema: "WebPage",
+    parent: OBSERVATORY,
+    keywords: ["payjoin usage", "payjoin v2", "bip77", "payjoin mailroom", "payjoin dev kit", "payjoin statistics"],
   },
   p2p: {
     path: "/observatory/p2p/",

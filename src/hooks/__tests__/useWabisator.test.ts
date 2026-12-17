@@ -32,6 +32,15 @@ describe("usePolled", () => {
     await act(async () => { setVisibility("visible"); await vi.advanceTimersByTimeAsync(0); });
     expect(f).toHaveBeenCalledTimes(4);
   });
+  it("intervalMs 0 fetches once: no timer, no refetch when the tab comes back", async () => {
+    const f = vi.fn().mockResolvedValue(1);
+    const { result } = renderHook(() => usePolled("k", f, 0));
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    act(() => setVisibility("hidden"));
+    await act(async () => { setVisibility("visible"); await vi.advanceTimersByTimeAsync(60_000); });
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(result.current.data).toBe(1);
+  });
   it("keeps data when a refresh fails", async () => {
     const f = vi.fn().mockResolvedValueOnce("ok").mockRejectedValue(new Error("boom"));
     const { result } = renderHook(() => usePolled("k", f, 1000));

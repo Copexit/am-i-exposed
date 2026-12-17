@@ -29,6 +29,7 @@ const PAGE: Record<string, [string, string]> = {
   spending: ["native.crumb.spending", "Spending"],
   whirlpool: ["native.crumb.whirlpool", "Whirlpool"],
   wabisabi: ["native.crumb.wabisabi", "WabiSabi"],
+  payjoin: ["native.crumb.payjoin", "Payjoin"],
   p2p: ["native.crumb.p2p", "P2P markets"],
 };
 
