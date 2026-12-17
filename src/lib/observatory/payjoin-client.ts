@@ -108,3 +108,10 @@ export async function getPayjoinMetrics(opts: Opts): Promise<PayjoinMetrics> {
   ]);
   return { weeks, completed, latest };
 }
+
+/** The public dashboard page, from the registry token. */
+export const PAYJOIN_DASHBOARD_URL = (() => {
+  const s = getService(SERVICE);
+  const token = /\/dashboards\/([^/]+)\//.exec(s?.routes[0]?.path ?? "")?.[1] ?? "";
+  return `${s?.base ?? "https://payjoin.grafana.net"}/public-dashboards/${token}`;
+})();
