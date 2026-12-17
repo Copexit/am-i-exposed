@@ -53,6 +53,22 @@ describe("MigrateDialog", () => {
     open();
     fireEvent.change(screen.getByTestId("migrate-dest"), { target: { value: `wpkh(${SOURCE.hdKey.publicExtendedKey}/<0;1>/*)` } });
     expect(screen.getByTestId("migrate-dest-error").textContent).toMatch(/being migrated/);
+    // Same key under another address type, or bare: still this wallet
+    for (const v of [`tr(${SOURCE.hdKey.publicExtendedKey}/<0;1>/*)`, SOURCE.hdKey.publicExtendedKey]) {
+      fireEvent.change(screen.getByTestId("migrate-dest"), { target: { value: v } });
+      expect(screen.getByTestId("migrate-dest-error").textContent).toMatch(/being migrated/);
+    }
+  });
+
+  it("a bare tpub asks for its address type (the source's by default) and the plan keeps it", async () => {
+    open([coin(1)]);
+    fireEvent.change(screen.getByTestId("migrate-dest"), { target: { value: DEST_TPUB } });
+    const type = screen.getByTestId("migrate-dest-type") as HTMLSelectElement;
+    expect(type.value).toBe("p2wpkh");
+    fireEvent.change(type, { target: { value: "p2tr" } });
+    fireEvent.click(screen.getByTestId("migrate-make"));
+    await screen.findByTestId("migrate-plan");
+    expect(loadMigration(walletId(SOURCE))!.destScriptType).toBe("p2tr");
   });
 
   it("Make plan: confirmed coins become rows, an unconfirmed one is left out", async () => {

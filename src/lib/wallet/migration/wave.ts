@@ -3,6 +3,7 @@
  * due for broadcast, rows that missed their height, totals and labels. Pure.
  */
 import type { BitcoinNetwork } from "@/lib/bitcoin/networks";
+import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import { MAX_LABEL_LENGTH, type Bip329Record } from "@/lib/wallet/bip329";
 import { changeAddress, cryptoRandom, dustLimit, type WalletKey } from "@/lib/wallet/psbt-builder";
 import { coinsTotal, drawHeights, feeFor, feeRates, rowVsize, type MigrationRow, type Skipped } from "./plan";
@@ -19,6 +20,8 @@ export interface MigrationPlan {
   network: BitcoinNetwork;
   /** The destination xpub or descriptor, as entered */
   destInput: string;
+  /** Address type chosen for a bare xpub/tpub destination (descriptors and SLIP-132 keys carry theirs) */
+  destScriptType?: ScriptType;
   windowDays: number;
   createdTip: number;
   endHeight: number;

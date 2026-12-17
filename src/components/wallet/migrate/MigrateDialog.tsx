@@ -17,7 +17,8 @@ import { confirmDialog, nativeProxy } from "@/lib/platform";
 import { fmtN } from "@/lib/format";
 import { downloadBip329 } from "@/lib/wallet/bip329-io";
 import { changeAddress, walletId, type WalletKey } from "@/lib/wallet/psbt-builder";
-import { destinationKey } from "@/lib/wallet/migration/destination";
+import { destinationKey, needsScriptType, sameKey } from "@/lib/wallet/migration/destination";
+import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import { BLOCKS_PER_DAY, coinsTotal, planMigration, widenBand, WINDOW_DAYS, type MigrationCoin, type RowStatus } from "@/lib/wallet/migration/plan";
 import { endMigration, saveMigration } from "@/lib/wallet/migration/store";
 import { WaveSigning } from "./WaveSigning";
@@ -35,7 +36,10 @@ const DEST_ERR_EN = {
   multisig: "Multisig destinations are not supported yet.",
   network: "This key is for another network.",
   same: "This is the wallet being migrated.",
+  type: "Choose the destination's address type.",
 } as const;
+const SCRIPT_TYPES: readonly ScriptType[] = ["p2wpkh", "p2tr", "p2sh-p2wpkh", "p2pkh"];
+const isScriptType = (s: unknown): s is ScriptType => SCRIPT_TYPES.includes(s as ScriptType);
 
 const short = (s: string) => (s.length > 20 ? `${s.slice(0, 8)}...${s.slice(-6)}` : s);
 
@@ -52,6 +56,8 @@ export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sour
   const plan = useMigrationPlan(sourceId);
   const [tip, setTip] = useState<number | null>(null);
   const [destInput, setDestInput] = useState("");
+  /** Address type of a bare xpub/tpub destination: the source's by default, a saved wallet's own */
+  const [destType, setDestType] = useState<ScriptType>(sourceKey.scriptType);
   const [windowDays, setWindowDays] = useState<number>(30);
   const [pool, setPool] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -76,17 +82,19 @@ export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sour
     return () => { live = false; };
   }, [base, plan?.rows.length]);
 
-  const destKey = useCallback((input: string): WalletKey | keyof typeof DEST_ERR_EN => {
-    const k = destinationKey(input, network);
-    return typeof k === "string" ? k : walletId(k) === sourceId ? "same" : k;
-  }, [network, sourceId]);
-  const dest = destInput.trim() ? destKey(destInput) : null;
-  const saved = useMemo(() => bookmarks.filter(b => b.type === "wallet" && !isPlaceholder(b.input) && typeof destKey(b.input) !== "string"), [bookmarks, destKey]);
+  const destKey = useCallback((input: string, type: ScriptType | undefined): WalletKey | keyof typeof DEST_ERR_EN => {
+    const k = destinationKey(input, network, type);
+    // The same seed's account under another address type is still this wallet
+    return typeof k === "string" ? k : sameKey(k, sourceKey) ? "same" : k;
+  }, [network, sourceKey]);
+  const dest = destInput.trim() ? destKey(destInput, destType) : null;
+  const askType = needsScriptType(destInput);
+  const saved = useMemo(() => bookmarks.filter(b => b.type === "wallet" && !isPlaceholder(b.input) && isScriptType(b.scriptType) && typeof destKey(b.input, b.scriptType) !== "string"), [bookmarks, destKey]);
 
   const poolAvailable = IS_NATIVE && !IS_MOBILE_APP && isElectrumUrl(base);
   const mode = plan?.mode ?? (pool && poolAvailable ? "pool" : "app");
   const gate = mode === "app" && !isLocalApi(base) && !nativeProxy();
-  const planDest = useMemo(() => (plan ? destinationKey(plan.destInput, plan.network) : null), [plan]);
+  const planDest = useMemo(() => (plan ? destinationKey(plan.destInput, plan.network, plan.destScriptType) : null), [plan]);
 
   async function makePlan() {
     if (!dest || typeof dest === "string") return;
@@ -98,7 +106,7 @@ export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sour
       const { rows, skipped } = planMigration({ coins, tip: h, windowDays, topRate: top, sampleDest: changeAddress(dest, 0) });
       if (rows.length === 0) { setError(t("wallet.migrate.nothing", { defaultValue: "No coin can be moved: every coin is unconfirmed or too small for its fee." })); return; }
       setTip(h);
-      saveMigration({ v: 1, sourceId, network, destInput: destInput.trim(), windowDays, createdTip: h, endHeight: h + windowDays * BLOCKS_PER_DAY, mode, nextIndex: 0, rows, skipped });
+      saveMigration({ v: 1, sourceId, network, destInput: destInput.trim(), ...(askType ? { destScriptType: destType } : {}), windowDays, createdTip: h, endHeight: h + windowDays * BLOCKS_PER_DAY, mode, nextIndex: 0, rows, skipped });
     } catch {
       setError(t("wallet.migrate.errBackend", { defaultValue: "The backend could not be reached. Try again." }));
     } finally {
@@ -176,10 +184,19 @@ export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sour
               {saved.length > 0 && (
                 <label className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
                   {t("wallet.migrate.pickSaved", { defaultValue: "Or a saved wallet" })}
-                  <select value="" onChange={e => setDestInput(e.target.value)} data-testid="migrate-saved"
+                  <select value="" onChange={e => { const b = saved.find(x => x.input === e.target.value); if (b) { setDestInput(b.input); if (isScriptType(b.scriptType)) setDestType(b.scriptType); } }} data-testid="migrate-saved"
                     className="h-9 rounded-md bg-surface-inset border border-card-border px-2 text-foreground cursor-pointer">
                     <option value="">-</option>
                     {saved.map(b => <option key={b.input} value={b.input}>{b.label ?? short(b.input)}</option>)}
+                  </select>
+                </label>
+              )}
+              {askType && (
+                <label className="flex flex-wrap items-center gap-2 text-[13px] text-foreground">
+                  {t("wallet.migrate.destType", { defaultValue: "Address type of the destination wallet" })}
+                  <select value={destType} onChange={e => setDestType(e.target.value as ScriptType)} data-testid="migrate-dest-type"
+                    className="h-9 rounded-md bg-surface-inset border border-card-border px-2 text-foreground cursor-pointer">
+                    {SCRIPT_TYPES.map(st => <option key={st} value={st}>{st}</option>)}
                   </select>
                 </label>
               )}

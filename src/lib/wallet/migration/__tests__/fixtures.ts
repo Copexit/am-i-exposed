@@ -9,5 +9,5 @@ export const DEST_TPUB = new HDKey({ versions: { public: 0x043587cf, private: 0x
 export const DEST = walletKey(DEST_TPUB, "p2wpkh");
 
 export function plan(rows: MigrationRow[], extra: Partial<MigrationPlan> = {}): MigrationPlan {
-  return { v: 1, sourceId: "src", network: "signet", destInput: DEST_TPUB, windowDays: 30, createdTip: 1000, endHeight: 1000 + 30 * 144, mode: "app", nextIndex: 0, rows, ...extra };
+  return { v: 1, sourceId: "src", network: "signet", destInput: DEST_TPUB, destScriptType: "p2wpkh", windowDays: 30, createdTip: 1000, endHeight: 1000 + 30 * 144, mode: "app", nextIndex: 0, rows, ...extra };
 }
