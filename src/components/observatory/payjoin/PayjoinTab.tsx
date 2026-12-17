@@ -4,7 +4,7 @@ import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { ExternalLink } from "lucide-react";
 import { usePayjoinMetrics } from "@/hooks/usePayjoinMetrics";
-import { sessionCeiling, WEEK_MS, type PayjoinOperatorWeek } from "@/lib/observatory/payjoin-client";
+import { headlineWeekEnd, sessionCeiling, WEEK_MS, type PayjoinOperatorWeek } from "@/lib/observatory/payjoin-client";
 import { KNOWN_COORDINATORS, coordinatorFgVar } from "@/lib/observatory/coordinator-palette";
 import { fmtCount } from "@/lib/observatory/obs-format";
 import { Section } from "@/components/observatory/ObsSections";
@@ -73,18 +73,18 @@ export function PayjoinTab({ onUpdated }: { onUpdated?: (at: number | null) => v
 
   // Each panel degrades on its own: the headline and table need panel 9, the bars panel 7, the requests chart panel 5.
   const { entries, ceiling } = sessionCeiling(data.latest ?? []);
-  const end = data.weeks?.at(-1)?.end ?? null;
+  const end = headlineWeekEnd(data.weeks, data.latest);
   const headline = t("observatory.payjoin.headline", { defaultValue: "At most about {{n}} Payjoin v2 sessions got a reply last week, across all networks", n: mark("n") });
 
   return (
     <div className="space-y-8">
       {!data.latest ? unavailable : (
       <section data-testid="payjoin-headline" aria-labelledby="payjoin-headline-title" className="space-y-2">
-        {end !== null && (
-          <p className="eyebrow">
-            {t("observatory.payjoin.weekRange", { defaultValue: "{{from}} to {{to}}", from: date.format(end - WEEK_MS), to: date.format(end) })}
-          </p>
-        )}
+        <p className="eyebrow">
+          {end !== null
+            ? t("observatory.payjoin.weekRange", { defaultValue: "{{from}} to {{to}}", from: date.format(end - WEEK_MS), to: date.format(end) })
+            : t("observatory.payjoin.latestReport", { defaultValue: "Latest weekly report" })}
+        </p>
         <h2 id="payjoin-headline-title" className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground text-balance max-w-3xl">
           {rich(headline, { n: <strong className="num font-semibold text-bitcoin">{fmt(ceiling)}</strong> })}
         </h2>

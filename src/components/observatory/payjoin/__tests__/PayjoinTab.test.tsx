@@ -39,6 +39,15 @@ describe("PayjoinTab", () => {
     expect(h.textContent).not.toMatch(/%/);
   });
 
+  it("labels the headline 'Latest weekly report' without dates when panel 7's last bar does not match panel 9", () => {
+    hook.value = polled({ ...metrics, weeks: metrics.weeks!.slice(0, -1) });
+    render(<PayjoinTab />);
+    const h = screen.getByTestId("payjoin-headline");
+    expect(h.textContent).toContain("Latest weekly report");
+    expect(h.textContent).not.toMatch(/Dec \d+, 2026/);
+    expect(h.textContent).toContain("4,262");
+  });
+
   it("caveats are always shown, also when the data is unavailable", () => {
     render(<PayjoinTab />);
     const box = screen.getByTestId("payjoin-caveats");

@@ -4804,5 +4804,6 @@
   "observatory.payjoin.requests.title": "Abgeschlossene Anfragen pro Woche",
   "observatory.payjoin.requests.lead": "HTTP-Anfragen, die die meldenden Mailrooms abgeschlossen haben, alle Betreiber zusammen.",
   "observatory.payjoin.stance": "Payjoin-Transaktionen sollen wie gewöhnliche Zahlungen aussehen; am-i.exposed versucht nie, sie on-chain zu erkennen.",
-  "observatory.payjoin.unavailable": "Payjoin-Daten sind gerade nicht verfügbar."
+  "observatory.payjoin.unavailable": "Payjoin-Daten sind gerade nicht verfügbar.",
+  "observatory.payjoin.latestReport": "Letzter Wochenbericht"
 }

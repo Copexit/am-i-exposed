@@ -5,7 +5,7 @@ import panel9 from "./fixtures/payjoin/panel-9.json";
 
 const cacheSpy = vi.hoisted(() => vi.fn());
 vi.mock("../cache", () => ({ withObservatoryCache: (k: string, fn: () => Promise<unknown>, ttl: number) => { cacheSpy(k, ttl); return fn(); } }));
-import { getPayjoinLatest, getPayjoinMetrics, parseLatestWeek, parseWeeklySeries, sessionCeiling, weekTotals } from "../payjoin-client";
+import { getPayjoinLatest, getPayjoinMetrics, headlineWeekEnd, parseLatestWeek, parseWeeklySeries, sessionCeiling, weekTotals } from "../payjoin-client";
 
 const fetchMock = vi.fn();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -37,6 +37,16 @@ describe("payjoin client: weekly series (panels 5 and 7)", () => {
   it("the last bar agrees with the latest-week table", () => {
     const last = weekTotals(parseWeeklySeries(panel7)).at(-1)!;
     expect(last.total).toBe(sessionCeiling(parseLatestWeek(panel9)).entries);
+  });
+
+  it("the headline week is panel 7's last date only when that bar matches panel 9", () => {
+    const weeks = parseWeeklySeries(panel7);
+    const latest = parseLatestWeek(panel9);
+    expect(headlineWeekEnd(weeks, latest)).toBe(DEC_17);
+    // A report that landed after the last sample: panel 9 is ahead, so no dates
+    expect(headlineWeekEnd(weeks.slice(0, -1), latest)).toBeNull();
+    expect(headlineWeekEnd(null, latest)).toBeNull();
+    expect(headlineWeekEnd(weeks, null)).toBeNull();
   });
 
   it("weekTotals sums every operator per week", () => {

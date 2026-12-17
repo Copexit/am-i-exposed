@@ -89,6 +89,18 @@ export function sessionCeiling(rows: PayjoinOperatorWeek[]): { entries: number; 
   return { entries, ceiling: Math.floor(entries / 2) };
 }
 
+/**
+ * The end date of the week the headline (panel 9) describes. Panel 9 carries no week, only the query
+ * time, so the last bar of panel 7 names it, but only when that bar's total equals panel 9's: an
+ * operator report that landed after the last sample would otherwise sit under the previous week's dates.
+ * Null: label it "latest weekly report" without dates.
+ */
+export function headlineWeekEnd(weeks: PayjoinWeek[] | null, latest: PayjoinOperatorWeek[] | null): number | null {
+  const last = weeks?.at(-1);
+  if (!last || !latest) return null;
+  return weekTotals([last])[0]!.total === sessionCeiling(latest).entries ? last.end : null;
+}
+
 /** The registry path of a panel: the token lives in the registry only, so a rotated token is one edit there. */
 function panelPath(id: number): string {
   const route = getService(SERVICE)?.routes.find((r) => r.path.endsWith(`/panels/${id}/query`));

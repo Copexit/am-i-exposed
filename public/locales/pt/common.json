@@ -4810,5 +4810,6 @@
   "observatory.payjoin.requests.title": "Requisições concluídas por semana",
   "observatory.payjoin.requests.lead": "Requisições HTTP concluídas pelos mailrooms que reportam, todos os operadores juntos.",
   "observatory.payjoin.stance": "As transações Payjoin são feitas para parecer pagamentos comuns; o am-i.exposed nunca tenta detectá-las on-chain.",
-  "observatory.payjoin.unavailable": "Os dados do Payjoin estão indisponíveis no momento."
+  "observatory.payjoin.unavailable": "Os dados do Payjoin estão indisponíveis no momento.",
+  "observatory.payjoin.latestReport": "Último relatório semanal"
 }
