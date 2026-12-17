@@ -69,4 +69,4 @@ Local dev server runs at `http://localhost:8787`. Set `ALLOWED_ORIGIN = "*"` in 
 
 ## Self-hosted alternative
 
-On Umbrel / StartOS the app does **not** hit this worker. Instead it uses the local `umbrel/tor-proxy/` sidecar, which serves the legacy paths plus the same registry-driven `/svc/<id>/<path>` route (identical validation, no cache, every response `no-store`) and forwards through Tor SOCKS5h to each service's onion address when the registry lists one, otherwise its clearnet base. The worker only serves the public GitHub Pages deployment.
+On Umbrel / StartOS the app does **not** hit this worker. Instead it uses the local `umbrel/tor-proxy/` sidecar, which serves its Chainalysis path plus the same registry-driven `/svc/<id>/<path>` route (identical validation, no cache, every response `no-store`) and forwards through Tor SOCKS5h to each service's onion address when the registry lists one, otherwise its clearnet base. The worker only serves the public GitHub Pages deployment.

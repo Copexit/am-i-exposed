@@ -7,6 +7,16 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ## [Unreleased]
 
+### Added
+
+- **Payjoin tab in the Observatory.** Weekly Payjoin v2 usage from the Payjoin Dev Kit public dashboard: "At most about N Payjoin v2 sessions got a reply last week, across all networks" (half of the mailbox entries the reporting mailrooms stored), the raw entries count, weekly stacked bars by operator since October 2026, the latest week per operator (mailbox entries, requests completed and started, tunnels shed) and requests completed per week. A "What these numbers mean" box is always shown: the counts are voluntary relay reports, an upper bound, not transactions seen on chain, and Payjoin v1 is not counted. am-i.exposed still never tries to detect Payjoins on chain. Fetched through the am-i.exposed relay (or Tor on a self-hosted node); the request carries nothing about the visitor.
+- **Observatory overview.** `/observatory/` is now an overview with one card per tab: what it covers, its source, one live number (WabiSabi coordinators online and 24 h volume, Whirlpool pool liquidity, the Payjoin session ceiling) and a link into the tab. Old links to the hub with a WabiSabi state (`#period=7`, `#view=table`) open the WabiSabi tab.
+
+### Changed
+
+- "CoinJoin Observatory" is now the **Privacy Observatory** (titles, footer, page section). The tab strip scrolls sideways on phones. The footer links to the Observatory and to each of its tabs (Whirlpool was missing).
+- The relay worker drops its old `/whirlpool/*` and `/liquisabi/api` routes; everything goes through `/svc/`.
+
 ## [0.47.0] - 2026-12-13
 
 ### Added
