@@ -64,6 +64,23 @@ export async function getJson<T>(
   return (await response.json()) as T;
 }
 
+export async function postJson<T>(
+  url: string,
+  body: unknown,
+  opts: JsonOptions = {},
+): Promise<T> {
+  const response = await rawFetch(
+    url,
+    {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    opts,
+  );
+  return (await response.json()) as T;
+}
+
 interface JsonRpcResponse<T> {
   jsonrpc: "2.0";
   id: number | string;

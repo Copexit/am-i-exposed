@@ -6,7 +6,7 @@ export interface Polled<T> { data: T | null; error: Error | null; loading: boole
 
 const visible = () => typeof document === "undefined" || document.visibilityState === "visible";
 
-/** Fetches on mount/key change, then every intervalMs while the tab is visible. Keeps last data on error. */
+/** Fetches on mount/key change, then every intervalMs while the tab is visible (0: once). Keeps last data on error. */
 export function usePolled<T>(key: string | null, fetcher: (signal: AbortSignal) => Promise<T>, intervalMs: number): Polled<T> {
   const [state, setState] = useState<{ key: string | null; data: T | null; error: Error | null; loading: boolean; updatedAt: number | null }>(
     { key, data: null, error: null, loading: key !== null, updatedAt: null },
@@ -39,11 +39,11 @@ export function usePolled<T>(key: string | null, fetcher: (signal: AbortSignal) 
       );
     };
     const tick = () => { if (!inFlight) run(); };
-    const start = () => { if (timer === undefined) timer = setInterval(tick, intervalMs); };
+    const start = () => { if (timer === undefined && intervalMs > 0) timer = setInterval(tick, intervalMs); };
     const stop = () => { clearInterval(timer); timer = undefined; };
     const onVis = () => {
       if (!visible()) return stop();
-      if (Date.now() - last >= intervalMs) tick();
+      if (intervalMs > 0 && Date.now() - last >= intervalMs) tick();
       start();
     };
 
