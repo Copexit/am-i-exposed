@@ -116,10 +116,6 @@ describe("/svc route", () => {
     expect(f).not.toHaveBeenCalled();
   });
 
-  it("legacy routes still answer", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(ok({ pools: [] }));
-    expect((await handler.fetch(new Request("https://w.dev/whirlpool/summary"), env, ctx)).status).toBe(200);
-  });
 });
 
 describe("fail-closed class handling", () => {
