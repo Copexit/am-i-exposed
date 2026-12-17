@@ -55,7 +55,7 @@ import { WaveSigning } from "../WaveSigning";
 import { useMigrationPlan } from "@/hooks/useMigrationBroadcaster";
 import { loadMigration, saveMigration } from "@/lib/wallet/migration/store";
 
-afterEach(() => { cleanup(); localStorage.clear(); saved.length = 0; broadcastTx.mockClear(); });
+afterEach(() => { blocked = new Set(); cleanup(); localStorage.clear(); saved.length = 0; broadcastTx.mockClear(); });
 
 const TIP = 250_000;
 const start = (mode: "app" | "pool" = "app") => makePlan(F.map((f, i) => ({
@@ -64,9 +64,10 @@ const start = (mode: "app" | "pool" = "app") => makePlan(F.map((f, i) => ({
 })), { sourceId: "src", mode });
 
 /** WaveSigning on the stored plan, as the dialog renders it */
+let blocked = new Set<string>();
 function Harness() {
   const p = useMigrationPlan("src");
-  return p && <WaveSigning plan={p} sourceKey={SOURCE} sourceQuery={DESC} dest={DEST} tip={TIP} onDone={() => {}} />;
+  return p && <WaveSigning plan={p} blocked={blocked} sourceKey={SOURCE} sourceQuery={DESC} dest={DEST} tip={TIP} onDone={() => {}} />;
 }
 
 async function buildWave(mode: "app" | "pool" = "app") {
@@ -136,5 +137,18 @@ describe("WaveSigning", () => {
     load([{ name: "a.txn", text: await sign(saved[0]!.blob) }]);
     expect((await screen.findByTestId("migrate-row-error")).textContent).toMatch(/non-final/);
     expect(out.plan.rows.map(r => r.status).sort()).toEqual(["planned", "signed"]);
+  });
+
+  it("a row whose coin was frozen or put in a Payjoin since planning is dropped, not built", async () => {
+    blocked = new Set([`${F[0]!.id}:0`]);
+    saveMigration(start());
+    render(<Harness />);
+    const build = screen.getByTestId("migrate-build") as HTMLButtonElement;
+    await waitFor(() => expect(build.disabled).toBe(false));
+    fireEvent.click(build);
+    fireEvent.click(await screen.findByTestId("migrate-download-all"));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const p = loadMigration("src")!;
+    expect(p.rows[0]).toMatchObject({ status: "dead", error: "blocked" });
   });
 });

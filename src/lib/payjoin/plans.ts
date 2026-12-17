@@ -15,6 +15,7 @@ import type { WalletAddressInfo } from "@/lib/analysis/wallet-audit";
 import * as btc from "@scure/btc-signer";
 import { bytesToHex, hexToBytes } from "@/lib/bitcoin/hex";
 import { btcNetwork } from "@/lib/wallet/psbt-builder";
+import { migrationLockedOutpoints } from "@/lib/wallet/migration/store";
 
 export interface PayjoinFit { sameType: boolean; oneInput: boolean; hasChange: boolean; fitsSize: boolean; roundAmount: boolean; score: number }
 
@@ -43,11 +44,15 @@ export function recipientScriptType(address: string): ScriptType {
   return t === "p2tr" || t === "p2pkh" ? t : t === "p2sh" ? "p2sh-p2wpkh" : "p2wpkh";
 }
 
-/** Outpoints kept out of new payments by open send sessions and the coins receive sessions reserved. */
-export function lockedOutpoints(sessions: readonly { lock: PayjoinLock }[], receives: readonly { lock: ReceiveLock }[] = []): Set<string> {
+/**
+ * Outpoints kept out of new payments by open send sessions, the coins receive sessions reserved
+ * and (`others`, by default) the coins of signed migration rows (src/lib/wallet/migration/store.ts).
+ */
+export function lockedOutpoints(sessions: readonly { lock: PayjoinLock }[], receives: readonly { lock: ReceiveLock }[] = [], others: Iterable<string> = migrationLockedOutpoints()): Set<string> {
   return new Set([
     ...sessions.filter((s) => coinsLocked(s.lock)).flatMap((s) => s.lock.outpoints),
     ...receives.filter((r) => coinsLockedReceive(r.lock)).map((r) => r.lock.reservedOutpoint!),
+    ...others,
   ]);
 }
 

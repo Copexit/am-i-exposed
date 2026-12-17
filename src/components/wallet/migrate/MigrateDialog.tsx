@@ -38,6 +38,7 @@ const DEST_ERR_EN = {
   same: "This is the wallet being migrated.",
   type: "Choose the destination's address type.",
 } as const;
+const SKIP_EN = { unconfirmed: "not confirmed yet", dust: "too small for its fee", frozen: "frozen", locked: "in a Payjoin payment" } as const;
 const SCRIPT_TYPES: readonly ScriptType[] = ["p2wpkh", "p2tr", "p2sh-p2wpkh", "p2pkh"];
 const isScriptType = (s: unknown): s is ScriptType => SCRIPT_TYPES.includes(s as ScriptType);
 
@@ -94,6 +95,8 @@ export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sour
   const poolAvailable = IS_NATIVE && !IS_MOBILE_APP && isElectrumUrl(base);
   const mode = plan?.mode ?? (pool && poolAvailable ? "pool" : "app");
   const gate = mode === "app" && !isLocalApi(base) && !nativeProxy();
+  /** Coins frozen or in a Payjoin payment now: their rows are dropped when a wave is built */
+  const blocked = useMemo(() => new Set(coins.filter(c => c.frozen || c.locked).map(c => `${c.txid}:${c.vout}`)), [coins]);
   const planDest = useMemo(() => (plan ? destinationKey(plan.destInput, plan.network, plan.destScriptType) : null), [plan]);
 
   async function makePlan() {
@@ -230,7 +233,7 @@ export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sour
               </div>
             </section>
           ) : signing && tip !== null && planDest && typeof planDest !== "string" ? (
-            <WaveSigning plan={plan} sourceKey={sourceKey} sourceQuery={sourceQuery} dest={planDest} tip={tip} onDone={() => setSigning(false)} />
+            <WaveSigning plan={plan} blocked={blocked} sourceKey={sourceKey} sourceQuery={sourceQuery} dest={planDest} tip={tip} onDone={() => setSigning(false)} />
           ) : (
             <PlanView plan={plan} tip={tip} dateAt={dateAt} sats={sats} poolLost={plan.mode === "pool" && !poolAvailable} onEnd={() => void end()} onSignWave={() => setSigning(true)} />
           )}
@@ -312,9 +315,7 @@ function PlanView({ plan, tip, dateAt, sats, poolLost, onEnd, onSignWave }: { pl
             {plan.skipped.map(s => (
               <li key={`${s.coin.txid}:${s.coin.vout}`}>
                 <span className="font-mono">{short(`${s.coin.txid}:${s.coin.vout}`)}</span> <span className="num">{fmtN(s.coin.value)} {sats}</span>:{" "}
-                {s.reason === "unconfirmed"
-                  ? t("wallet.migrate.skipUnconfirmed", { defaultValue: "not confirmed yet" })
-                  : t("wallet.migrate.skipDust", { defaultValue: "too small for its fee" })}
+                {t(`wallet.migrate.skip.${s.reason}`, { defaultValue: SKIP_EN[s.reason] })}
               </li>
             ))}
           </ul>

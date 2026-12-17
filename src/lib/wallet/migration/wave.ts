@@ -77,11 +77,11 @@ export function assignWave(plan: MigrationPlan, tip: number, firstIndex: number,
 }
 
 /** A row whose coin was spent elsewhere: dropped for good, its destination index free again. */
-export function markDead(plan: MigrationPlan, id: string): MigrationPlan {
+export function markDead(plan: MigrationPlan, id: string, error?: string): MigrationPlan {
   const row = plan.rows.find(r => r.id === id);
   if (!row) return plan;
   const free = row.destIndex === undefined ? plan.freeIndexes ?? [] : [...(plan.freeIndexes ?? []), row.destIndex];
-  return { ...plan, freeIndexes: free, rows: plan.rows.map(r => (r.id === id ? { id: r.id, coins: r.coins, height: r.height, status: "dead" } : r)) };
+  return { ...plan, freeIndexes: free, rows: plan.rows.map(r => (r.id === id ? { id: r.id, coins: r.coins, height: r.height, status: "dead", ...(error ? { error } : {}) } : r)) };
 }
 
 /** The first signed row whose height is reached and whose grace has not passed. */

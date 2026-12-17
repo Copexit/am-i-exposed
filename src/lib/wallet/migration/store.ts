@@ -82,6 +82,15 @@ export function commitMigration(start: MigrationPlan, out: MigrationPlan): Migra
   return merged && saveMigration(merged);
 }
 
+/** Coins of signed or sent migration rows (every plan): kept out of Send and Payjoin like a Payjoin's coins. */
+export function migrationLockedOutpoints(): Set<string> {
+  const out = new Set<string>();
+  for (const p of Object.values(readAll())) {
+    for (const r of p?.rows ?? []) if (r.status === "signed" || r.status === "sent") for (const c of r.coins) out.add(`${c.txid}:${c.vout}`);
+  }
+  return out;
+}
+
 export function endMigration(sourceId: string): void {
   const { [sourceId]: _gone, ...rest } = readAll();
   writeAll(rest);

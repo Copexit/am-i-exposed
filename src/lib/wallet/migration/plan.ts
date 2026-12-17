@@ -8,7 +8,13 @@ import { INPUT_VB, scriptType } from "@/lib/analysis/coin-selection";
 import { cryptoRandom, dustLimit } from "@/lib/wallet/psbt-builder";
 
 export type RowStatus = "planned" | "signed" | "sent" | "confirmed" | "missed" | "dead";
-export interface MigrationCoin { txid: string; vout: number; value: number; address: string; chain: 0 | 1; index: number; confirmed: boolean }
+export interface MigrationCoin {
+  txid: string; vout: number; value: number; address: string; chain: 0 | 1; index: number; confirmed: boolean;
+  /** Frozen by a label (spendable: false): never moved */
+  frozen?: boolean;
+  /** In a Payjoin payment (send or receive session): never moved */
+  locked?: boolean;
+}
 export interface MigrationRow {
   /** First coin's "txid:vout" */
   id: string;
@@ -25,7 +31,7 @@ export interface MigrationRow {
   /** Last broadcast problem: "dropped" (no longer seen after being sent), "unknown" (no answer) or the backend's message */
   error?: string;
 }
-export interface Skipped { coin: MigrationCoin; reason: "unconfirmed" | "dust" }
+export interface Skipped { coin: MigrationCoin; reason: "unconfirmed" | "dust" | "frozen" | "locked" }
 
 type Random = (n: number) => number;
 
@@ -145,12 +151,13 @@ function shuffle<T>(list: T[], random: Random): T[] {
   return a;
 }
 
-/** Rows for every confirmed coin worth moving, heights spread over the window. */
+/** Rows for every confirmed, unfrozen coin not in a Payjoin and worth moving, heights spread over the window. */
 export function planMigration(p: { coins: MigrationCoin[]; tip: number; windowDays: number; topRate: number; sampleDest: string; random?: Random }): { rows: MigrationRow[]; skipped: Skipped[] } {
   const random = p.random ?? cryptoRandom;
-  const skipped: Skipped[] = p.coins.filter(c => !c.confirmed).map(coin => ({ coin, reason: "unconfirmed" }));
+  const reason = (c: MigrationCoin): Skipped["reason"] | null => (c.locked ? "locked" : c.frozen ? "frozen" : !c.confirmed ? "unconfirmed" : null);
+  const skipped: Skipped[] = p.coins.flatMap(coin => { const r = reason(coin); return r ? [{ coin, reason: r }] : []; });
   const groups: MigrationCoin[][] = [];
-  for (const g of groupCoins(p.coins.filter(c => c.confirmed))) {
+  for (const g of groupCoins(p.coins.filter(c => reason(c) === null))) {
     if (coinsTotal(g) - feeFor(p.topRate, rowVsize(g, p.sampleDest)) < dustLimit(p.sampleDest)) skipped.push(...g.map(coin => ({ coin, reason: "dust" as const })));
     else groups.push(g);
   }

@@ -23,6 +23,7 @@ import { SignStep, type Built } from "../sign/SignStep";
 /** A row's last broadcast problem, for display */
 export function rowErrorText(error: string, t: ReturnType<typeof useTranslation>["t"]): string {
   if (error === "dropped") return t("wallet.migrate.errDropped", { defaultValue: "No longer seen on the network after it was sent. It is sent again while its height allows, else rescheduled." });
+  if (error === "blocked") return t("wallet.migrate.errBlocked", { defaultValue: "Dropped: the coin was frozen or put in a Payjoin payment." });
   if (error === "unknown") return t("wallet.migrate.errUnknown", { defaultValue: "The backend gave no answer. Copy the raw transaction to send it another way." });
   return t("wallet.migrate.errRejected", { message: error, defaultValue: "Not accepted: {{message}}" });
 }
@@ -34,8 +35,11 @@ const BTN = "inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-h
  * (no change, nLockTime = the row's height), signed one by one or as a batch of files.
  * Signed copies are kept only when matchSigned finds them identical to a row's draft.
  */
-export function WaveSigning({ plan, sourceKey, sourceQuery, dest, tip, onDone }: {
-  plan: MigrationPlan; sourceKey: WalletKey; sourceQuery: string; dest: WalletKey; tip: number; onDone: () => void;
+export function WaveSigning({ plan, blocked = new Set(), sourceKey, sourceQuery, dest, tip, onDone }: {
+  plan: MigrationPlan;
+  /** Outpoints frozen or in a Payjoin payment now: their rows are dropped, never signed */
+  blocked?: ReadonlySet<string>;
+  sourceKey: WalletKey; sourceQuery: string; dest: WalletKey; tip: number; onDone: () => void;
 }) {
   const { t } = useTranslation();
   const { network, config } = useNetwork();
@@ -70,7 +74,9 @@ export function WaveSigning({ plan, sourceKey, sourceQuery, dest, tip, onDone }:
         const a = await fresh.getAddress(changeAddress(dest, i));
         if (a.chain_stats.tx_count + a.mempool_stats.tx_count === 0) free.push(i);
       }
-      let p = assignWave(start, height, first, { lo: fees.hourFee, hi: fees.halfHourFee }, dest, undefined, free);
+      let p = start;
+      for (const r of start.rows) if (r.status === "planned" && r.coins.some(c => blocked.has(`${c.txid}:${c.vout}`))) p = markDead(p, r.id, "blocked");
+      p = assignWave(p, height, first, { lo: fees.hourFee, hi: fees.halfHourFee }, dest, undefined, free);
       const drafts = new Map<string, Built>();
       const errors = new Map<string, string>();
       for (const r of waveRows(p, height).filter(x => x.destIndex !== undefined && x.fee !== undefined)) {

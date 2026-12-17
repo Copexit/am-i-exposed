@@ -46,6 +46,15 @@ describe("planMigration", () => {
   });
 });
 
+describe("planMigration exclusions", () => {
+  it("coins in a Payjoin payment and frozen coins are left out with their reason", () => {
+    const locked = { ...coin(1, 0, "tb1qa"), locked: true }, frozen = { ...coin(2, 0, "tb1qb"), frozen: true }, ok = coin(3, 0, "tb1qc");
+    const { rows, skipped } = planMigration({ coins: [locked, frozen, ok], tip: 1000, windowDays: 7, topRate: 2, sampleDest: DEST, random: seeded() });
+    expect(skipped).toEqual([{ coin: locked, reason: "locked" }, { coin: frozen, reason: "frozen" }]);
+    expect(rows.map(r => r.id)).toEqual([`${txid(3)}:0`]);
+  });
+});
+
 describe("spaceSiblings", () => {
   const rowsOf = (txids: number[], heights: number[]): MigrationRow[] =>
     txids.map((t, i) => ({ id: `${i}`, coins: [coin(t, i, `addr${i}`)], height: heights[i]!, status: "planned" }));

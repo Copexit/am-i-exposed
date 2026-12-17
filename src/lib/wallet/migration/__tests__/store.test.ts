@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach } from "vitest";
 import { SECURE_LOCAL_KEYS } from "@/lib/platform";
-import { MIGRATION_KEY, commitMigration, endMigration, loadMigration, rebase, saveMigration, subscribeMigration } from "../store";
+import { lockedOutpoints } from "@/lib/payjoin/plans";
+import { MIGRATION_KEY, migrationLockedOutpoints, commitMigration, endMigration, loadMigration, rebase, saveMigration, subscribeMigration } from "../store";
 import { assignWave } from "../wave";
 import { DEST, plan } from "./fixtures";
 
@@ -96,5 +97,15 @@ describe("rebase and free indexes", () => {
     const merged = rebase(start, out, latest)!;
     expect(merged.rows[0]!.destIndex).toBe(4);
     expect(merged.freeIndexes).toEqual([]);
+  });
+});
+
+describe("migration locks", () => {
+  it("coins of signed and sent rows are locked for Send and Payjoin, planned ones are not", () => {
+    saveMigration(plan([{ ...rows[0]!, status: "signed" }, rows[1]!]));
+    saveMigration({ ...plan([{ ...rows[1]!, status: "sent" }]), sourceId: "other" });
+    expect([...migrationLockedOutpoints()]).toEqual([`${txid(1)}:0`, `${txid(2)}:0`]);
+    expect(lockedOutpoints([], []).has(`${txid(1)}:0`)).toBe(true);
+    expect(lockedOutpoints([], [], []).size).toBe(0);
   });
 });
