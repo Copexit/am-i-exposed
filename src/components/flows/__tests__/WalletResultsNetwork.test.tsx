@@ -20,7 +20,7 @@ vi.mock("@/components/wallet/payjoin/receive/ReceivePayjoin", () => ({ ReceivePa
 const pjs = vi.hoisted(() => ({ receives: [] as unknown[], registered: [] as [string, (n: string) => Promise<unknown>][] }));
 vi.mock("@/hooks/usePayjoinSessions", async (orig) => ({
   ...(await orig<typeof import("@/hooks/usePayjoinSessions")>()),
-  usePayjoinSessions: () => ({ receives: pjs.receives }),
+  usePayjoinSessions: () => ({ sessions: [], receives: pjs.receives }),
   registerReceiveWallet: (id: string, f: (n: string) => Promise<unknown>) => { pjs.registered.push([id, f]); return () => {}; },
 }));
 

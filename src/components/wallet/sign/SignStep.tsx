@@ -80,7 +80,7 @@ export function SignWithin({ left }: { left: number }) {
   );
 }
 
-export function SignStep({ built, amount, network, onExported, onSigned, check: customCheck, deviceLines, payjoin, deadline, onDeadline }: {
+export function SignStep({ built, amount, network, onExported, onSigned, check: customCheck, deviceLines, payjoin, deadline, onDeadline, continueLabel }: {
   built: Built;
   amount: number;
   network: BitcoinNetwork;
@@ -96,6 +96,8 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
   deadline?: number;
   /** Called once when the deadline is reached */
   onDeadline?: () => void;
+  /** Replaces "Analyze and broadcast" on the button that hands the signed copy back */
+  continueLabel?: string;
 }) {
   const { t } = useTranslation();
   const left = useCountdown(deadline);
@@ -240,7 +242,7 @@ export function SignStep({ built, amount, network, onExported, onSigned, check: 
             <div role="status" data-testid="psbt-match" className="rounded-lg border border-severity-good/40 bg-severity-good/10 px-4 py-3 space-y-3">
               <p className="flex gap-2 text-foreground"><Check size={16} className="shrink-0 mt-0.5 text-severity-good" aria-hidden="true" />{t("wallet.psbt.matches", { defaultValue: "Signed, and identical to the transaction reviewed here: same coins, outputs and fee." })}</p>
               <button ref={continueRef} type="button" data-testid="psbt-continue" onClick={() => onSigned(checked.payload)} className="h-11 px-5 rounded-lg bg-bitcoin/90 hover:bg-bitcoin text-black font-semibold cursor-pointer">
-                {t("wallet.psbt.continue", { defaultValue: "Analyze and broadcast" })}
+                {continueLabel ?? t("wallet.psbt.continue", { defaultValue: "Analyze and broadcast" })}
               </button>
             </div>
           )}
