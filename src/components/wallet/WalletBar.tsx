@@ -29,7 +29,7 @@ const action = "inline-flex items-center justify-center min-h-[44px] px-3 rounde
  * Phones: three sticky rows (name + grade, balance + backend, actions), the sync area below them;
  * wider screens: one line with the sync area in it. Publishes its height as --wallet-bar-h.
  */
-export function WalletBar({ name, scriptType, locked, balance, grade, saved, saveError, onFullRescan, onForget, bookmark, onSend, onCoins, onLabels, onReceive }: {
+export function WalletBar({ name, scriptType, locked, balance, grade, saved, saveError, onFullRescan, onForget, bookmark, onSend, onMigrate, onCoins, onLabels, onReceive }: {
   /** The bookmark's label; null: "Wallet" + script type */
   name: string | null;
   /** null while a locked bookmark's vault is locked */
@@ -49,12 +49,15 @@ export function WalletBar({ name, scriptType, locked, balance, grade, saved, sav
   onLabels?: () => void;
   /** Single-sig wallets only: the Receive screen */
   onReceive?: () => void;
+  /** Single-sig wallets with coins: the Migrate dialog */
+  onMigrate?: () => void;
 }) {
   const { t } = useTranslation();
   const [connectionOpen, setConnectionOpen] = useState(false);
   const actions = [
     { key: "receive", label: t("wallet.receive.open", { defaultValue: "Receive" }), onClick: onReceive, testId: "receive-open" },
     { key: "send", label: t("wallet.bar.send", { defaultValue: "Send" }), onClick: onSend },
+    { key: "migrate", label: t("wallet.migrate.open", { defaultValue: "Migrate" }), onClick: onMigrate, testId: "migrate-open" },
     { key: "coins", label: t("wallet.bar.coins", { defaultValue: "Coins" }), onClick: onCoins },
     { key: "labels", label: t("wallet.bar.labels", { defaultValue: "Labels" }), onClick: onLabels },
   ];

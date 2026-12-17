@@ -5,7 +5,7 @@
  * minutes the tip is read, rows whose coin was spent elsewhere die, rows past their
  * grace are rescheduled, sent rows confirm, and at most one due row is broadcast.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useNetwork } from "@/context/NetworkContext";
 import { createApiClient } from "@/lib/api/client";
 import { broadcastTx, getTxStatus, type BroadcastOutcome } from "@/lib/api/broadcast";
@@ -13,6 +13,7 @@ import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import { cryptoRandom } from "@/lib/wallet/psbt-builder";
 import type { MigrationRow } from "@/lib/wallet/migration/plan";
 import { dueRow, markMissed, setStatus, type MigrationPlan } from "@/lib/wallet/migration/wave";
+import { loadMigration, subscribeMigration } from "@/lib/wallet/migration/store";
 
 export const TICK_MS = 4 * 60_000;
 export const TICK_JITTER_MS = 2 * 60_000;
@@ -120,4 +121,9 @@ export function useMigrationBroadcaster(plan: MigrationPlan | null, onChange: (p
     void run();
     return () => { live = false; clearTimeout(timer); };
   }, [active, sourceId, config.mempoolBaseUrl]);
+}
+
+/** The stored plan of a source wallet (null: none), updated on every save. */
+export function useMigrationPlan(sourceId: string | null): MigrationPlan | null {
+  return useSyncExternalStore(subscribeMigration, () => (sourceId ? loadMigration(sourceId) : null), () => null);
 }

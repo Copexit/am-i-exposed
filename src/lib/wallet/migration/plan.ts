@@ -125,14 +125,20 @@ export function planMigration(p: { coins: MigrationCoin[]; tip: number; windowDa
   return { rows: spaceSiblings(rows), skipped };
 }
 
+/** The fee band at least 1 sat/vB wide around its center, never under 1 sat/vB. */
+export function widenBand(band: { lo: number; hi: number }): { lo: number; hi: number } {
+  let { lo, hi } = band;
+  if (hi - lo < 1) { const c = (lo + hi) / 2; lo = c - 0.5; hi = c + 0.5; }
+  if (lo < 1) { hi += 1 - lo; lo = 1; }
+  return { lo, hi };
+}
+
 /**
  * n distinct fee rates with two decimals, none an integer, inside the band (widened to
  * at least 1 sat/vB around its center, never under 1 sat/vB, grown when n does not fit).
  */
 export function feeRates(n: number, band: { lo: number; hi: number }, random: Random = cryptoRandom): number[] {
-  let lo = band.lo, hi = band.hi;
-  if (hi - lo < 1) { const c = (lo + hi) / 2; lo = c - 0.5; hi = c + 0.5; }
-  if (lo < 1) { hi += 1 - lo; lo = 1; }
+  const { lo, hi } = widenBand(band);
   const from = Math.ceil(lo * 100);
   let to = Math.floor(hi * 100);
   const fits = () => to - from + 1 - (Math.floor(to / 100) - Math.ceil(from / 100) + 1);
