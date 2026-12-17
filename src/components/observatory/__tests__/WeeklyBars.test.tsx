@@ -2,9 +2,9 @@
 import { describe, it, expect } from "vitest";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { WeeklyBarsSvg } from "../WeeklyBars";
+import { WeeklyBarsSvg, type WeeklyBarsWeek } from "../WeeklyBars";
 
-const weeks = [
+const weeks: WeeklyBarsWeek[] = [
   { end: Date.UTC(2026, 11, 10), byOperator: { "a.example": 30, "b.example": 10 } },
   { end: Date.UTC(2026, 11, 17), byOperator: { "a.example": 10, "c.example": 0 } },
 ];
