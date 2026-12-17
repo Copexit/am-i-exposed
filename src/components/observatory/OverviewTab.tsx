@@ -27,8 +27,15 @@ function Card({ id, title, body, source, live, polled }: { id: ObservatoryTab; t
         <p data-testid="overview-number" className="num text-3xl leading-none tracking-tight text-foreground">{live.value}</p>
         <p className="text-xs text-muted">{live.label}{live.extra ? ` · ${live.extra}` : ""}</p>
       </div>
-    ) : polled.error && !polled.loading ? (
-      <p className="text-xs text-faint">{t("observatory.overview.unavailable", { defaultValue: "Live number unavailable right now." })}</p>
+    ) : (polled.error || polled.data !== null) && !polled.loading ? (
+      <p className="flex flex-wrap items-center gap-x-3 text-xs text-faint">
+        {t("observatory.overview.unavailable", { defaultValue: "Live number unavailable right now." })}
+        {polled.error && (
+          <button type="button" onClick={polled.refresh} className="min-h-10 cursor-pointer text-bitcoin hover:underline underline-offset-4">
+            {t("observatory.errors.retry", { defaultValue: "Try again" })}
+          </button>
+        )}
+      </p>
     ) : (
       <div aria-hidden="true" className="h-10 w-32 rounded bg-surface-2 motion-safe:animate-pulse" />
     );
@@ -72,7 +79,8 @@ export function OverviewTab() {
     value: `${fmtBtc(whirlpoolTotalUnspent(summary.data), locale)} BTC`,
     label: t("observatory.overview.whirlpool.liquidity", { defaultValue: "in the pools, unspent" }),
   } : null;
-  const pj: Live | null = payjoin.data ? {
+  // An empty report (no operator answered) is not "0 sessions".
+  const pj: Live | null = payjoin.data?.length ? {
     value: fmtCount(sessionCeiling(payjoin.data).ceiling, locale),
     label: t("observatory.overview.payjoin.ceiling", { defaultValue: "Payjoin v2 sessions at most, last week" }),
   } : null;

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import statusEnv from "@/lib/observatory/__tests__/fixtures/wabisator/coordinators-status.json";
 import summaryFixture from "@/lib/observatory/__tests__/fixtures/whirlpool-summary.json";
 import panel9 from "@/lib/observatory/__tests__/fixtures/payjoin/panel-9.json";
@@ -69,6 +69,22 @@ describe("Observatory overview hub", () => {
     expect(within(card("payjoin")).queryByTestId("overview-number")).toBeNull();
     expect(within(card("payjoin")).getByRole("link").getAttribute("href")).toMatch(/^\/observatory\/payjoin\/?$/);
     await waitFor(() => expect(within(card("whirlpool")).getByTestId("overview-number").textContent).toBe("76.40 BTC"));
+  });
+
+  it("an unavailable card retries its source on demand", async () => {
+    clients.payjoin.mockRejectedValueOnce(new Error("down"));
+    render(<ObservatoryHub />);
+    const retry = await within(card("payjoin")).findByRole("button", { name: "Try again" });
+    fireEvent.click(retry);
+    await waitFor(() => expect(within(card("payjoin")).getByTestId("overview-number").textContent).toBe("4,262"));
+    expect(clients.payjoin).toHaveBeenCalledTimes(2);
+  });
+
+  it("an empty Payjoin report shows no number rather than 0", async () => {
+    clients.payjoin.mockResolvedValue([]);
+    render(<ObservatoryHub />);
+    await waitFor(() => expect(card("payjoin").textContent).toContain("unavailable"));
+    expect(within(card("payjoin")).queryByTestId("overview-number")).toBeNull();
   });
 
   it("off mainnet the hub shows the mainnet-only notice and fetches nothing", () => {
