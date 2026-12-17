@@ -7,7 +7,9 @@ export const ROUTE_SOURCES = {
   "/guide/spending/": "src/app/guide/spending src/components/guide/LabelingSection.tsx",
   "/observatory/wabisabi/": "src/app/observatory/wabisabi src/components/observatory/wabisabi",
   "/observatory/whirlpool/": "src/app/observatory/whirlpool src/components/observatory/whirlpool",
+  "/observatory/payjoin/": "src/app/observatory/payjoin src/components/observatory/payjoin",
   "/observatory/p2p/": "src/app/observatory/p2p src/components/observatory/p2p",
+  "/observatory/": "src/app/observatory/page.tsx src/app/observatory/layout.tsx src/components/observatory/OverviewTab.tsx",
 };
 
 const today = () => new Date().toISOString().split("T")[0];

@@ -8,11 +8,12 @@ import { metadata as guideHub } from "@/app/guide/layout";
 import { metadata as wabisabi } from "@/app/observatory/wabisabi/layout";
 import { metadata as whirlpool } from "@/app/observatory/whirlpool/layout";
 import { metadata as p2p } from "@/app/observatory/p2p/layout";
+import { metadata as payjoin } from "@/app/observatory/payjoin/layout";
 import { metadata as labeling } from "@/app/guide/labeling/layout";
 import { metadata as spending } from "@/app/guide/spending/layout";
 
-const LAYOUTS: Record<SeoRouteKey, Metadata> = { wabisabi, whirlpool, p2p, labeling, spending };
-const ALL: Metadata[] = [observatoryHub, guideHub, ...Object.values(LAYOUTS)];
+const LAYOUTS: Record<SeoRouteKey, Metadata> = { observatory: observatoryHub, wabisabi, whirlpool, payjoin, p2p, labeling, spending };
+const ALL: Metadata[] = [guideHub, ...Object.values(LAYOUTS)];
 const keys = Object.keys(SEO_ROUTES) as SeoRouteKey[];
 
 describe("SEO routes", () => {
@@ -57,6 +58,16 @@ describe("SEO routes", () => {
     // Exact equality depends on checkout depth (shallow CI clones date everything to one commit): check the shape only
     expect(article.dateModified).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(xml).toMatch(new RegExp(`<loc>${ORIGIN}/guide/labeling/</loc>\\s*<lastmod>\\d{4}-\\d{2}-\\d{2}</lastmod>`));
+  });
+
+  it("the hub has its own canonical and Home > Privacy Observatory breadcrumbs; Payjoin sits under it", () => {
+    expect(observatoryHub.alternates?.canonical).toBe(`${ORIGIN}/observatory/`);
+    expect(observatoryHub.title).not.toBe(wabisabi.title);
+    const hub = routeJsonLd("observatory") as { "@graph": [{ itemListElement: { name: string; item: string }[] }] };
+    expect(hub["@graph"][0].itemListElement.map((i) => i.name)).toEqual(["Home", "Privacy Observatory"]);
+    const pj = routeJsonLd("payjoin") as { "@graph": [{ itemListElement: { item: string }[] }] };
+    expect(pj["@graph"][0].itemListElement.map((i) => i.item)).toEqual([`${ORIGIN}/`, `${ORIGIN}/observatory/`, `${ORIGIN}/observatory/payjoin/`]);
+    expect(JSON.stringify(SEO_ROUTES)).not.toMatch(/CoinJoin Observatory/);
   });
 
   it("the sitemap lists every route with a lastmod", () => {
