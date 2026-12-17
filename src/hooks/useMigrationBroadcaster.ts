@@ -94,6 +94,8 @@ export function useMigrationBroadcaster(plan: MigrationPlan | null, onChange: (p
   useEffect(() => { planRef.current = plan; onChangeRef.current = onChange; configRef.current = config; });
   const active = isActive(plan);
   const sourceId = plan?.sourceId;
+  // Read only while a plan runs: the backend change restarts the timer
+  const base = active ? config.mempoolBaseUrl : null;
 
   useEffect(() => {
     if (!active) return;
@@ -120,7 +122,7 @@ export function useMigrationBroadcaster(plan: MigrationPlan | null, onChange: (p
     };
     void run();
     return () => { live = false; clearTimeout(timer); };
-  }, [active, sourceId, config.mempoolBaseUrl]);
+  }, [active, sourceId, base]);
 }
 
 /** The stored plan of a source wallet (null: none), updated on every save. */

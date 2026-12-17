@@ -7,6 +7,10 @@ Releases before 0.44.0 are listed only as tags: https://github.com/Copexit/am-i-
 
 ## [Unreleased]
 
+### Added
+
+- **Migrate to another wallet (Experimental).** A single-sig wallet can move every coin to another wallet of the user without tying the moves together: one transaction per coin (coins on one address go together), no change, to the destination's change addresses, each at its own random height over 7 to 90 days (nLockTime = that height) with its own fee. Transactions are signed in waves (per row or as a batch of PSBT files) and broadcast in-app when their height comes, or held by a Broadcast Pool (desktop, Electrum backend). The plan warns when the backend can see the whole batch, and BIP329 labels record each coin's origin for the destination wallet.
+
 ## [0.47.0] - 2026-12-13
 
 ### Added

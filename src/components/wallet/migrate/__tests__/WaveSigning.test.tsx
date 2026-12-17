@@ -61,15 +61,17 @@ const start = (mode: "app" | "pool" = "app") => makePlan(F.map((f, i) => ({
   height: TIP + 100 + i * 200, status: "planned" as const,
 })), { sourceId: "src", mode });
 
-function Harness({ initial, out }: { initial: MigrationPlan; out: { plan: MigrationPlan } }) {
+/** The plan as WaveSigning last handed it back */
+let latest: MigrationPlan;
+function Harness({ initial }: { initial: MigrationPlan }) {
   const [p, setP] = useState(initial);
-  out.plan = p;
-  return <WaveSigning plan={p} sourceKey={SOURCE} sourceQuery={DESC} dest={DEST} tip={TIP} onPlan={(n) => { out.plan = n; setP(n); }} onDone={() => {}} />;
+  return <WaveSigning plan={p} sourceKey={SOURCE} sourceQuery={DESC} dest={DEST} tip={TIP} onPlan={(n) => { latest = n; setP(n); }} onDone={() => {}} />;
 }
 
 async function buildWave(mode: "app" | "pool" = "app") {
-  const out = { plan: start(mode) };
-  render(<Harness initial={out.plan} out={out} />);
+  latest = start(mode);
+  const out = { get plan() { return latest; } };
+  render(<Harness initial={latest} />);
   const build = screen.getByTestId("migrate-build") as HTMLButtonElement;
   await waitFor(() => expect(build.disabled).toBe(false));
   fireEvent.click(build);
