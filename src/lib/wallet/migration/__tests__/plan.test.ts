@@ -99,3 +99,21 @@ describe("feeFor", () => {
     expect(feeFor(1.1, 100)).toBe(110);
   });
 });
+
+describe("planMigration at scale", () => {
+  it("500 coins (50 transactions of 10 outputs) in well under a second, siblings spaced", () => {
+    const coins = Array.from({ length: 500 }, (_, i) => coin(Math.floor(i / 10) + 1, i % 10, `tb1qaddr${i}`));
+    const t0 = performance.now();
+    const { rows } = planMigration({ coins, tip: 1000, windowDays: 30, topRate: 2, sampleDest: DEST, random: seeded(7) });
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(rows).toHaveLength(500);
+    const ordered = [...rows].sort((a, b) => a.height - b.height);
+    const last = new Map<string, { at: number; height: number }>();
+    ordered.forEach((r, at) => {
+      const t = r.coins[0]!.txid;
+      const prev = last.get(t);
+      if (prev) { expect(at - prev.at).toBeGreaterThan(1); expect(r.height - prev.height).toBeGreaterThanOrEqual(144); }
+      last.set(t, { at, height: r.height });
+    });
+  });
+});

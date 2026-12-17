@@ -59,46 +59,71 @@ export function drawHeights(n: number, from: number, to: number, random: Random 
   return h;
 }
 
-/** Shortfall of the sibling rule over every sibling pair: 0 when it holds. */
-function siblingCost(rows: readonly MigrationRow[], minGap: number): number {
-  const order = rows.map((r, i) => i).sort((a, b) => rows[a]!.height - rows[b]!.height);
-  const rank = new Map(order.map((i, k) => [i, k]));
-  const byTx = new Map<string, number[]>();
-  rows.forEach((r, i) => { for (const t of new Set(r.coins.map(c => c.txid))) byTx.set(t, [...(byTx.get(t) ?? []), i]); });
-  let cost = 0;
-  for (const idx of byTx.values()) {
-    for (let a = 0; a < idx.length; a++) for (let b = a + 1; b < idx.length; b++) {
-      const i = idx[a]!, j = idx[b]!;
-      if (Math.abs(rank.get(i)! - rank.get(j)!) <= 1) cost += minGap;
-      cost += Math.max(0, minGap - Math.abs(rows[i]!.height - rows[j]!.height));
+/** Rows tied by a creating transaction, directly or through another row (union-find over txids). */
+function siblingGroups(rows: readonly MigrationRow[]): number[][] {
+  const parent = rows.map((_, i) => i);
+  const find = (i: number): number => { while (parent[i] !== i) { parent[i] = parent[parent[i]!]!; i = parent[i]!; } return i; };
+  const firstByTx = new Map<string, number>();
+  rows.forEach((r, i) => {
+    for (const c of r.coins) {
+      const j = firstByTx.get(c.txid);
+      if (j === undefined) firstByTx.set(c.txid, i);
+      else parent[find(i)] = find(j);
     }
-  }
-  return cost;
+  });
+  const groups = new Map<number, number[]>();
+  rows.forEach((_, i) => { const root = find(i); groups.set(root, [...(groups.get(root) ?? []), i]); });
+  return [...groups.values()];
+}
+
+/** First index in a sorted list whose value is >= x */
+function lowerBound(list: readonly number[], x: number): number {
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid]! < x) lo = mid + 1; else hi = mid; }
+  return lo;
 }
 
 /**
- * Coins born in one transaction are not broadcast next to each other: greedy height swaps
- * until no swap lowers the shortfall. With nothing to swap with (only siblings) the heights stay.
+ * Coins born in one transaction are not broadcast next to each other: the heights are kept
+ * and handed out again, sibling groups first (largest first), each member at a free height
+ * at least minGap from its placed siblings and never in the next slot, spread over the window
+ * from a random offset; when nothing fits, the free height farthest from its siblings.
+ * The other rows take the remaining heights in their (shuffled) order. O(n^2 log n) at worst.
  */
-export function spaceSiblings(rows: MigrationRow[], minGap = SIBLING_GAP): MigrationRow[] {
-  const out = rows.map(r => ({ ...r }));
-  let cost = siblingCost(out, minGap);
-  // ponytail: O(n^2) swap search per step, fine for wallet-sized plans (hundreds of coins)
-  for (let step = 0; cost > 0 && step < out.length * 4; step++) {
-    let best: [number, number] | null = null;
-    let bestCost = cost;
-    for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
-      [out[i]!.height, out[j]!.height] = [out[j]!.height, out[i]!.height];
-      const c = siblingCost(out, minGap);
-      if (c < bestCost) { bestCost = c; best = [i, j]; }
-      [out[i]!.height, out[j]!.height] = [out[j]!.height, out[i]!.height];
-    }
-    if (!best) break;
-    const [i, j] = best;
-    [out[i]!.height, out[j]!.height] = [out[j]!.height, out[i]!.height];
-    cost = bestCost;
+export function spaceSiblings(rows: MigrationRow[], minGap = SIBLING_GAP, random: Random = cryptoRandom): MigrationRow[] {
+  const n = rows.length;
+  const heights = rows.map(r => r.height).sort((a, b) => a - b);
+  const slotOf = new Array<number>(n).fill(-1);
+  const free = new Array<boolean>(n).fill(true);
+  const groups = siblingGroups(rows).filter(g => g.length > 1).sort((a, b) => b.length - a.length);
+  for (const g of groups) {
+    const placed: number[] = [];
+    const offset = random(1000) / 1000;
+    g.forEach((row, i) => {
+      const target = Math.min(n - 1, Math.floor(((i + offset) * n) / g.length));
+      let best = -1, bestOk = false, bestRoom = -Infinity, bestDist = Infinity;
+      for (let s = 0; s < n; s++) {
+        if (!free[s]) continue;
+        const at = lowerBound(placed, s);
+        const prev = placed[at - 1], next = placed[at];
+        let room = Infinity;
+        if (prev !== undefined) room = Math.min(room, s - prev <= 1 ? -1 : heights[s]! - heights[prev]!);
+        if (next !== undefined) room = Math.min(room, next - s <= 1 ? -1 : heights[next]! - heights[s]!);
+        const ok = room >= minGap;
+        const dist = Math.abs(s - target);
+        const better = ok !== bestOk ? ok : ok ? dist < bestDist : room !== bestRoom ? room > bestRoom : dist < bestDist;
+        if (best < 0 || better) { best = s; bestOk = ok; bestRoom = room; bestDist = dist; }
+      }
+      slotOf[row] = best;
+      free[best] = false;
+      placed.splice(lowerBound(placed, best), 0, best);
+    });
   }
-  return out;
+  let next = 0;
+  return rows.map((r, i) => {
+    if (slotOf[i]! < 0) { while (!free[next]) next++; slotOf[i] = next; free[next] = false; }
+    return { ...r, height: heights[slotOf[i]!]! };
+  });
 }
 
 function shuffle<T>(list: T[], random: Random): T[] {
@@ -122,7 +147,7 @@ export function planMigration(p: { coins: MigrationCoin[]; tip: number; windowDa
   const heights = drawHeights(groups.length, p.tip, p.tip + p.windowDays * BLOCKS_PER_DAY, random);
   // Shuffled before the heights are handed out: the broadcast order says nothing about the wallet's order
   const rows = shuffle(groups, random).map((coins, i): MigrationRow => ({ id: `${coins[0]!.txid}:${coins[0]!.vout}`, coins, height: heights[i]!, status: "planned" }));
-  return { rows: spaceSiblings(rows), skipped };
+  return { rows: spaceSiblings(rows, SIBLING_GAP, random), skipped };
 }
 
 /** The fee band at least 1 sat/vB wide around its center, never under 1 sat/vB. */
