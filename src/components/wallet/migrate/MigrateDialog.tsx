@@ -169,6 +169,12 @@ export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sour
             {t("wallet.migrate.intro", { defaultValue: "Every coin moves in its own transaction to the destination wallet's change addresses, at random heights over the window, each with its own fee. Coins on one address move together. Try a dry run on testnet4 or signet first." })}
           </p>
 
+          {!(plan && !plan.rows.some(r => r.status === "planned" || r.status === "signed" || r.status === "sent")) && (
+            <p role="note" data-testid="migrate-no-spend" className="flex gap-2 rounded-lg border border-severity-medium/40 bg-severity-medium/10 px-4 py-3 text-foreground">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5 text-severity-medium" aria-hidden="true" />
+              {t("wallet.migrate.noSpend", { defaultValue: "Do not spend from the destination wallet until the migration ends. Its next change addresses are reserved for the migrated coins, and its own change would land on one of them." })}
+            </p>
+          )}
           {gate && (
             <p role="note" data-testid="migrate-gate" className="flex gap-2 rounded-lg border border-severity-medium/40 bg-severity-medium/10 px-4 py-3 text-foreground">
               <AlertTriangle size={15} className="shrink-0 mt-0.5 text-severity-medium" aria-hidden="true" />
@@ -232,6 +238,10 @@ export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sour
                 </button>
               </div>
             </section>
+          ) : plan.network !== network ? (
+            <p role="alert" data-testid="migrate-other-network" className="text-severity-medium">
+              {t("wallet.migrate.otherNetwork", { network: plan.network, defaultValue: "This plan is for {{network}}. Switch to that network to continue it." })}
+            </p>
           ) : signing && tip !== null && planDest && typeof planDest !== "string" ? (
             <WaveSigning plan={plan} blocked={blocked} sourceKey={sourceKey} sourceQuery={sourceQuery} dest={planDest} tip={tip} onDone={() => setSigning(false)} />
           ) : (
@@ -261,6 +271,9 @@ function PlanView({ plan, tip, dateAt, sats, poolLost, onEnd, onSignWave }: { pl
   return (
     <section className="space-y-5" data-testid="migrate-plan">
       {done && <p role="status" data-testid="migrate-done" className="text-severity-good font-medium">{t("wallet.migrate.done", { defaultValue: "Migration complete. Download the labels, then end the plan." })}</p>}
+      {done && (plan.skipped?.length ?? 0) > 0 && (
+        <p data-testid="migrate-done-left" className="text-severity-medium text-[13px]">{t("wallet.migrate.doneLeft", { n: plan.skipped!.length, defaultValue: "{{n}} coins were left out of this plan and are still in this wallet." })}</p>
+      )}
 
       {assigned.length > 0 && (
         <div className="rounded-lg bg-surface-inset px-4 py-3 text-[13px] space-y-1" data-testid="migrate-dest-check">

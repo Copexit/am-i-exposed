@@ -110,4 +110,16 @@ describe("MigrateDialog", () => {
     expect(confirm).toHaveBeenCalled();
     expect(await screen.findByTestId("migrate-dest")).toBeTruthy();
   });
+
+  it("warns not to spend from the destination while the migration runs", () => {
+    open();
+    expect(screen.getByTestId("migrate-no-spend").textContent).toMatch(/Do not spend from the destination wallet/);
+  });
+
+  it("a plan of another network is read-only", () => {
+    saveMigration(plan([{ id: "a:0", coins: [coin(1)], height: 251_000, status: "planned" }], { sourceId: walletId(SOURCE), network: "testnet4" }));
+    open();
+    expect(screen.getByTestId("migrate-other-network").textContent).toMatch(/testnet4/);
+    expect(screen.queryByTestId("migrate-sign-wave")).toBeNull();
+  });
 });
