@@ -31,6 +31,8 @@ export interface MigrationPlan {
   mode: "app" | "pool";
   /** Next destination change index to hand out */
   nextIndex: number;
+  /** Indexes of dead rows, handed out again before nextIndex (no gap beyond the gap limit) */
+  freeIndexes?: number[];
   rows: MigrationRow[];
   /** Coins left out when the plan was made */
   skipped?: Skipped[];
@@ -45,26 +47,41 @@ export function waveRows(plan: MigrationPlan, tip: number): MigrationRow[] {
 }
 
 /**
- * The wave's rows without a destination yet take indexes from `firstIndex` in height order,
- * each with its own fee rate. A row that would be dust at its rate gets nothing (next wave).
+ * The wave's rows without a fee get one (each its own rate). Rows without a destination take
+ * the `free` indexes first (abandoned by dead rows, checked unused on chain by the caller),
+ * then indexes from `firstIndex`, in height order. A row that would be dust at its rate gets
+ * nothing new (next wave). Rescheduled rows keep their index: only one of their versions can confirm.
  */
-export function assignWave(plan: MigrationPlan, tip: number, firstIndex: number, band: { lo: number; hi: number }, dest: WalletKey, random: Random = cryptoRandom): MigrationPlan {
-  const fresh = waveRows(plan, tip).filter(r => r.destIndex === undefined);
-  const rates = feeRates(fresh.length, band, random);
+export function assignWave(plan: MigrationPlan, tip: number, firstIndex: number, band: { lo: number; hi: number }, dest: WalletKey, random: Random = cryptoRandom, free: readonly number[] = []): MigrationPlan {
+  const pending = waveRows(plan, tip).filter(r => r.fee === undefined);
+  const rates = feeRates(pending.length, band, random);
+  const pool = [...free].sort((x, y) => x - y);
   const patch = new Map<string, Partial<MigrationRow>>();
   let index = firstIndex;
-  fresh.forEach((r, i) => {
-    const destAddress = changeAddress(dest, index);
+  pending.forEach((r, i) => {
+    const reused = r.destIndex === undefined ? pool[0] : undefined;
+    const destIndex = r.destIndex ?? reused ?? index;
+    const destAddress = r.destAddress ?? changeAddress(dest, destIndex);
     const fee = feeFor(rates[i]!, rowVsize(r.coins, destAddress));
     if (coinsTotal(r.coins) - fee < dustLimit(destAddress)) return;
-    patch.set(r.id, { destIndex: index, destAddress, fee });
-    index++;
+    patch.set(r.id, { destIndex, destAddress, fee });
+    if (reused !== undefined) pool.shift();
+    else if (r.destIndex === undefined) index++;
   });
   return {
     ...plan,
     nextIndex: Math.max(plan.nextIndex, index),
+    freeIndexes: pool,
     rows: plan.rows.map(r => (patch.has(r.id) ? { ...r, ...patch.get(r.id) } : r)),
   };
+}
+
+/** A row whose coin was spent elsewhere: dropped for good, its destination index free again. */
+export function markDead(plan: MigrationPlan, id: string): MigrationPlan {
+  const row = plan.rows.find(r => r.id === id);
+  if (!row) return plan;
+  const free = row.destIndex === undefined ? plan.freeIndexes ?? [] : [...(plan.freeIndexes ?? []), row.destIndex];
+  return { ...plan, freeIndexes: free, rows: plan.rows.map(r => (r.id === id ? { id: r.id, coins: r.coins, height: r.height, status: "dead" } : r)) };
 }
 
 /** The first signed row whose height is reached and whose grace has not passed. */
@@ -74,7 +91,8 @@ export function dueRow(plan: MigrationPlan, tip: number): MigrationRow | null {
 
 /**
  * Rows not sent by height + GRACE_BLOCKS: never broadcast late (the locktime would look stale).
- * Back to planned at a new random height, signature, fee and destination dropped.
+ * Back to planned at a new random height, signature and fee dropped. The destination index
+ * stays with the row: the old and new versions spend the same coin, so at most one confirms.
  */
 export function markMissed(plan: MigrationPlan, tip: number, random: Random = cryptoRandom): MigrationPlan {
   const missed = plan.rows.filter(r => (r.status === "planned" || r.status === "signed") && tip > r.height + GRACE_BLOCKS);
@@ -89,7 +107,7 @@ export function markMissed(plan: MigrationPlan, tip: number, random: Random = cr
     rows: plan.rows.map(r => {
       const height = ids.get(r.id);
       if (height === undefined) return r;
-      return { id: r.id, coins: r.coins, height, status: "planned" };
+      return { id: r.id, coins: r.coins, height, status: "planned", ...(r.destIndex === undefined ? {} : { destIndex: r.destIndex, destAddress: r.destAddress }) };
     }),
   };
 }

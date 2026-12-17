@@ -86,3 +86,15 @@ describe("revisions (stale tabs)", () => {
     off();
   });
 });
+
+describe("rebase and free indexes", () => {
+  it("an index taken by a merged row is never left in the free list", () => {
+    const start = { ...plan(rows), rev: 3, freeIndexes: [4] };
+    const out = { ...start, freeIndexes: [], rows: [{ ...start.rows[0]!, destIndex: 4, destAddress: "a", fee: 200 }, start.rows[1]!] };
+    // Meanwhile row 2 was changed elsewhere (rev 4), the stored list still has 4
+    const latest = { ...start, rev: 4, rows: [start.rows[0]!, { ...start.rows[1]!, status: "signed" as const }] };
+    const merged = rebase(start, out, latest)!;
+    expect(merged.rows[0]!.destIndex).toBe(4);
+    expect(merged.freeIndexes).toEqual([]);
+  });
+});

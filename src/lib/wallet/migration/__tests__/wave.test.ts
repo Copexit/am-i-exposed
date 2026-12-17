@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { changeAddress } from "@/lib/wallet/psbt-builder";
 import type { MigrationCoin, MigrationRow } from "../plan";
-import { assignWave, dueRow, markMissed, migrationLabels, setStatus, totals, waveRows } from "../wave";
+import { assignWave, dueRow, markDead, markMissed, migrationLabels, setStatus, totals, waveRows } from "../wave";
 import { DEST, plan } from "./fixtures";
 import { seeded } from "./seeded";
 
@@ -52,7 +52,7 @@ describe("dueRow", () => {
 });
 
 describe("markMissed", () => {
-  it("a row past its grace goes back to planned at a later height, without index, fee or signature", () => {
+  it("a row past its grace goes back to planned at a later height, without fee or signature, keeping its index", () => {
     const p = plan([
       row(1, 1500, { status: "signed", signedHex: "00", txid: "ab", fee: 300, destIndex: 3, destAddress: "x" }),
       row(2, 1400, { status: "sent", signedHex: "11", txid: "cd" }),
@@ -62,8 +62,8 @@ describe("markMissed", () => {
     expect(r.status).toBe("planned");
     expect(r.signedHex).toBeUndefined();
     expect(r.fee).toBeUndefined();
-    expect(r.destIndex).toBeUndefined();
-    expect(r.destAddress).toBeUndefined();
+    expect(r.destIndex).toBe(3);
+    expect(r.destAddress).toBe("x");
     expect(r.height).toBeGreaterThan(1507);
     expect(r.height).toBeLessThanOrEqual(out.endHeight);
     expect(out.rows[1]).toEqual(p.rows[1]);
@@ -103,5 +103,28 @@ describe("totals, setStatus and labels", () => {
       { type: "output", ref: "t1:0", label: `migrated from ${txid(1)}:0` },
       { type: "output", ref: "t2:0", label: `migrated from ${txid(2)}:0, ${txid(9)}:3` },
     ]);
+  });
+});
+
+describe("abandoned indexes (gap limit)", () => {
+  it("a dead row frees its index; the next wave hands free indexes out first", () => {
+    let p = plan([row(1, 1500, { status: "signed", signedHex: "00", destIndex: 4, destAddress: "x", fee: 300 }), row(2, 1600), row(3, 1700)], { nextIndex: 5 });
+    p = markDead(p, `${txid(1)}:0`);
+    expect(p.rows[0]).toMatchObject({ status: "dead" });
+    expect(p.rows[0]!.signedHex).toBeUndefined();
+    expect(p.rows[0]!.destIndex).toBeUndefined();
+    expect(p.freeIndexes).toEqual([4]);
+    const out = assignWave(p, 1000, 5, { lo: 2, hi: 3 }, DEST, seeded(), p.freeIndexes);
+    expect(out.rows.slice(1).map(r => r.destIndex)).toEqual([4, 5]);
+    expect(out.freeIndexes).toEqual([]);
+    expect(out.nextIndex).toBe(6);
+  });
+
+  it("a rescheduled row gets a new fee on its kept index", () => {
+    const p = plan([row(1, 1500, { destIndex: 2, destAddress: changeAddress(DEST, 2) })], { nextIndex: 3 });
+    const out = assignWave(p, 1000, 3, { lo: 2, hi: 3 }, DEST, seeded());
+    expect(out.rows[0]).toMatchObject({ destIndex: 2 });
+    expect(out.rows[0]!.fee).toBeGreaterThan(0);
+    expect(out.nextIndex).toBe(3);
   });
 });

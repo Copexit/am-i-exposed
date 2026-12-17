@@ -63,7 +63,9 @@ describe("tick", () => {
 
   it("rejected for missing inputs: dead", async () => {
     const out = await tick(plan([row(1, 1500)]), deps(1500, { outcome: { kind: "rejected", code: -25, message: "x", reason: "inputs-missing-or-spent" } }), seeded());
-    expect(out.rows[0]).toMatchObject({ status: "dead", signedHex: undefined });
+    expect(out.rows[0]!.status).toBe("dead");
+    expect(out.rows[0]!.signedHex).toBeUndefined();
+    expect(out.freeIndexes).toEqual([1]);
   });
 
   it("other failures: unchanged, retried next tick", async () => {

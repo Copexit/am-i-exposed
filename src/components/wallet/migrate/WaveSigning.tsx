@@ -11,10 +11,10 @@ import { saveBlob } from "@/lib/download";
 import { fmtN } from "@/lib/format";
 import { readInputFile } from "@/lib/input/file";
 import { parseLocalTx } from "@/lib/input/local-tx";
-import { buildPsbt, freshCoins, matchSigned, StaleCoinsError, type WalletKey } from "@/lib/wallet/psbt-builder";
+import { buildPsbt, changeAddress, freshCoins, matchSigned, StaleCoinsError, type WalletKey } from "@/lib/wallet/psbt-builder";
 import { nextUnusedChange } from "@/lib/wallet/migration/destination";
 import { coinsTotal, seededRandom, type MigrationRow } from "@/lib/wallet/migration/plan";
-import { assignWave, setStatus, waveRows, type MigrationPlan } from "@/lib/wallet/migration/wave";
+import { assignWave, markDead, setStatus, waveRows, type MigrationPlan } from "@/lib/wallet/migration/wave";
 import { commitMigration, loadMigration } from "@/lib/wallet/migration/store";
 import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import { buildErrorText, KeyOriginFields, useKeyOrigin } from "../sign/build";
@@ -57,7 +57,13 @@ export function WaveSigning({ plan, sourceKey, sourceQuery, dest, tip, onDone }:
         nextUnusedChange(fresh, dest, start.nextIndex), fresh.getRecommendedFees(), fetchTipHeight(config.mempoolBaseUrl, AbortSignal.timeout(30_000)),
       ]);
       const height = now ?? tip;
-      let p = assignWave(start, height, first, { lo: fees.hourFee, hi: fees.halfHourFee }, dest);
+      // Indexes of dead rows, reused first, unless something was paid there meanwhile
+      const free: number[] = [];
+      for (const i of start.freeIndexes ?? []) {
+        const a = await fresh.getAddress(changeAddress(dest, i));
+        if (a.chain_stats.tx_count + a.mempool_stats.tx_count === 0) free.push(i);
+      }
+      let p = assignWave(start, height, first, { lo: fees.hourFee, hi: fees.halfHourFee }, dest, undefined, free);
       const drafts = new Map<string, Built>();
       const errors = new Map<string, string>();
       for (const r of waveRows(p, height).filter(x => x.destIndex !== undefined && x.fee !== undefined)) {
@@ -72,7 +78,7 @@ export function WaveSigning({ plan, sourceKey, sourceQuery, dest, tip, onDone }:
           drafts.set(r.id, { psbt, draft, changeIndex: null, changeAddr: null });
         } catch (e) {
           // Spent since the plan was made: dropped, never signed
-          if (e instanceof StaleCoinsError) p = setStatus(p, r.id, { status: "dead" });
+          if (e instanceof StaleCoinsError) p = markDead(p, r.id);
           else errors.set(r.id, buildErrorText(e, t));
         }
       }

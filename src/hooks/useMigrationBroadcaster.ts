@@ -11,7 +11,7 @@ import { createApiClient } from "@/lib/api/client";
 import { broadcastTx, getTxStatus, type BroadcastOutcome } from "@/lib/api/broadcast";
 import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import { cryptoRandom } from "@/lib/wallet/psbt-builder";
-import { dueRow, markMissed, setStatus, type MigrationPlan } from "@/lib/wallet/migration/wave";
+import { dueRow, markDead, markMissed, setStatus, type MigrationPlan } from "@/lib/wallet/migration/wave";
 import { commitMigration, loadMigration, subscribeMigration } from "@/lib/wallet/migration/store";
 
 export const TICK_MS = 4 * 60_000;
@@ -24,8 +24,6 @@ export interface TickDeps {
   txStatus(txid: string): Promise<TxStatus>;
   broadcast(hex: string, txid: string): Promise<BroadcastOutcome>;
 }
-
-const DROP_SIGNATURE = { signedHex: undefined } as const;
 
 /** One step of the plan; the same object when nothing changed. */
 export async function tick(plan: MigrationPlan, deps: TickDeps, random: (n: number) => number = cryptoRandom): Promise<MigrationPlan> {
@@ -45,7 +43,7 @@ export async function tick(plan: MigrationPlan, deps: TickDeps, random: (n: numb
     // Spent by this row's own transaction (sent by hand from a copy): not dead
     const own = r.txid ? await deps.txStatus(r.txid) : "not-found";
     if (own === "error") continue;
-    p = setStatus(p, r.id, own === "confirmed" ? { status: "confirmed" } : own === "mempool" ? { status: "sent" } : { status: "dead", ...DROP_SIGNATURE });
+    p = own === "confirmed" ? setStatus(p, r.id, { status: "confirmed" }) : own === "mempool" ? setStatus(p, r.id, { status: "sent" }) : markDead(p, r.id);
   }
 
   p = markMissed(p, tip, random);
@@ -59,7 +57,7 @@ export async function tick(plan: MigrationPlan, deps: TickDeps, random: (n: numb
     if (due) {
       const out = await deps.broadcast(due.signedHex!, due.txid!);
       if (out.kind === "sent" || out.kind === "already-confirmed") p = setStatus(p, due.id, { status: "sent" });
-      else if (out.kind === "rejected" && out.reason === "inputs-missing-or-spent") p = setStatus(p, due.id, { status: "dead", ...DROP_SIGNATURE });
+      else if (out.kind === "rejected" && out.reason === "inputs-missing-or-spent") p = markDead(p, due.id);
     }
   }
   return p;

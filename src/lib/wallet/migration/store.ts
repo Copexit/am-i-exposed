@@ -63,11 +63,16 @@ export function rebase(start: MigrationPlan, out: MigrationPlan, latest: Migrati
   if (revOf(latest) === revOf(start)) return out;
   const before = new Map(start.rows.map(r => [r.id, r]));
   const after = new Map(out.rows.map(r => [r.id, r]));
+  const rows = latest.rows.map(r => (same(r, before.get(r.id)) ? after.get(r.id) ?? r : r));
+  // Free indexes from both sides, never one a live row holds (one address, one coin)
+  const held = new Set(rows.filter(r => r.status !== "dead" && r.destIndex !== undefined).map(r => r.destIndex!));
+  const freeIndexes = [...new Set([...(latest.freeIndexes ?? []), ...(out.freeIndexes ?? [])])].filter(i => !held.has(i));
   return {
     ...latest,
     nextIndex: Math.max(latest.nextIndex, out.nextIndex),
     endHeight: Math.max(latest.endHeight, out.endHeight),
-    rows: latest.rows.map(r => (same(r, before.get(r.id)) ? after.get(r.id) ?? r : r)),
+    freeIndexes,
+    rows,
   };
 }
 
