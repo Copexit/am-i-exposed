@@ -25,7 +25,7 @@ const CARD = "rounded-xl border border-hairline bg-surface-1 shadow-(--shadow-ca
 export function PayjoinTab({ onUpdated }: { onUpdated?: (at: number | null) => void }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language || "en";
-  const { data, error, loading, updatedAt } = usePayjoinMetrics();
+  const { data, error, loading, updatedAt, refresh } = usePayjoinMetrics();
   useEffect(() => { onUpdated?.(updatedAt); }, [onUpdated, updatedAt]);
 
   const date = useMemo(() => new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }), [locale]);
@@ -55,11 +55,14 @@ export function PayjoinTab({ onUpdated }: { onUpdated?: (at: number | null) => v
     </aside>
   );
 
+  const unavailableText = t("observatory.payjoin.unavailable", { defaultValue: "Payjoin data is unavailable right now." });
+  const unavailable = <ObservatoryErrorState source="payjoin" message={unavailableText} onRetry={refresh} />;
+
   if (!data) {
     return (
       <div className="space-y-8">
         {error && !loading ? (
-          <ObservatoryErrorState source="payjoin" message={t("observatory.payjoin.unavailable", { defaultValue: "Payjoin data is unavailable right now." })} />
+          unavailable
         ) : (
           <div aria-hidden="true" className="space-y-4"><div className={`h-28 ${BONE}`} /><div className={`h-60 ${BONE}`} /></div>
         )}
@@ -68,12 +71,14 @@ export function PayjoinTab({ onUpdated }: { onUpdated?: (at: number | null) => v
     );
   }
 
-  const { entries, ceiling } = sessionCeiling(data.latest);
-  const end = data.weeks.at(-1)?.end ?? null;
+  // Each panel degrades on its own: the headline and table need panel 9, the bars panel 7, the requests chart panel 5.
+  const { entries, ceiling } = sessionCeiling(data.latest ?? []);
+  const end = data.weeks?.at(-1)?.end ?? null;
   const headline = t("observatory.payjoin.headline", { defaultValue: "At most about {{n}} Payjoin v2 sessions got a reply last week, across all networks", n: mark("n") });
 
   return (
     <div className="space-y-8">
+      {!data.latest ? unavailable : (
       <section data-testid="payjoin-headline" aria-labelledby="payjoin-headline-title" className="space-y-2">
         {end !== null && (
           <p className="eyebrow">
@@ -89,6 +94,7 @@ export function PayjoinTab({ onUpdated }: { onUpdated?: (at: number | null) => v
           {t("observatory.payjoin.subline", { defaultValue: "Counted from reporting relay traffic, not on-chain Payjoins." })}
         </p>
       </section>
+      )}
 
       {caveats}
 
@@ -97,6 +103,7 @@ export function PayjoinTab({ onUpdated }: { onUpdated?: (at: number | null) => v
         title={t("observatory.payjoin.weekly.title", { defaultValue: "Mailbox entries per week, by operator" })}
         lead={t("observatory.payjoin.weekly.lead", { defaultValue: "Each bar is the week ending on its date. Raw counts: no smoothing, no outliers removed." })}
       >
+        {!data.weeks ? unavailable : (
         <div className={`${CARD} p-4 space-y-3`}>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label={t("observatory.payjoin.operators", { defaultValue: "Operators" })}>
             {series.map((s) => (
@@ -116,8 +123,10 @@ export function PayjoinTab({ onUpdated }: { onUpdated?: (at: number | null) => v
             totalLabel={t("observatory.payjoin.total", { defaultValue: "All operators" })}
           />
         </div>
+        )}
       </Section>
 
+      {data.latest && (
       <Section
         id="payjoin-operators"
         title={t("observatory.payjoin.table.title", { defaultValue: "Operators" })}
@@ -163,8 +172,9 @@ export function PayjoinTab({ onUpdated }: { onUpdated?: (at: number | null) => v
           </a>
         </p>
       </Section>
+      )}
 
-      {data.completed.length > 0 && (
+      {data.completed && data.completed.length > 0 && (
         <Section
           id="payjoin-requests"
           title={t("observatory.payjoin.requests.title", { defaultValue: "Requests completed per week" })}

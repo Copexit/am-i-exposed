@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import panel5 from "@/lib/observatory/__tests__/fixtures/payjoin/panel-5.json";
 import panel7 from "@/lib/observatory/__tests__/fixtures/payjoin/panel-7.json";
 import panel9 from "@/lib/observatory/__tests__/fixtures/payjoin/panel-9.json";
@@ -20,8 +20,9 @@ globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {
 const metrics: PayjoinMetrics = { weeks: parseWeeklySeries(panel7), completed: weekTotals(parseWeeklySeries(panel5)), latest: parseLatestWeek(panel9) };
 const hook = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock("@/hooks/usePayjoinMetrics", () => ({ usePayjoinMetrics: () => hook.value }));
+const refresh = vi.fn();
 const polled = (data: PayjoinMetrics | null, error: Error | null = null, loading = false): Polled<PayjoinMetrics> =>
-  ({ data, error, loading, updatedAt: data ? 1 : null, refresh: vi.fn() });
+  ({ data, error, loading, updatedAt: data ? 1 : null, refresh });
 
 import { PayjoinTab } from "../PayjoinTab";
 
@@ -73,6 +74,36 @@ describe("PayjoinTab", () => {
     expect(screen.getByText("Payjoin data is unavailable right now.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Payjoin dashboard/ }).getAttribute("href")).toMatch(/^https:\/\/payjoin\.grafana\.net\/public-dashboards\/[0-9a-f]{32}$/);
     expect(screen.queryByTestId("payjoin-headline")).toBeNull();
+  });
+
+  it("a failing panel hides only its own part: no requests chart without panel 5, no bars without panel 7", () => {
+    hook.value = polled({ ...metrics, completed: null });
+    const { unmount } = render(<PayjoinTab />);
+    expect(screen.getByTestId("payjoin-headline")).toBeTruthy();
+    expect(document.querySelector("#payjoin-requests")).toBeNull();
+    expect(screen.getByRole("table", { name: /Latest week by operator/ })).toBeTruthy();
+    unmount();
+    hook.value = polled({ ...metrics, weeks: null });
+    render(<PayjoinTab />);
+    expect(screen.getByTestId("payjoin-headline")).toBeTruthy();
+    expect(within(document.querySelector("#payjoin-weekly")!).getByText("Payjoin data is unavailable right now.")).toBeTruthy();
+  });
+
+  it("without panel 9 the headline and table give way to the unavailable line; the bars stay", () => {
+    hook.value = polled({ ...metrics, latest: null });
+    render(<PayjoinTab />);
+    expect(screen.queryByTestId("payjoin-headline")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("Payjoin data is unavailable right now.")).toBeTruthy();
+    expect(document.querySelector("#payjoin-weekly")).toBeTruthy();
+  });
+
+  it("the unavailable state has a retry button", () => {
+    hook.value = polled(null, new Error("down"));
+    refresh.mockClear();
+    render(<PayjoinTab />);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("reports when its data was fetched", () => {

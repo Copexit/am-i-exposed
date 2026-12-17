@@ -12,7 +12,8 @@ import { withObservatoryCache } from "./cache";
 export interface PayjoinWeek { end: number; byOperator: Record<string, number> }
 export interface PayjoinWeekTotal { end: number; total: number }
 export interface PayjoinOperatorWeek { operator: string; mailbox: number; completed: number; started: number; sheds: number }
-export interface PayjoinMetrics { weeks: PayjoinWeek[]; completed: PayjoinWeekTotal[]; latest: PayjoinOperatorWeek[] }
+/** Each panel is null when it failed: a failing panel only hides its own part of the tab. */
+export interface PayjoinMetrics { weeks: PayjoinWeek[] | null; completed: PayjoinWeekTotal[] | null; latest: PayjoinOperatorWeek[] | null }
 
 interface Opts { isUmbrel: boolean; signal?: AbortSignal }
 interface Frame { schema?: { fields?: { name?: string; labels?: Record<string, string> }[] }; data?: { values?: unknown[][] } }
@@ -100,12 +101,15 @@ const panel = <T>(id: number, parse: (raw: unknown) => T, opts: Opts): Promise<T
 
 export const getPayjoinLatest = (opts: Opts): Promise<PayjoinOperatorWeek[]> => panel(9, parseLatestWeek, opts);
 
+/** All three panels; rejects only when every one failed. */
 export async function getPayjoinMetrics(opts: Opts): Promise<PayjoinMetrics> {
-  const [weeks, completed, latest] = await Promise.all([
+  const results = await Promise.allSettled([
     panel(7, parseWeeklySeries, opts),
     panel(5, (raw) => weekTotals(parseWeeklySeries(raw)), opts),
     getPayjoinLatest(opts),
-  ]);
+  ] as const);
+  if (results.every((r) => r.status === "rejected")) throw (results[0] as PromiseRejectedResult).reason;
+  const [weeks, completed, latest] = results.map((r) => (r.status === "fulfilled" ? r.value : null)) as [PayjoinWeek[] | null, PayjoinWeekTotal[] | null, PayjoinOperatorWeek[] | null];
   return { weeks, completed, latest };
 }
 

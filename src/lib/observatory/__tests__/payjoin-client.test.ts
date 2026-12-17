@@ -129,6 +129,18 @@ describe("payjoin client: fetching", () => {
     expect(rows.length).toBe(5);
   });
 
+  it("one failing panel degrades only its own part; all failing rejects", async () => {
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith("/panels/5/query") ? new Response("{}", { status: 502 }) : json(byPanel(url))));
+    const m = await getPayjoinMetrics({ isUmbrel: false });
+    expect(m.completed).toBeNull();
+    expect(m.weeks?.length).toBe(11);
+    expect(m.latest?.length).toBe(5);
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith("/panels/9/query") ? json({ results: { A: { error: "timeout" } } }) : json(byPanel(url))));
+    expect((await getPayjoinMetrics({ isUmbrel: false })).latest).toBeNull();
+    fetchMock.mockResolvedValue(new Response("{}", { status: 502 }));
+    await expect(getPayjoinMetrics({ isUmbrel: false })).rejects.toThrow();
+  });
+
   it("rejects on an upstream error or an unparsable answer", async () => {
     fetchMock.mockResolvedValue(new Response("{}", { status: 502 }));
     await expect(getPayjoinLatest({ isUmbrel: false })).rejects.toThrow();
