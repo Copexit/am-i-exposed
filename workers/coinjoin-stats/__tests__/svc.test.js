@@ -189,6 +189,21 @@ describe("fixedBody POST routes", () => {
     expect(f).toHaveBeenCalledTimes(1);
   });
 
+  it("a Grafana 200 carrying a query error is passed on but never cached", async () => {
+    const path = "/svc/payjoin-metrics/api/public/dashboards/0738d02a41454f91bbd4132cf48036d3/panels/9/query";
+    const f = vi.spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => ok({ results: { A: { status: 500, error: "query timeout", frames: [] } } }))
+      .mockImplementationOnce(async () => ok({ results: { A: { status: 200, frames: [] } } }));
+    const bad = await post(path, {});
+    expect(bad.status).toBe(200);
+    expect(bad.headers.get("Cache-Control")).toBe("no-store");
+    expect(cacheStore.size).toBe(0);
+    const good = await post(path, {});
+    expect(good.headers.get("Cache-Control")).toBe("public, max-age=3600");
+    expect(cacheStore.size).toBe(1);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
   it("every payjoin-metrics route is a fixed-body aggregate", async () => {
     const reg = (await import("../../../src/lib/services/registry.json")).default;
     const s = reg.services.find((x) => x.id === "payjoin-metrics");

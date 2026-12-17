@@ -60,6 +60,8 @@ async function handle(reg, request, url, ctx, cors) {
       },
       cacheUrl: `https://cache.local/svc/${id}${path}`,
       ttl: route.ttl,
+      // Grafana answers 200 with a per-query error (datasource down, timeout): pass it on, never cache it.
+      cacheable: (text) => !hasQueryError(text),
     });
   }
 
@@ -134,8 +136,18 @@ async function handle(reg, request, url, ctx, cors) {
   });
 }
 
-async function forward({ ctx, cors, route, upstream, init, cacheUrl, ttl }) {
-  const cache = cacheUrl ? caches.default : null;
+/** A Grafana query response whose results carry an error or an error status. */
+export function hasQueryError(text) {
+  try {
+    const results = JSON.parse(text)?.results;
+    return Object.values(results ?? {}).some((r) => r?.error || (typeof r?.status === "number" && r.status >= 400));
+  } catch {
+    return true;
+  }
+}
+
+async function forward({ ctx, cors, route, upstream, init, cacheUrl, ttl, cacheable }) {
+  let cache = cacheUrl ? caches.default : null;
   const key = cacheUrl ? new Request(cacheUrl, { method: "GET" }) : null;
   if (cache) {
     const hit = await cache.match(key);
@@ -151,6 +163,7 @@ async function forward({ ctx, cors, route, upstream, init, cacheUrl, ttl }) {
   if (!res.ok) return err(502, "UPSTREAM_HTTP", `Upstream HTTP ${res.status}`, cors);
   const text = await readLimited(res, MAX_UPSTREAM_BYTES);
   if (text === null) return err(502, "UPSTREAM_HTTP", "Response payload too large", cors);
+  if (cacheable && !cacheable(text)) cache = null;
 
   const response = new Response(text, {
     status: 200,
