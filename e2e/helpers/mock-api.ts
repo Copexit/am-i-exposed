@@ -233,9 +233,9 @@ const readWabiAgg = (name: string) =>
   fs.readFileSync(path.join(OBSERVATORY_FIXTURES, "wabisator", `${name}.json`), "utf-8");
 
 /**
- * Observatory mock: the hosted Cloudflare Worker's whirlpool JSON routes and the Wabisator
+ * Observatory mock: the hosted Cloudflare Worker's whirlpool JSON routes, the Wabisator
  * aggregate JSON-RPC methods (flow-map, coordinators-status, volume-history, rounds-paginated),
- * served from the unit-test fixtures. Returns every Wabisator request body, as received.
+ * the Payjoin dashboard panels and the P2P routes, served from the unit-test fixtures. Returns every Wabisator request body, as received.
  * (A later mockWabisator route takes priority for the same URL.)
  */
 export async function mockObservatoryApi(page: Page): Promise<string[]> {
@@ -260,6 +260,10 @@ export async function mockObservatoryApi(page: Page): Promise<string[]> {
         : rpc.method === "rounds-paginated" ? "rounds-kruw"
         : null;
       if (fixture) body = JSON.stringify({ ...JSON.parse(readWabiAgg(fixture)), id: rpc.id });
+    }
+    else if (pathname.startsWith("/svc/payjoin-metrics/")) {
+      const panel = /\/panels\/(\d+)\/query$/.exec(pathname)?.[1];
+      if (panel) body = readObservatory(`payjoin/panel-${panel}`);
     }
     else body = p2pBody(pathname, new URL(req.url()).searchParams);
     if (body === null) return route.fulfill({ status: 404, headers: cors, body: "not found" });
@@ -297,7 +301,7 @@ function p2pBody(pathname: string, query: URLSearchParams): string | null {
   }
 }
 
-/** Makes one P2P worker route answer 502 (register after mockObservatoryApi: the newest route wins). */
+/** Makes one worker route (P2P, payjoin-metrics, ...) answer 502 (register after mockObservatoryApi: the newest route wins). */
 export async function failP2pRoute(page: Page, pathname: string): Promise<void> {
   await page.route(`https://coinjoin-stats.copexit.workers.dev${pathname}**`, (route) =>
     route.request().method() === "OPTIONS"
