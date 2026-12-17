@@ -49,7 +49,7 @@ globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {
 import ObservatoryPage from "@/app/observatory/page";
 
 beforeEach(() => {
-  window.history.replaceState(null, "", "/observatory/");
+  window.history.replaceState(null, "", "/observatory/wabisabi/");
   hooks.flow = polled(flowEnv.result as FlowMap);
   hooks.status = polled(statusEnv.result as CoordinatorsStatus);
   hooks.flowPeriods = [];
@@ -58,11 +58,11 @@ beforeEach(() => {
 });
 
 describe("Observatory tab shell", () => {
-  it("opens on WabiSabi first, with its sections in order and the period stats", () => {
+  it("WabiSabi: its sections in order and the period stats", () => {
     render(<ObservatoryPage />);
     const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["WabiSabi (Wasabi)", "Whirlpool (Ashigaru)", "P2P markets"]);
-    expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(tabs.map((t) => t.textContent)).toEqual(["Overview", "WabiSabi (Wasabi)", "Whirlpool (Ashigaru)", "Payjoin", "P2P markets"]);
+    expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
     const ids = [...document.querySelectorAll("section[id^=obs-]")].map((s) => s.id);
     expect(ids).toEqual(["obs-map", "obs-live", "obs-coordinator", "obs-flows"]);
     const nav = screen.getByRole("navigation", { name: "WabiSabi sections" });
@@ -82,6 +82,16 @@ describe("Observatory tab shell", () => {
     expect(document.querySelector("#obs-map")).toBeNull();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Whirlpool CoinJoin pools (Ashigaru)");
     expect(screen.getByRole("tab", { name: "WabiSabi (Wasabi)" }).getAttribute("href")).toMatch(/^\/observatory\/wabisabi\/?$/);
+    // The shell renders the active tab's attribution only
+    expect(document.querySelector('a[href="https://whirlpoolstats.xyz"]')).toBeTruthy();
+    expect(document.querySelector('a[href="https://wabisator.com"]')).toBeNull();
+  });
+
+  it("the Overview tab links to the hub without carrying the WabiSabi hash", () => {
+    window.history.replaceState(null, "", "/observatory/wabisabi/#period=7&view=table");
+    render(<ObservatoryPage />);
+    expect(screen.getByRole("tab", { name: "Overview" }).getAttribute("href")).toMatch(/^\/observatory\/?$/);
+    expect(screen.getByRole("tab", { name: "Payjoin" }).getAttribute("href")).toMatch(/^\/observatory\/payjoin\/?#period=7&view=table$/);
   });
 
   it("follows the period and view in the hash: view=table shows the tables", () => {

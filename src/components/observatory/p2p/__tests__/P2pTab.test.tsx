@@ -42,20 +42,20 @@ describe("P2P tab shell", () => {
   it("/observatory/p2p/ renders the P2P tab with its sections; tabs link to their routes and arrow keys cycle focus", () => {
     render(<ObservatoryPage />);
     const tabs = screen.getAllByRole("tab");
-    expect(tabs).toHaveLength(3);
+    expect(tabs).toHaveLength(5);
     expect(screen.getByRole("tab", { name: "P2P markets" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("tablist").getAttribute("aria-label")).toBe("Observatory section");
     expect([...document.querySelectorAll("section[id^=p2p-]")].map((s) => s.id)).toEqual(["p2p-headline", "p2p-markets", "p2p-premiums", "p2p-venues", "p2p-volume"]);
     expect(screen.getByTestId("p2p-headline").textContent).toMatch(/^Up to [1-9][\d.,]* BTC for sale without KYC across 3 venues\./);
     // next/link drops the trailing slash outside the build (trailingSlash is a build setting).
-    expect(tabs.map((t) => t.getAttribute("href")?.replace(/\/$/, ""))).toEqual(["/observatory/wabisabi", "/observatory/whirlpool", "/observatory/p2p"]);
+    expect(tabs.map((t) => t.getAttribute("href")?.replace(/\/$/, ""))).toEqual(["/observatory", "/observatory/wabisabi", "/observatory/whirlpool", "/observatory/payjoin", "/observatory/p2p"]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("KYC-free bitcoin P2P offers: RoboSats, Mostro, HodlHodl");
     act(() => { fireEvent.keyDown(screen.getByRole("tablist"), { key: "ArrowRight" }); });
-    expect(document.activeElement?.id).toBe("observatory-tab-wabisabi");
+    expect(document.activeElement?.id).toBe("observatory-tab-overview");
     act(() => { fireEvent.keyDown(screen.getByRole("tablist"), { key: "ArrowLeft" }); });
     expect(document.activeElement?.id).toBe("observatory-tab-p2p");
     act(() => { fireEvent.keyDown(screen.getByRole("tablist"), { key: "ArrowLeft" }); });
-    expect(document.activeElement?.id).toBe("observatory-tab-whirlpool");
+    expect(document.activeElement?.id).toBe("observatory-tab-payjoin");
   });
 
   it("a currency chip writes cur= and the headline follows it", () => {

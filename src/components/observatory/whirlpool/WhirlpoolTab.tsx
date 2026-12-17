@@ -1,9 +1,9 @@
 "use client";
 
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useWhirlpool } from "@/hooks/useWhirlpool";
 import { useChainTip } from "@/hooks/useChainTip";
-import { ObservatoryAttribution } from "@/components/observatory/ObservatoryAttribution";
 import { ObservatoryErrorState } from "@/components/observatory/ObservatoryErrorState";
 import { TrendChart, type TrendSeries } from "@/components/observatory/TrendChart";
 import { TrendCard } from "@/components/observatory/TrendCard";
@@ -25,10 +25,11 @@ function fmtBtc(value: number): string {
 }
 
 /** The Whirlpool tab (whirlpoolstats.xyz). Fetches only while it is shown. */
-export function WhirlpoolTab() {
-  const { t, i18n } = useTranslation();
+export function WhirlpoolTab({ onUpdated }: { onUpdated?: (at: number | null) => void }) {
+  const { t } = useTranslation();
   const tipHeight = useChainTip();
   const { whirlpool, loading, lastUpdatedAt } = useWhirlpool();
+  useEffect(() => { onUpdated?.(lastUpdatedAt); }, [onUpdated, lastUpdatedAt]);
 
   const summary = whirlpool?.summary ?? null;
   const charts = whirlpool?.charts ?? null;
@@ -171,11 +172,6 @@ export function WhirlpoolTab() {
           />
         </TrendCard>
       </section>
-
-      <ObservatoryAttribution
-        lastUpdatedAt={lastUpdatedAt}
-        locale={i18n.language || "en"}
-      />
     </>
   );
 }
