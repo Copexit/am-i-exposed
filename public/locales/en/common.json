@@ -4805,5 +4805,6 @@
   "observatory.payjoin.requests.lead": "HTTP requests the reporting mailrooms completed, all operators together.",
   "observatory.payjoin.stance": "Payjoin transactions are made to look like ordinary payments; am-i.exposed never tries to detect them on chain.",
   "observatory.payjoin.unavailable": "Payjoin data is unavailable right now.",
-  "observatory.payjoin.latestReport": "Latest weekly report"
+  "observatory.payjoin.latestReport": "Latest weekly report",
+  "observatory.payjoin.noReport": "No mailroom has a weekly report right now."
 }

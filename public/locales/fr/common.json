@@ -4811,5 +4811,6 @@
   "observatory.payjoin.requests.lead": "Requêtes HTTP terminées par les mailrooms qui publient leurs chiffres, tous opérateurs confondus.",
   "observatory.payjoin.stance": "Les transactions Payjoin sont conçues pour ressembler à des paiements ordinaires ; am-i.exposed n'essaie jamais de les détecter on-chain.",
   "observatory.payjoin.unavailable": "Les données Payjoin sont indisponibles pour le moment.",
-  "observatory.payjoin.latestReport": "Dernier rapport hebdomadaire"
+  "observatory.payjoin.latestReport": "Dernier rapport hebdomadaire",
+  "observatory.payjoin.noReport": "Aucun mailroom n'a de rapport hebdomadaire pour le moment."
 }

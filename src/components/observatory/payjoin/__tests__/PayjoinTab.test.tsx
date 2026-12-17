@@ -107,6 +107,13 @@ describe("PayjoinTab", () => {
     expect(document.querySelector("#payjoin-weekly")).toBeTruthy();
   });
 
+  it("an empty latest report says so instead of claiming 0 sessions", () => {
+    hook.value = polled({ ...metrics, latest: [] });
+    render(<PayjoinTab />);
+    expect(screen.getByTestId("payjoin-no-report").textContent).toBe("No mailroom has a weekly report right now.");
+    expect(screen.queryByTestId("payjoin-headline")).toBeNull();
+  });
+
   it("the unavailable state has a retry button", () => {
     hook.value = polled(null, new Error("down"));
     refresh.mockClear();

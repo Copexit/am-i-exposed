@@ -5083,5 +5083,6 @@
   "observatory.payjoin.requests.lead": "Żądania HTTP ukończone przez raportujące mailroomy, wszyscy operatorzy razem.",
   "observatory.payjoin.stance": "Transakcje Payjoin mają wyglądać jak zwykłe płatności; am-i.exposed nigdy nie próbuje wykrywać ich on-chain.",
   "observatory.payjoin.unavailable": "Dane Payjoin są teraz niedostępne.",
-  "observatory.payjoin.latestReport": "Najnowszy raport tygodniowy"
+  "observatory.payjoin.latestReport": "Najnowszy raport tygodniowy",
+  "observatory.payjoin.noReport": "Żaden mailroom nie ma teraz raportu tygodniowego."
 }

@@ -78,7 +78,9 @@ export function PayjoinTab({ onUpdated }: { onUpdated?: (at: number | null) => v
 
   return (
     <div className="space-y-8">
-      {!data.latest ? unavailable : (
+      {!data.latest ? unavailable : data.latest.length === 0 ? (
+        <p data-testid="payjoin-no-report" className="text-sm text-muted">{t("observatory.payjoin.noReport", { defaultValue: "No mailroom has a weekly report right now." })}</p>
+      ) : (
       <section data-testid="payjoin-headline" aria-labelledby="payjoin-headline-title" className="space-y-2">
         <p className="eyebrow">
           {end !== null

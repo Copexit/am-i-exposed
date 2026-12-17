@@ -122,7 +122,8 @@ export function ObservatoryPage() {
   const source = attribution[tab];
 
   return (
-    <PageShell spacing="space-y-4 sm:space-y-5" compact eyebrow={p2p ? p2pTitle : undefined}>
+    // The hub's h1 is the section name, so its eyebrow names the tab instead of repeating it.
+    <PageShell spacing="space-y-4 sm:space-y-5" compact eyebrow={p2p ? p2pTitle : tab === "overview" ? tabs[0]!.label : undefined}>
       <ObservatoryPageHeader
         showMainnetBadge
         {...header}
