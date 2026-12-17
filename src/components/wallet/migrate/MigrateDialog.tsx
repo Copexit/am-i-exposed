@@ -20,6 +20,7 @@ import { changeAddress, walletId, type WalletKey } from "@/lib/wallet/psbt-build
 import { destinationKey } from "@/lib/wallet/migration/destination";
 import { BLOCKS_PER_DAY, coinsTotal, planMigration, widenBand, WINDOW_DAYS, type MigrationCoin, type RowStatus } from "@/lib/wallet/migration/plan";
 import { endMigration, saveMigration } from "@/lib/wallet/migration/store";
+import { WaveSigning } from "./WaveSigning";
 import { migrationLabels, totals, waveRows, WAVE_BLOCKS, type MigrationPlan } from "@/lib/wallet/migration/wave";
 
 // Inlined per module, not imported: Turbopack folds the env checks here
@@ -43,7 +44,7 @@ const short = (s: string) => (s.length > 20 ? `${s.slice(0, 8)}...${s.slice(-6)}
  * per coin, each at its own random height (nLockTime) and fee, signed in waves.
  * Design: docs/superpowers/specs/2026-12-13-wallet-migration-design.md
  */
-export function MigrateDialog({ sourceKey, coins, onClose }: { sourceKey: WalletKey; sourceQuery: string; coins: MigrationCoin[]; onClose: () => void }) {
+export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sourceKey: WalletKey; sourceQuery: string; coins: MigrationCoin[]; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const { network, config } = useNetwork();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -55,6 +56,7 @@ export function MigrateDialog({ sourceKey, coins, onClose }: { sourceKey: Wallet
   const [pool, setPool] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signing, setSigning] = useState(false);
   const { bookmarks } = useBookmarks();
   const sats = t("common.sats", { defaultValue: "sats" });
 
@@ -84,6 +86,7 @@ export function MigrateDialog({ sourceKey, coins, onClose }: { sourceKey: Wallet
   const poolAvailable = IS_NATIVE && !IS_MOBILE_APP && isElectrumUrl(base);
   const mode = plan?.mode ?? (pool && poolAvailable ? "pool" : "app");
   const gate = mode === "app" && !isLocalApi(base) && !nativeProxy();
+  const planDest = useMemo(() => (plan ? destinationKey(plan.destInput, plan.network) : null), [plan]);
 
   async function makePlan() {
     if (!dest || typeof dest === "string") return;
@@ -209,8 +212,10 @@ export function MigrateDialog({ sourceKey, coins, onClose }: { sourceKey: Wallet
                 </button>
               </div>
             </section>
+          ) : signing && tip !== null && planDest && typeof planDest !== "string" ? (
+            <WaveSigning plan={plan} sourceKey={sourceKey} sourceQuery={sourceQuery} dest={planDest} tip={tip} onPlan={saveMigration} onDone={() => setSigning(false)} />
           ) : (
-            <PlanView plan={plan} tip={tip} dateAt={dateAt} sats={sats} onEnd={() => void end()} />
+            <PlanView plan={plan} tip={tip} dateAt={dateAt} sats={sats} onEnd={() => void end()} onSignWave={() => setSigning(true)} />
           )}
 
           {!IS_NATIVE && (
@@ -223,7 +228,7 @@ export function MigrateDialog({ sourceKey, coins, onClose }: { sourceKey: Wallet
   );
 }
 
-function PlanView({ plan, tip, dateAt, sats, onEnd }: { plan: MigrationPlan; tip: number | null; dateAt: (h: number) => string; sats: string; onEnd: () => void }) {
+function PlanView({ plan, tip, dateAt, sats, onEnd, onSignWave }: { plan: MigrationPlan; tip: number | null; dateAt: (h: number) => string; sats: string; onEnd: () => void; onSignWave: () => void }) {
   const { t } = useTranslation();
   const sum = totals(plan);
   const rows = [...plan.rows].sort((a, b) => a.height - b.height);
@@ -319,7 +324,7 @@ function PlanView({ plan, tip, dateAt, sats, onEnd }: { plan: MigrationPlan; tip
         {!done && (wave.length === 0 && nextPlanned ? (
           <span className="text-[13px] text-muted" data-testid="migrate-next-wave">{t("wallet.migrate.nextWave", { date: dateAt(nextPlanned.height - WAVE_BLOCKS), defaultValue: "Next wave from {{date}}" })}</span>
         ) : wave.length > 0 && (
-          <button type="button" data-testid="migrate-sign-wave" disabled
+          <button type="button" data-testid="migrate-sign-wave" onClick={onSignWave}
             className="h-11 px-5 rounded-lg bg-bitcoin/90 hover:bg-bitcoin text-black font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-default">
             {t("wallet.migrate.signWave", { n: wave.length, defaultValue: "Sign the next wave ({{n}})" })}
           </button>
