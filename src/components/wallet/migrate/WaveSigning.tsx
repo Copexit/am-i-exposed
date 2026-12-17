@@ -20,6 +20,13 @@ import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import { buildErrorText, KeyOriginFields, useKeyOrigin } from "../sign/build";
 import { SignStep, type Built } from "../sign/SignStep";
 
+/** A row's last broadcast problem, for display */
+export function rowErrorText(error: string, t: ReturnType<typeof useTranslation>["t"]): string {
+  if (error === "dropped") return t("wallet.migrate.errDropped", { defaultValue: "No longer seen on the network after it was sent. It is sent again while its height allows, else rescheduled." });
+  if (error === "unknown") return t("wallet.migrate.errUnknown", { defaultValue: "The backend gave no answer. Copy the raw transaction to send it another way." });
+  return t("wallet.migrate.errRejected", { message: error, defaultValue: "Not accepted: {{message}}" });
+}
+
 const BTN = "inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-hairline-strong text-foreground hover:border-bitcoin/50 cursor-pointer disabled:opacity-50 disabled:cursor-default";
 
 /**
@@ -111,7 +118,8 @@ export function WaveSigning({ plan, sourceKey, sourceQuery, dest, tip, onDone }:
       // The Broadcast Pool holds it until its locktime height
       const out = await broadcastTx(config.mempoolBaseUrl, signedHex, txid);
       const before = planRef.current;
-      if (out.kind === "sent" || out.kind === "already-confirmed") commit(before, setStatus(before, row.id, { status: "sent" }));
+      if (out.kind === "sent" || out.kind === "already-confirmed") commit(before, setStatus(before, row.id, { status: "sent", error: undefined }));
+      else commit(before, setStatus(before, row.id, { error: out.kind === "rejected" ? out.message : "unknown" }));
     }
     return true;
   }
@@ -194,6 +202,7 @@ export function WaveSigning({ plan, sourceKey, sourceQuery, dest, tip, onDone }:
                   </span>
                 </div>
                 {rowErrors.has(r.id) && <p role="alert" className="text-severity-critical text-[13px]">{rowErrors.get(r.id)}</p>}
+                {r.error && <p role="alert" data-testid="migrate-row-error" className="text-severity-high text-[13px] break-words">{rowErrorText(r.error, t)}</p>}
                 {openRow === r.id && built.has(r.id) && (
                   <SignStep built={built.get(r.id)!} amount={coinsTotal(r.coins) - r.fee!} network={network} onExported={() => {}}
                     onSigned={(payload) => void keep(payload, r.id)}

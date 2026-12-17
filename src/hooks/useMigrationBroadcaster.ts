@@ -11,7 +11,8 @@ import { createApiClient } from "@/lib/api/client";
 import { broadcastTx, getTxStatus, type BroadcastOutcome } from "@/lib/api/broadcast";
 import { fetchTipHeight } from "@/hooks/useWalletAnalysis";
 import { cryptoRandom } from "@/lib/wallet/psbt-builder";
-import { dueRow, markDead, markMissed, setStatus, type MigrationPlan } from "@/lib/wallet/migration/wave";
+import { dueRow, GRACE_BLOCKS, markDead, markMissed, setStatus, type MigrationPlan } from "@/lib/wallet/migration/wave";
+import type { MigrationRow } from "@/lib/wallet/migration/plan";
 import { commitMigration, loadMigration, subscribeMigration } from "@/lib/wallet/migration/store";
 
 export const TICK_MS = 4 * 60_000;
@@ -31,33 +32,53 @@ export async function tick(plan: MigrationPlan, deps: TickDeps, random: (n: numb
   if (tip === null) return plan;
   let p = plan;
 
-  // Source coins still unspent? Read per address; a failed read decides nothing.
-  const waiting = p.rows.filter(r => r.status === "planned" || r.status === "signed");
-  const unspent = new Map<string, Set<string> | null>();
-  for (const address of new Set(waiting.flatMap(r => r.coins.map(c => c.address)))) {
-    unspent.set(address, await deps.utxos(address).then(u => new Set(u.map(x => `${x.txid}:${x.vout}`)), () => null));
-  }
-  for (const r of waiting) {
-    const gone = r.coins.some(c => unspent.get(c.address)?.has(`${c.txid}:${c.vout}`) === false);
-    if (!gone) continue;
+  // Source coins still unspent? Read once per address; a failed read decides nothing (null).
+  const reads = new Map<string, Promise<Set<string> | null>>();
+  const unspentAt = (address: string) => {
+    if (!reads.has(address)) reads.set(address, deps.utxos(address).then(u => new Set(u.map(x => `${x.txid}:${x.vout}`)), () => null));
+    return reads.get(address)!;
+  };
+  /** true: every coin unspent; false: one spent; null: unknown */
+  const coinsUnspent = async (r: MigrationRow) => {
+    let all = true;
+    for (const c of r.coins) {
+      const set = await unspentAt(c.address);
+      if (set === null) return null;
+      if (!set.has(`${c.txid}:${c.vout}`)) all = false;
+    }
+    return all;
+  };
+
+  for (const r of p.rows.filter(x => x.status === "planned" || x.status === "signed")) {
+    if ((await coinsUnspent(r)) !== false) continue;
     // Spent by this row's own transaction (sent by hand from a copy): not dead
     const own = r.txid ? await deps.txStatus(r.txid) : "not-found";
     if (own === "error") continue;
-    p = own === "confirmed" ? setStatus(p, r.id, { status: "confirmed" }) : own === "mempool" ? setStatus(p, r.id, { status: "sent" }) : markDead(p, r.id);
+    p = own === "confirmed" ? setStatus(p, r.id, { status: "confirmed", error: undefined }) : own === "mempool" ? setStatus(p, r.id, { status: "sent", error: undefined }) : markDead(p, r.id);
+  }
+
+  // Sent rows: confirmed, still waiting, or gone (evicted, dropped by the pool, replaced)
+  for (const r of p.rows.filter(x => x.status === "sent" && x.txid)) {
+    const st = await deps.txStatus(r.txid!);
+    if (st === "confirmed") { p = setStatus(p, r.id, { status: "confirmed", error: undefined }); continue; }
+    // A Broadcast Pool holds the transaction out of sight until its height
+    if (st !== "not-found" || (p.mode === "pool" && tip <= r.height + GRACE_BLOCKS)) continue;
+    const unspent = await coinsUnspent(r);
+    // Coin still here: signed again (rebroadcast inside the grace, else rescheduled below); spent by another: dead
+    if (unspent === true) p = setStatus(p, r.id, { status: "signed", error: "dropped" });
+    else if (unspent === false) p = markDead(p, r.id);
   }
 
   p = markMissed(p, tip, random);
-
-  for (const r of p.rows.filter(x => x.status === "sent" && x.txid)) {
-    if ((await deps.txStatus(r.txid!)) === "confirmed") p = setStatus(p, r.id, { status: "confirmed" });
-  }
 
   if (p.mode === "app") {
     const due = dueRow(p, tip);
     if (due) {
       const out = await deps.broadcast(due.signedHex!, due.txid!);
-      if (out.kind === "sent" || out.kind === "already-confirmed") p = setStatus(p, due.id, { status: "sent" });
+      if (out.kind === "sent" || out.kind === "already-confirmed") p = setStatus(p, due.id, { status: "sent", error: undefined });
       else if (out.kind === "rejected" && out.reason === "inputs-missing-or-spent") p = markDead(p, due.id);
+      // Shown on the row; retried next tick while inside the grace
+      else if (out.kind === "rejected" && due.error !== out.message) p = setStatus(p, due.id, { error: out.message });
     }
   }
   return p;

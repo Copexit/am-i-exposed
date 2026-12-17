@@ -129,4 +129,12 @@ describe("WaveSigning", () => {
     await waitFor(() => expect(out.plan.rows.map(r => r.status)).toEqual(["sent", "sent"]));
     expect(broadcastTx).toHaveBeenCalledTimes(2);
   });
+
+  it("pool mode: a refused send stays signed and shows why", async () => {
+    broadcastTx.mockImplementationOnce(async () => ({ kind: "rejected", code: -26, message: "non-final", reason: "policy" }) as never);
+    const out = await buildWave("pool");
+    load([{ name: "a.txn", text: await sign(saved[0]!.blob) }]);
+    expect((await screen.findByTestId("migrate-row-error")).textContent).toMatch(/non-final/);
+    expect(out.plan.rows.map(r => r.status).sort()).toEqual(["planned", "signed"]);
+  });
 });

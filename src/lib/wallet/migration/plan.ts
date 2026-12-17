@@ -22,6 +22,8 @@ export interface MigrationRow {
   fee?: number;
   signedHex?: string;
   txid?: string;
+  /** Last broadcast problem: "dropped" (no longer seen after being sent), "unknown" (no answer) or the backend's message */
+  error?: string;
 }
 export interface Skipped { coin: MigrationCoin; reason: "unconfirmed" | "dust" }
 

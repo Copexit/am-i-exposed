@@ -83,4 +83,32 @@ describe("tick", () => {
     const d = { ...deps(1500), tip: async () => null };
     expect(await tick(p, d, seeded())).toBe(p);
   });
+
+  it("a sent row no longer seen, coin still unspent: sent again inside its grace", async () => {
+    const d = deps(1503, { status: { tx1: "not-found" } });
+    const out = await tick(plan([row(1, 1500, { status: "sent" })]), d, seeded());
+    expect(d.broadcast).toHaveBeenCalledWith("hex1", "tx1");
+    expect(out.rows[0]!.status).toBe("sent");
+  });
+
+  it("a sent row no longer seen past its grace: rescheduled", async () => {
+    const out = await tick(plan([row(1, 1400, { status: "sent" })]), deps(1500, { status: { tx1: "not-found" } }), seeded());
+    expect(out.rows[0]!.status).toBe("planned");
+    expect(out.rows[0]!.height).toBeGreaterThan(1500);
+  });
+
+  it("a sent row whose coin was spent by another transaction: dead", async () => {
+    const out = await tick(plan([row(1, 1400, { status: "sent" })]), deps(1500, { gone: [1], status: { tx1: "not-found" } }), seeded());
+    expect(out.rows[0]!.status).toBe("dead");
+  });
+
+  it("pool mode: a sent row is not looked for before its height (the pool holds it)", async () => {
+    const p = plan([row(1, 1600, { status: "sent" })], { mode: "pool" });
+    expect(await tick(p, deps(1500, { status: { tx1: "not-found" } }), seeded())).toBe(p);
+  });
+
+  it("a rejection is shown on the row", async () => {
+    const out = await tick(plan([row(1, 1500)]), deps(1500, { outcome: { kind: "rejected", code: -26, message: "min relay fee not met", reason: "policy" } }), seeded());
+    expect(out.rows[0]).toMatchObject({ status: "signed", error: "min relay fee not met" });
+  });
 });

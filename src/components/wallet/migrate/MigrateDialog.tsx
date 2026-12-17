@@ -21,7 +21,7 @@ import { destinationKey, needsScriptType, sameKey } from "@/lib/wallet/migration
 import type { ScriptType } from "@/lib/bitcoin/descriptor";
 import { BLOCKS_PER_DAY, coinsTotal, planMigration, widenBand, WINDOW_DAYS, type MigrationCoin, type RowStatus } from "@/lib/wallet/migration/plan";
 import { endMigration, saveMigration } from "@/lib/wallet/migration/store";
-import { WaveSigning } from "./WaveSigning";
+import { rowErrorText, WaveSigning } from "./WaveSigning";
 import { migrationLabels, totals, waveRows, WAVE_BLOCKS, type MigrationPlan } from "@/lib/wallet/migration/wave";
 
 // Inlined per module, not imported: Turbopack folds the env checks here
@@ -232,7 +232,7 @@ export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sour
           ) : signing && tip !== null && planDest && typeof planDest !== "string" ? (
             <WaveSigning plan={plan} sourceKey={sourceKey} sourceQuery={sourceQuery} dest={planDest} tip={tip} onDone={() => setSigning(false)} />
           ) : (
-            <PlanView plan={plan} tip={tip} dateAt={dateAt} sats={sats} onEnd={() => void end()} onSignWave={() => setSigning(true)} />
+            <PlanView plan={plan} tip={tip} dateAt={dateAt} sats={sats} poolLost={plan.mode === "pool" && !poolAvailable} onEnd={() => void end()} onSignWave={() => setSigning(true)} />
           )}
 
           {!IS_NATIVE && (
@@ -245,7 +245,7 @@ export function MigrateDialog({ sourceKey, sourceQuery, coins, onClose }: { sour
   );
 }
 
-function PlanView({ plan, tip, dateAt, sats, onEnd, onSignWave }: { plan: MigrationPlan; tip: number | null; dateAt: (h: number) => string; sats: string; onEnd: () => void; onSignWave: () => void }) {
+function PlanView({ plan, tip, dateAt, sats, poolLost, onEnd, onSignWave }: { plan: MigrationPlan; tip: number | null; dateAt: (h: number) => string; sats: string; poolLost: boolean; onEnd: () => void; onSignWave: () => void }) {
   const { t } = useTranslation();
   const sum = totals(plan);
   const rows = [...plan.rows].sort((a, b) => a.height - b.height);
@@ -295,7 +295,10 @@ function PlanView({ plan, tip, dateAt, sats, onEnd, onSignWave }: { plan: Migrat
                 <td className="px-2 py-1.5 num text-right whitespace-nowrap">{fmtN(coinsTotal(r.coins) - (r.fee ?? 0))}</td>
                 <td className="px-2 py-1.5 num text-right whitespace-nowrap">{r.fee === undefined ? "-" : fmtN(r.fee)}</td>
                 <td className="px-2 py-1.5 num text-right whitespace-nowrap">{fmtN(r.height)} <span className="text-muted">{dateAt(r.height)}</span></td>
-                <td className={`px-2 py-1.5 whitespace-nowrap ${STATUS_TONE[r.status]}`}>{t(`wallet.migrate.status.${r.status}`, { defaultValue: STATUS_EN[r.status] })}</td>
+                <td className={`px-2 py-1.5 ${STATUS_TONE[r.status]}`}>
+                  <span className="whitespace-nowrap">{t(`wallet.migrate.status.${r.status}`, { defaultValue: STATUS_EN[r.status] })}</span>
+                  {r.error && <span data-testid="migrate-row-error" className="block text-[12px] text-severity-high min-w-[12rem]">{rowErrorText(r.error, t)}</span>}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -323,6 +326,11 @@ function PlanView({ plan, tip, dateAt, sats, onEnd, onSignWave }: { plan: Migrat
           ? t("wallet.migrate.modeApp", { defaultValue: "Each signed transaction is broadcast when its height is reached, while this wallet is open here. One that misses its height by more than 6 blocks is rescheduled, never sent late." })
           : t("wallet.migrate.modePool", { defaultValue: "Each transaction is sent to the Broadcast Pool once signed; it holds it until its height." })}
       </p>
+      {poolLost && (
+        <p role="alert" data-testid="migrate-pool-lost" className="text-severity-medium text-[13px]">
+          {t("wallet.migrate.poolLost", { defaultValue: "This plan sends to a Broadcast Pool, but the backend is no longer that Electrum server. Switch back to it before signing more transactions." })}
+        </p>
+      )}
 
       {labels.length > 0 && (
         <div className="space-y-2 border-t border-hairline pt-4">
