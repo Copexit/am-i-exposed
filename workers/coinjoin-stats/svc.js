@@ -2,6 +2,7 @@
  * Registry-driven /svc/<id>/<path> proxy. Routes, RPC methods, classes and
  * TTLs come from src/lib/services/registry.json (shared with the frontend).
  * aggregate: edge-cached. lookup: carries a user txid, never cached.
+ * fixedBody: a POST aggregate that forwards the registry's body, never the client's.
  */
 import registry from "../../src/lib/services/registry.json";
 import { handleNostr } from "./nostr.js";
@@ -43,6 +44,25 @@ async function handle(reg, request, url, ctx, cors) {
     // Fail closed: a nostr snapshot is only ever a GET aggregate with registry filters.
     if (request.method !== "GET" || route.class !== "aggregate") return misconfigured(cors);
     return handleNostr({ service, route, ctx, cors });
+  }
+
+  if (route.fixedBody !== undefined) {
+    // Fail closed: a fixed body is only ever a POST aggregate. The client's body is never read.
+    if (request.method !== "POST" || route.class !== "aggregate") return misconfigured(cors);
+    if (!service.base) return err(404, "ONION_ONLY", "Service is reachable only through Tor", cors);
+    return forward({
+      ctx, cors, route,
+      upstream: service.base + path,
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(route.fixedBody),
+      },
+      cacheUrl: `https://cache.local/svc/${id}${path}`,
+      ttl: route.ttl,
+      // Grafana answers 200 with a per-query error (datasource down, timeout): pass it on, never cache it.
+      cacheable: (text) => !hasQueryError(text),
+    });
   }
 
   if (request.method === "GET") {
@@ -116,8 +136,18 @@ async function handle(reg, request, url, ctx, cors) {
   });
 }
 
-async function forward({ ctx, cors, route, upstream, init, cacheUrl, ttl }) {
-  const cache = cacheUrl ? caches.default : null;
+/** A Grafana query response whose results carry an error or an error status. */
+export function hasQueryError(text) {
+  try {
+    const results = JSON.parse(text)?.results;
+    return Object.values(results ?? {}).some((r) => r?.error || (typeof r?.status === "number" && r.status >= 400));
+  } catch {
+    return true;
+  }
+}
+
+async function forward({ ctx, cors, route, upstream, init, cacheUrl, ttl, cacheable }) {
+  let cache = cacheUrl ? caches.default : null;
   const key = cacheUrl ? new Request(cacheUrl, { method: "GET" }) : null;
   if (cache) {
     const hit = await cache.match(key);
@@ -133,6 +163,7 @@ async function forward({ ctx, cors, route, upstream, init, cacheUrl, ttl }) {
   if (!res.ok) return err(502, "UPSTREAM_HTTP", `Upstream HTTP ${res.status}`, cors);
   const text = await readLimited(res, MAX_UPSTREAM_BYTES);
   if (text === null) return err(502, "UPSTREAM_HTTP", "Response payload too large", cors);
+  if (cacheable && !cacheable(text)) cache = null;
 
   const response = new Response(text, {
     status: 200,

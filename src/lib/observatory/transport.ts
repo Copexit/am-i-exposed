@@ -1,11 +1,10 @@
 /**
  * Thin HTTP transport helpers for the observatory clients.
  *
- * Uses plain fetch with a single attempt + AbortController timeout - the
- * upstream Cloudflare Worker is edge-cached so retries don't help, and a
- * 60s retry budget would leave the UI showing skeletons for too long if the
- * worker is unreachable. The JSON-RPC envelope is unwrapped here so the
- * rest of the code sees plain typed results.
+ * One attempt per call, bounded by a timeout (10 s; 45 s through the
+ * tor-proxy sidecar or in the apps). No retries here: the worker is
+ * edge-cached, and the hooks refetch on their own schedule. The JSON-RPC
+ * envelope is unwrapped here so the rest of the code sees plain typed results.
  */
 
 import { ApiError } from "@/lib/api/fetch-with-retry";
@@ -59,6 +58,23 @@ export async function getJson<T>(
   const response = await rawFetch(
     url,
     { method: "GET", headers: { Accept: "application/json" } },
+    opts,
+  );
+  return (await response.json()) as T;
+}
+
+export async function postJson<T>(
+  url: string,
+  body: unknown,
+  opts: JsonOptions = {},
+): Promise<T> {
+  const response = await rawFetch(
+    url,
+    {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
     opts,
   );
   return (await response.json()) as T;

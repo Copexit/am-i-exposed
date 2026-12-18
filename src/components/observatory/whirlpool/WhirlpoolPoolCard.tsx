@@ -2,7 +2,7 @@
 
 import { useTranslation } from "react-i18next";
 import { fmtN } from "@/lib/format";
-import { Sparkline } from "./Sparkline";
+import { Sparkline } from "@/components/observatory/Sparkline";
 import {
   whirlpool30dDelta,
   whirlpoolSparkline,

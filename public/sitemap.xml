@@ -67,6 +67,12 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://am-i.exposed/observatory/payjoin/</loc>
+    <lastmod>2026-12-17</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
     <loc>https://am-i.exposed/observatory/p2p/</loc>
     <lastmod>2026-10-11</lastmod>
     <changefreq>daily</changefreq>

@@ -198,6 +198,8 @@ Base URLs: `https://mempool.space/api`, `/testnet4/api`, `/signet/api`; Tor: `ht
 
 **Create transaction (PSBT).** `src/lib/wallet/psbt-builder.ts` turns a coin-selection plan into an unsigned PSBT for a single-sig watch-only wallet (derivations with the master fingerprint, previous transactions for non-taproot inputs, RBF, anti-fee-sniping) and `matchSigned` checks that a signed copy is the same transaction. `CreateTxDialog.tsx` runs review, export (UR/BBQr via `src/lib/input/qr-export.ts`, file, copy) and the return trip, then hands the signed PSBT to the normal scan (Before you send, Broadcast). Tests sign with a software key: `src/lib/wallet/__tests__/psbt-builder.test.ts`, `e2e/wallet-create-tx.spec.ts`.
 
+**Migrate (Experimental).** The wallet bar's Migrate (single-sig wallets) opens `src/components/wallet/migrate/MigrateDialog.tsx`, which moves every coin to another single-sig wallet: one self-send per coin (coins on one address together), no change, to the destination's change chain. The pure planner lives in `src/lib/wallet/migration/` (`plan.ts`: grouping, dust and unconfirmed skips, random heights over a 7/30/60/90-day window, sibling spacing, distinct non-integer fee rates; `wave.ts`: waves of 2016 blocks, destination indexes and fees assigned per wave, due and missed rows with a 6-block grace, BIP329 labels; `destination.ts`: destination key and next unused change index). Each row's nLockTime is its broadcast height. `WaveSigning.tsx` builds the wave's PSBTs with `buildPsbt` (after `freshCoins`), signs per row with `SignStep` or as a batch of files matched by `matchSigned`. `src/hooks/useMigrationBroadcaster.ts` runs in `WalletResults` while the wallet is open: at most one broadcast per tick, never past the grace; in Broadcast Pool mode (desktop, Electrum backend) signed rows are sent at once and held by the pool. The plan is stored under `ami-migration` (`SECURE_LOCAL_KEYS`). Design: `docs/superpowers/specs/2026-12-13-wallet-migration-design.md`.
+
 A complete wallet scan is saved as a snapshot so the next open renders at once (`src/lib/wallet/saved-wallets.ts`, `refresh.ts`, `useWalletAnalysis`).
 
 - **Storage:** IndexedDB `aie-wallets` (stores `meta` and `data`), separate from the `aie-cache` response cache and governed by the same setting ("Persist cache across sessions"): with it off nothing is read or written. Settings "Clear" deletes both databases; the settings panel lists saved wallets (hash prefix, script type, network, last scan, size) with a forget button each.
@@ -262,10 +264,10 @@ The desktop app signs on a USB hardware wallet (`src-tauri/src/hw.rs`, `src/lib/
 
 ## Services
 
-Third-party services (Wabisator, Whirlpool stats) are never called directly by the browser.
+Third-party services (Wabisator, Whirlpool stats, the Payjoin Dev Kit dashboard, P2P venues) are never called directly by the browser.
 
 - **Registry:** `src/lib/services/registry.json` is the single source of truth (service, base URL, routes, RPC methods, param validators). The worker bundles it; the sidecar ships a committed copy (`umbrel/tor-proxy/services.json`).
-- **`/svc` routes:** `/svc/<service>/<path>` on the coinjoin-stats worker (public site, `workers/coinjoin-stats/svc.js`) and `/tor-proxy/svc/...` on the Tor sidecar (self-hosted, `umbrel/tor-proxy/svc.js`). Legacy worker routes (`/whirlpool/*`) stay.
+- **`/svc` routes:** `/svc/<service>/<path>` on the coinjoin-stats worker (public site, `workers/coinjoin-stats/svc.js`) and `/tor-proxy/svc/...` on the Tor sidecar (self-hosted, `umbrel/tor-proxy/svc.js`). The worker serves nothing else (the legacy `/whirlpool/*` and `/liquisabi/api` routes are gone). A POST route with a `fixedBody` forwards exactly that body and never the client's (`serviceFixedPost` in `src/lib/services/client.ts`); it must be `aggregate`, else 500 MISCONFIGURED.
 - **Classes:** `aggregate` routes carry no user data and may be cached. `lookup` routes carry a user txid: never cached, never retried automatically.
 - **`LookupConsent`:** `src/lib/services/consent.ts`. A lookup request is refused unless the caller holds a consent minted by `grantLookupConsent` for exactly those txids (normalized). The consent is granted by the click on the card.
 - **Where the card is mounted:** `ServiceCheck` (`src/components/services/`) in `Results.tsx` (tx and address results, not local PSBT/raw-tx results) and `WalletResults.tsx`. It is not rendered with 0 eligible txids, never starts on its own, and results never touch scores, caches, history, URL or exports. Caps: 10 txids per address, 50 per wallet (`selectTxids`).
@@ -277,9 +279,26 @@ Backed by Wabisator, not LiquiSabi. Only the four aggregate RPC methods are used
 - **Data:** `src/lib/observatory/wabisator-client.ts` calls `serviceRpc("wabisator", "/api.php", ...)` for `flow-map` (`until` floored to 300 s, `since = until - days*86400`), `coordinators-status`, `volume-history`, `rounds-paginated`. Hooks in `src/hooks/useWabisator.ts` poll only while the page is visible and keep the last good data on failure (flow-map 20/60/120 s for 1/7/30 d, status 10 s, volume 600 s, rounds 60 s).
 - **Models:** `sky-model.ts` (scene, star layout, replay clock, particle caps), `board.ts` (live round cards), `coordinator-page.ts`, `obs-search.ts` (txid/date), `coordinator-palette.ts`, `obs-format.ts`.
 - **Components:** `src/components/observatory/wabisabi/`: `WabiSabiTab` (sections, sticky sub-nav with scroll-spy), `SkyMap` + `sky-renderer` (canvas), `Timeline`, `Ticker`, `StatsStrip`, `TableView`, `LiveBoard`/`RoundRow`, `CoordinatorPage` (`VolumeHistoryChart`, `RoundsTable`), `RemixFlows`, `ObsSearch`.
-- **Routes:** each tab is a static route (`/observatory/wabisabi/`, `/observatory/whirlpool/`, `/observatory/p2p/`) with its own metadata, OG images and JSON-LD (`src/app/seo-routes.ts`); `/observatory/` is the hub (WabiSabi shown). Tabs are links between the routes. Old hub links (`/observatory/#p2p&cur=EUR`) redirect to the tab route keeping the rest of the hash (`legacyObsRedirect`).
+- **Routes:** each tab is a static route (`/observatory/wabisabi/`, `/observatory/whirlpool/`, `/observatory/payjoin/`, `/observatory/p2p/`) with its own metadata, OG images and JSON-LD (`src/app/seo-routes.ts`); `/observatory/` is the Privacy Observatory hub (Overview, its own `SEO_ROUTES.observatory` entry). Tabs are links between the routes. Old hub links (`/observatory/#p2p&cur=EUR`, and WabiSabi states such as `#period=7`) redirect to the tab route keeping the rest of the hash (`legacyObsRedirect`). The shell (`ObservatoryPage`) renders the active tab's attribution; tabs report their fetch time through `onUpdated`.
 - **URL state:** `useObsState` / `obs-hash.ts`: the tab comes from the path (`obsRouteTab`), the rest from the hash: `/observatory/wabisabi/#period=1|7|30&coordinator=<key>&tx=<txid>&view=map|table`. Unknown coordinators and malformed txids are dropped.
 - **e2e:** `mockObservatoryApi` serves the aggregate methods from `src/lib/observatory/__tests__/fixtures/wabisator/`.
+
+## Observatory (Overview hub)
+
+`src/components/observatory/OverviewTab.tsx`: one card per tab (what it covers, its source, a link). Live numbers are fetched once on mount (`usePolled(key, fn, 0)`) through the tabs' own clients and caches: WabiSabi coordinators online and 24 h volume (`coordinators-status`), Whirlpool unspent pool liquidity (`summary`), Payjoin session ceiling (panel 9). The P2P card shows no number (its data opens Nostr sockets). A failing source keeps its card with "Live number unavailable".
+
+## Observatory (Whirlpool tab)
+
+`src/components/observatory/whirlpool/` (`WhirlpoolTab`, `WhirlpoolPoolCard`, `RecentCyclesTable`, `ObservatoryHero`, `SyncPill`), data from `whirlpool-client.ts` through `src/hooks/useWhirlpool.ts` (fetch on mount and on window focus, no polling).
+
+## Observatory (Payjoin tab)
+
+Weekly Payjoin v2 relay counts from the Payjoin Dev Kit public Grafana dashboard (payjoin.grafana.net). Spec: `docs/superpowers/specs/2026-12-16-observatory-payjoin-design.md`. Never an on-chain estimate (see `docs/privacy-engine.md` Non-Heuristics).
+
+- **Registry:** service `payjoin-metrics`, three POST `aggregate` routes (panels 5, 7, 9; ttl 3600) with a `fixedBody` (weekly interval, one year). The public dashboard token is in the route paths; a rotated token is one registry edit. The apps call payjoin.grafana.net directly with the same body.
+- **Client:** `src/lib/observatory/payjoin-client.ts`: `parseWeeklySeries` (ragged per-operator Grafana frames to weeks; each timestamp is the sample date, the week ENDING that date), `parseLatestWeek` (panel 9: mailbox, completed, started, sheds per operator), `sessionCeiling` (floor(entries / 2)). Normalized results cached in IndexedDB for 1 h. Hooks `usePayjoinMetrics` / `usePayjoinLatest` fetch once.
+- **UI:** `src/components/observatory/payjoin/PayjoinTab.tsx` (headline from panel 9, the week from panel 7's last date; caveats box; stacked bars `src/components/observatory/WeeklyBars.tsx`; operators table; requests completed per week). Operator colours: domains sorted, each on a `--coord-*-fg` token.
+- **e2e:** `mockObservatoryApi` serves the panels from `src/lib/observatory/__tests__/fixtures/payjoin/`; `failP2pRoute(page, "/svc/payjoin-metrics/")` makes them 502.
 
 ## Observatory (P2P markets tab)
 

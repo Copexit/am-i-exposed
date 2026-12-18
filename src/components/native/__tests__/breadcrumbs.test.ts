@@ -20,6 +20,7 @@ describe("crumbsFor", () => {
   });
   it("puts sub-pages under their section", () => {
     expect(labels("/observatory/p2p/")).toEqual(["Observatory>/observatory/", "P2P markets"]);
+    expect(labels("/observatory/payjoin/")).toEqual(["Observatory>/observatory/", "Payjoin"]);
     expect(labels("/glossary/")).toEqual(["Learn>/guide/", "Glossary"]);
     expect(labels("/guide/labeling/")).toEqual(["Learn>/guide/", "Labeling"]);
   });

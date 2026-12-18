@@ -3,6 +3,7 @@
 import { ExternalLink, RotateCw, WifiOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatTimeAgo } from "@/lib/format";
+import { PAYJOIN_DASHBOARD_URL } from "@/lib/observatory/payjoin-client";
 
 interface ObservatoryErrorStateProps {
   /** Which upstream this card represents (selects copy + link). */
@@ -12,13 +13,16 @@ interface ObservatoryErrorStateProps {
   locale?: string;
   /** Shows a retry button when given. */
   onRetry?: () => void;
+  /** Replaces the generic "not available" line. */
+  message?: string;
 }
 
-type Source = "whirlpool" | "wabisator";
+type Source = "whirlpool" | "wabisator" | "payjoin";
 
 const SOURCE_URLS: Record<Source, string> = {
   whirlpool: "https://whirlpoolstats.xyz",
   wabisator: "https://wabisator.com",
+  payjoin: PAYJOIN_DASHBOARD_URL,
 };
 
 const SOURCE_LABELS: Record<Source, { sourceKey: string; sourceDefault: string }> = {
@@ -30,6 +34,10 @@ const SOURCE_LABELS: Record<Source, { sourceKey: string; sourceDefault: string }
     sourceKey: "observatory.attribution.openWabisator",
     sourceDefault: "Open wabisator.com",
   },
+  payjoin: {
+    sourceKey: "observatory.attribution.openPayjoinDashboard",
+    sourceDefault: "Open the Payjoin dashboard",
+  },
 };
 
 export function ObservatoryErrorState({
@@ -37,6 +45,7 @@ export function ObservatoryErrorState({
   staleAt,
   locale = "en",
   onRetry,
+  message,
 }: ObservatoryErrorStateProps) {
   const { t } = useTranslation();
   const meta = SOURCE_LABELS[source];
@@ -48,7 +57,7 @@ export function ObservatoryErrorState({
       <div className="flex items-center gap-2 text-muted">
         <WifiOff size={16} />
         <span className="text-sm font-medium">
-          {staleRelative
+          {message ?? (staleRelative
             ? t("observatory.errors.stale", {
                 defaultValue:
                   "Live source unreachable. Last successful fetch {{when}}.",
@@ -56,7 +65,7 @@ export function ObservatoryErrorState({
               })
             : t("observatory.errors.unreachable", {
                 defaultValue: "Live data is not available right now.",
-              })}
+              }))}
         </span>
       </div>
       <div className="flex flex-wrap gap-3">

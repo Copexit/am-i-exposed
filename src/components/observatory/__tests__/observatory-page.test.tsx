@@ -33,8 +33,8 @@ const summary = summaryFixture as WhirlpoolSummary;
 const charts = chartsFixture as WhirlpoolCharts;
 
 // Upstream reorders pools: 0.25 first, 0.025 second.
-vi.mock("@/hooks/useObservatory", () => ({
-  useObservatory: () => ({
+vi.mock("@/hooks/useWhirlpool", () => ({
+  useWhirlpool: () => ({
     whirlpool: {
       summary: { ...summary, pools: [...summary.pools].reverse() },
       charts,

@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("loads the map, stats and live board", async ({ page }) => {
-  await page.goto("/observatory/");
+  await page.goto("/observatory/wabisabi/");
   await expect(page.getByRole("tab", { name: /WabiSabi/ })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#obs-map canvas").first()).toBeVisible({ timeout: 15_000 });
   await expect(coinjoins(page)).toContainText(/[1-9]/, { timeout: 15_000 });
@@ -21,7 +21,7 @@ test("loads the map, stats and live board", async ({ page }) => {
 });
 
 test("switching to 7 d updates the CoinJoins stat", async ({ page }) => {
-  await page.goto("/observatory/");
+  await page.goto("/observatory/wabisabi/");
   await expect(coinjoins(page)).toContainText(/[1-9]/, { timeout: 15_000 });
   const before = await coinjoins(page).textContent();
   await page.getByRole("button", { name: "7 d", exact: true }).click();
@@ -30,7 +30,7 @@ test("switching to 7 d updates the CoinJoins stat", async ({ page }) => {
 });
 
 test("table view lists Kruw", async ({ page }) => {
-  await page.goto("/observatory/");
+  await page.goto("/observatory/wabisabi/");
   // The toggle sits in the timeline row, which replaces its skeleton once the data is in.
   await expect(coinjoins(page)).toContainText(/[1-9]/, { timeout: 15_000 });
   await page.getByRole("button", { name: "Table", exact: true }).click();
@@ -44,7 +44,7 @@ test("coordinator deep link shows the Kruw page with rounds", async ({ page }) =
 });
 
 test("search: a known txid is found, an unknown one links to the analyzer and is never sent", async ({ page }) => {
-  await page.goto("/observatory/");
+  await page.goto("/observatory/wabisabi/");
   await expect(coinjoins(page)).toContainText(/[1-9]/, { timeout: 15_000 });
   const box = page.getByRole("searchbox", { name: "Search a CoinJoin txid or a date" });
 
@@ -66,7 +66,7 @@ test("whirlpool tab still renders pool cards", async ({ page }) => {
 
 test("no horizontal scroll at 390 px", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto("/observatory/");
+  await page.goto("/observatory/wabisabi/");
   await expect(coinjoins(page)).toContainText(/[1-9]/, { timeout: 15_000 });
   await expect(page.locator("#obs-live article").first()).toBeVisible({ timeout: 15_000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

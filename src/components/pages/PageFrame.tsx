@@ -25,7 +25,7 @@ function useSection(segment: string): { eyebrow: string; width: string } {
     case "tutorial":
       return { eyebrow: t("common.tutorial", { defaultValue: "Tutorial" }), width: "max-w-4xl" };
     case "observatory":
-      return { eyebrow: t("pages.section.observatory", { defaultValue: "CoinJoin observatory" }), width: "max-w-6xl" };
+      return { eyebrow: t("pages.section.observatory", { defaultValue: "Privacy Observatory" }), width: "max-w-6xl" };
     default:
       return { eyebrow: "am-i.exposed", width: PROSE };
   }

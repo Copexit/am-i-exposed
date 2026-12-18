@@ -12,6 +12,7 @@ describe("observatory routes", () => {
     expect(obsRouteTab("/observatory/wabisabi/")).toBe("wabisabi");
     expect(obsRouteTab("/observatory/whirlpool")).toBe("whirlpool");
     expect(obsRouteTab("/observatory/p2p/")).toBe("p2p");
+    expect(obsRouteTab("/observatory/payjoin/")).toBe("payjoin");
     expect(obsRouteTab("/observatory/")).toBeNull();
     expect(obsRouteTab("/observatory/nope/")).toBeNull();
     expect(obsRouteTab(null)).toBeNull();
@@ -22,7 +23,11 @@ describe("observatory routes", () => {
     expect(legacyObsRedirect("#wabisabi&coordinator=kruw")).toBe("/observatory/wabisabi/#coordinator=kruw");
     expect(legacyObsRedirect("#whirlpool")).toBe("/observatory/whirlpool/");
     expect(legacyObsRedirect("")).toBeNull();
-    expect(legacyObsRedirect("#period=7")).toBeNull();
+    // Old hub WabiSabi states (the hub showed WabiSabi) move to the WabiSabi tab
+    expect(legacyObsRedirect("#period=7")).toBe("/observatory/wabisabi/#period=7");
+    expect(legacyObsRedirect("#view=table&period=30")).toBe("/observatory/wabisabi/#view=table&period=30");
+    expect(legacyObsRedirect("#coordinator=kruw")).toBe("/observatory/wabisabi/#coordinator=kruw");
+    expect(legacyObsRedirect("#unrelated=1")).toBeNull();
   });
 });
 

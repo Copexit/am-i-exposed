@@ -11,7 +11,6 @@ import type { ObsState } from "@/lib/observatory/obs-hash";
 import type { FlowMap } from "@/lib/observatory/wabisator-types";
 import { useTheme } from "@/hooks/useTheme";
 import { KNOWN_COORDINATORS, coordinatorColorVar, coordinatorFgVar } from "@/lib/observatory/coordinator-palette";
-import { ObservatoryAttribution } from "@/components/observatory/ObservatoryAttribution";
 import { ObservatoryErrorState } from "@/components/observatory/ObservatoryErrorState";
 import { StatsStrip, usePeriodLabel } from "./StatsStrip";
 import { TableView } from "./TableView";
@@ -251,10 +250,11 @@ function focusWhenReady(id: string, frames = 30) {
  * The WabiSabi tab: header with search, sticky sub-nav, then map, live rounds, coordinator and
  * flows sections, each a slot the later components mount into without re-layout.
  */
-export function WabiSabiTab() {
+export function WabiSabiTab({ onUpdated }: { onUpdated?: (at: number | null) => void }) {
   const { t, i18n } = useTranslation();
   const [obs, setObs] = useObsState();
   const flow = useFlowMap(obs.period);
+  useEffect(() => { onUpdated?.(flow.updatedAt); }, [onUpdated, flow.updatedAt]);
   const status = useCoordinatorsStatus();
   // The 10 s status poll only changes the scene when a name or online state does.
   const statusKey = status.data?.Coordinators.map((c) => `${c.Key}\t${c.Name}\t${c.Status}`).join("\n") ?? "";
@@ -428,7 +428,6 @@ export function WabiSabiTab() {
         {scene ? <RemixFlows scene={scene} onOpenCoordinator={openCoordinator} /> : flowFailed ? null : <FlowsSkeleton />}
       </Section>
 
-      <ObservatoryAttribution lastUpdatedAt={flow.updatedAt} locale={i18n.language || "en"} />
     </div>
   );
 }

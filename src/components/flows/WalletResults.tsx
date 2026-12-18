@@ -33,11 +33,15 @@ import { bookmarkAccountPath, rememberedFingerprint } from "@/hooks/useBookmarks
 import { sessionAccountPath } from "@/lib/wallet/fingerprint-memory";
 import { HW_AVAILABLE } from "@/lib/hw";
 import { receiveWalletRefresh } from "@/lib/payjoin/receive/wallet-refresh";
+import { useMigrationBroadcaster, useMigrationPlan } from "@/hooks/useMigrationBroadcaster";
+import type { MigrationCoin } from "@/lib/wallet/migration/plan";
+import { lockedOutpoints } from "@/lib/payjoin/plans";
 
 const ReceiveScreen = lazy(() => import("@/components/wallet/receive/ReceiveScreen").then(m => ({ default: m.ReceiveScreen })));
 const ReceivePayjoin = lazy(() => import("@/components/wallet/payjoin/receive/ReceivePayjoin").then(m => ({ default: m.ReceivePayjoin })));
 /** The script types Payjoin receive contributes a coin for (receive/coins.ts, not imported: Payjoin code loads lazily) */
 const PAYJOIN_RECEIVE_TYPES: readonly string[] = ["p2wpkh", "p2tr", "p2sh-p2wpkh"];
+const MigrateDialog = lazy(() => import("@/components/wallet/migrate/MigrateDialog").then(m => ({ default: m.MigrateDialog })));
 const ReceiveBanners = lazy(() => import("@/components/wallet/payjoin/receive/ReceiveOutcome").then(m => ({ default: m.ReceiveBanners })));
 
 // Inlined per module, not imported: Turbopack folds the env check here, so web builds drop native branches
@@ -120,6 +124,10 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
   /** The Receive screen: a new address, or a receive session's (opened from the Payjoin pill) */
   const [receiving, setReceiving] = useState<false | { address?: string; amount?: number }>(false);
   const receiveId = receiveKey ? walletId(receiveKey) : null;
+  const [migrating, setMigrating] = useState(false);
+  // A migration plan of this wallet broadcasts while the wallet is open (its network only)
+  const migration = useMigrationPlan(receiveId);
+  useMigrationBroadcaster(migration?.network === network ? migration : null);
   /** Verify on device (desktop app): the fingerprint and account path as Create transaction finds them (useKeyOrigin); none when either is unknown */
   const receiveOrigin = useMemo(() => {
     if (!HW_AVAILABLE || !receiving || !receiveKey) return undefined;
@@ -139,7 +147,7 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
     }));
   }, [receiveKey, receiveId, spend, network, config, gapLimit]);
   // The pill asks to open a receive session of this wallet: its screen opens here
-  const { receives } = usePayjoinSessions();
+  const { sessions, receives } = usePayjoinSessions();
   const openRequest = useSyncExternalStore(receiveOpenRequest.subscribe, receiveOpenRequest.get, () => null);
   const requested = openRequest ? receives.find(v => v.lock.id === openRequest && v.lock.walletId === receiveId && v.lock.network === network) : undefined;
   /** The request already acted on (until the signal clears): a render adjusts state once per request */
@@ -159,6 +167,17 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
     () => (labelRecords.length > 0 ? matchLabels(labelRecords, addressInfos, descriptor.xpub) : null),
     [labelRecords, addressInfos, descriptor.xpub],
   );
+  /** The coins a migration may move: frozen ones and those in a Payjoin payment are flagged (left out) */
+  const migrationCoins = useMemo((): MigrationCoin[] => {
+    const payjoin = lockedOutpoints(sessions, receives, []);
+    return addressInfos.flatMap(i => i.utxos.map(u => {
+      const op = `${u.txid}:${u.vout}`;
+      return {
+        txid: u.txid, vout: u.vout, value: u.value, address: i.derived.address, chain: (i.derived.isChange ? 1 : 0) as 0 | 1, index: i.derived.index, confirmed: u.status.confirmed,
+        ...(labels?.coins.get(op)?.frozen ? { frozen: true } : {}), ...(payjoin.has(op) ? { locked: true } : {}),
+      };
+    }));
+  }, [addressInfos, labels, sessions, receives]);
   const { serviceTxids, serviceTotal, isLocalCoinJoin } = useMemo(() => {
     const txs = addressInfos.flatMap((i) => i.txs);
     const txids = selectTxids(txs, WALLET_CAP);
@@ -215,7 +234,13 @@ export function WalletResults({ descriptor, result, addressInfos, utxoTraces, on
         // The workspace (advisor, labels) renders only for a wallet with history
         onLabels={result.totalTxs > 0 || result.activeAddresses > 0 || result.totalUtxos > 0 ? () => openPanelFor("labels") : undefined}
         onReceive={receiveKey ? () => setReceiving({}) : undefined}
+        onMigrate={receiveKey && (result.totalUtxos > 0 || migration) ? () => setMigrating(true) : undefined}
       />
+      {migrating && receiveKey && (
+        <Suspense fallback={null}>
+          <MigrateDialog sourceKey={receiveKey} sourceQuery={spend.query} coins={migrationCoins} onClose={() => setMigrating(false)} />
+        </Suspense>
+      )}
       {receiving && receiveKey && receiveId && (
         <Suspense fallback={null}>
           <ReceiveScreen key={receiving.address ?? "new"} walletId={receiveId} network={network} walletKey={receiveKey} infos={addressInfos}
